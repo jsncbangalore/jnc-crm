@@ -789,7 +789,11 @@ export default function LeadsPage() {
                   </div>
 
                   <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
-                    {filteredBoardStages[activeStageTab]?.cards?.length > 0 ? (
+                    {loading ? (
+                      <div className="h-40 flex flex-col items-center justify-center text-xs text-slate-400">
+                        <p>Loading leads...</p>
+                      </div>
+                    ) : filteredBoardStages[activeStageTab]?.cards?.length > 0 ? (
                       filteredBoardStages[activeStageTab].cards.map((lead) => (
                         <CompactLeadCard
                           key={lead.id}

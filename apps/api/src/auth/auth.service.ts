@@ -4732,7 +4732,16 @@ export class AuthService {
             },
           }).catch(() => null) : null;
 
-          if (!priorSession && !trustedDevice) {
+          const recentAlert = await this.prisma.emailOutbox.findFirst({
+            where: {
+              to: resolvedUser.email.toLowerCase(),
+              subject: 'Security Alert: Sign-in from a new device',
+              createdAt: { gte: new Date(Date.now() - 5 * 60 * 1000) },
+            },
+            select: { id: true },
+          }).catch(() => null);
+
+          if (!priorSession && !trustedDevice && !recentAlert) {
             void this.sendSecurityNotification(resolvedUser.id, 'new_device_login', {
               userAgent,
               ipAddress,

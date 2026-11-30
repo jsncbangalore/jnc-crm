@@ -269,7 +269,7 @@ export default function OrdersPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-950 dark:text-white">Orders & Tax Invoicing</h1>
           <p className="text-slate-400 text-sm mt-0.5">
-            {orders.length} Confirmed orders with automated stock reservation & {user?.tenant?.state ? `${user.tenant.state} ` : ''}GST invoices
+            {orders.length} {orders.length === 1 ? 'order' : 'orders'} ({orders.filter((o) => o.status === 'confirmed').length} confirmed) with automated stock reservation & {user?.tenant?.state ? `${user.tenant.state} ` : ''}GST invoices
           </p>
         </div>
         {canCreate && (

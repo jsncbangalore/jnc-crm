@@ -172,7 +172,7 @@ export class DashboardService {
         })
       : Promise.resolve(null);
 
-    const leadsPromise: Promise<[number, number, any[], number, any[]]> = hasLeads
+    const leadsPromise: Promise<[number, number, any[], number, any[], number]> = hasLeads
       ? Promise.all([
           this.prisma.lead.count({
             where: { ...leadScope, createdAt: { gte: startDate, lte: endDate }, deletedAt: null },
@@ -199,8 +199,15 @@ export class DashboardService {
               lead: { select: { id: true, customerName: true } },
             },
           }).catch(() => []),
+          this.prisma.leadActivity.count({
+            where: {
+              isCompleted: false,
+              scheduledAt: { lte: todayEnd },
+              lead: { ...leadScope, deletedAt: null },
+            },
+          }).catch(() => 0),
         ])
-      : Promise.resolve([0, 0, [], 0, []]);
+      : Promise.resolve([0, 0, [], 0, [], 0]);
 
     const quotationsPromise: Promise<[any[], number]> = (hasQuotations && user.tenantId)
       ? Promise.all([
@@ -263,7 +270,7 @@ export class DashboardService {
             where: {
               tenantId: user.tenantId,
               docType: { in: ['tax_invoice', 'sez_invoice'] },
-              paymentStatus: { in: ['unpaid', 'partially_paid', 'overdue'] },
+              paymentStatus: { in: ['unpaid', 'partially_paid', 'partial', 'overdue'] },
               isVoided: false,
               dueDate: { lt: todayStart },
             },
@@ -319,7 +326,7 @@ export class DashboardService {
     const [
       platformMetrics,
       tenantRecord,
-      [currentLeadCount, pastLeadCount, periodLeads, noContactCount, followUps],
+      [currentLeadCount, pastLeadCount, periodLeads, noContactCount, followUps, followUpsTotalCount],
       [openQuotes, expiringQuotationsCount],
       [ordersInProgressCount, recentOrders],
       [unpaidInvoices, overdueInvoicesCount],
@@ -656,7 +663,7 @@ export class DashboardService {
         total: leadCount,
         breakdown: {},
       },
-      pendingFollowUps: followUpsDueList.length,
+      pendingFollowUps: Number(followUpsTotalCount || followUpsDueList.length),
       ordersInTransit: ordersInProgressCount,
       lowStockSkus: lowStockCount,
       activeSuppliers: 0,
@@ -1009,10 +1016,15 @@ export class DashboardService {
       activePipelineValue += val;
       const weight = q.status === 'sent' ? 0.5 : 0.2;
       weightedPipelineValue += val * weight;
+      const st = (q.status || 'draft').toLowerCase();
+      if (!statusCounts[st]) statusCounts[st] = { count: 0, totalValue: 0 };
+      statusCounts[st].count += 1;
+      statusCounts[st].totalValue += val;
     }
 
     for (const q of allQuotesInPeriod) {
       const rawSt = (q.status || 'draft').toLowerCase();
+      if (rawSt === 'draft' || rawSt === 'sent') continue; // Already counted from activeQuotes
       const st = rawSt === 'accepted' ? 'approved' : rawSt;
       if (!statusCounts[st]) statusCounts[st] = { count: 0, totalValue: 0 };
       statusCounts[st].count += 1;
@@ -1133,6 +1145,19 @@ export class DashboardService {
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);
 
+    const normalizedRecentOrders = recentOrders.map((o) => {
+      const total = Number(o.totalAmount) || 0;
+      const paid = Number(o.paidAmount) || 0;
+      const rawBal = Number(o.balanceAmount);
+      const computedBal = o.status === 'cancelled'
+        ? 0
+        : (rawBal > 0 ? rawBal : Math.max(0, total - paid));
+      return {
+        ...o,
+        balanceAmount: computedBal,
+      };
+    });
+
     return {
       period: { range, label: periodLabel },
       summary: {
@@ -1144,7 +1169,7 @@ export class DashboardService {
       },
       statusBreakdown: statusCounts,
       topProducts,
-      recentOrders,
+      recentOrders: normalizedRecentOrders,
     };
   }
 
@@ -1277,7 +1302,7 @@ export class DashboardService {
       where: {
         tenantId: user.tenantId,
         docType: { in: ['tax_invoice', 'sez_invoice'] },
-        paymentStatus: { in: ['unpaid', 'partially_paid', 'overdue'] },
+        paymentStatus: { in: ['unpaid', 'partially_paid', 'partial', 'overdue'] },
         dueDate: { lt: todayStart },
         isVoided: false,
       },
@@ -1305,7 +1330,9 @@ export class DashboardService {
     };
 
     const recoveryList = overdueInvoices.map((inv) => {
-      const balance = Number(inv.balanceDue) || 0;
+      const balance = inv.balanceDue != null && Number(inv.balanceDue) >= 0
+        ? Number(inv.balanceDue)
+        : Number(inv.totalAmount || 0);
       totalOverdue += balance;
 
       const due = new Date(inv.dueDate);
@@ -1356,7 +1383,7 @@ export class DashboardService {
     const { range, startDate, endDate, todayEnd, todayStart, periodLabel } = this.resolveRange(rangeParam);
     const leadScope = this.scopingService.getLeadScope(user);
 
-    const [allActivities, overdueActivities] = await Promise.all([
+    const [allActivities, overdueActivities, totalOverdueCount] = await Promise.all([
       this.prisma.leadActivity.findMany({
         where: {
           lead: { ...leadScope, deletedAt: null },
@@ -1379,6 +1406,13 @@ export class DashboardService {
         orderBy: { scheduledAt: 'asc' },
         take: 10,
       }),
+      this.prisma.leadActivity.count({
+        where: {
+          isCompleted: false,
+          scheduledAt: { lt: todayStart },
+          lead: { ...leadScope, deletedAt: null },
+        },
+      }),
     ]);
 
     let completedCount = 0;
@@ -1397,7 +1431,9 @@ export class DashboardService {
     }
 
     const totalScheduled = allActivities.length;
-    const adherenceRate = totalScheduled > 0 ? ((completedCount / totalScheduled) * 100).toFixed(1) : '100.0';
+    const adherenceRate = totalScheduled > 0
+      ? ((completedCount / totalScheduled) * 100).toFixed(1)
+      : (totalOverdueCount > 0 ? '0.0' : '100.0');
 
     return {
       period: { range, label: periodLabel },
@@ -1405,7 +1441,7 @@ export class DashboardService {
         totalScheduled,
         completedCount,
         pendingCount: totalScheduled - completedCount,
-        overdueCount: overdueActivities.length,
+        overdueCount: totalOverdueCount,
         adherenceRate: `${adherenceRate}%`,
       },
       typeDistribution,

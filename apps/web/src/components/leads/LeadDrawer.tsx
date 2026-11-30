@@ -77,25 +77,30 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   const [newNote, setNewNote] = useState('');
   const [addingNote, setAddingNote] = useState(false);
 
+  const resetFormToLead = () => {
+    if (!lead) return;
+    setFormData({
+      customerName: lead.customerName || '',
+      customerPhone: lead.customerPhone || '',
+      customerEmail: lead.customerEmail || '',
+      companyName: lead.company?.name || lead.companyName || '',
+      city: lead.city || '',
+      state: lead.state || '',
+      productName: lead.productName || '',
+      productCategory: lead.productCategory || '',
+      quantity: lead.quantity || 1,
+      unit: lead.unit || 'NOS',
+      estimatedValue: lead.estimatedValue || 0,
+      urgency: lead.urgency || 'standard',
+      assignedToId: lead.assignedToId || '',
+      nextFollowUpAt: lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toISOString().split('T')[0] : '',
+    });
+  };
+
   // Sync form when lead changes
   useEffect(() => {
     if (lead) {
-      setFormData({
-        customerName: lead.customerName || '',
-        customerPhone: lead.customerPhone || '',
-        customerEmail: lead.customerEmail || '',
-        companyName: lead.company?.name || lead.companyName || '',
-        city: lead.city || '',
-        state: lead.state || '',
-        productName: lead.productName || '',
-        productCategory: lead.productCategory || '',
-        quantity: lead.quantity || 1,
-        unit: lead.unit || 'NOS',
-        estimatedValue: lead.estimatedValue || 0,
-        urgency: lead.urgency || 'standard',
-        assignedToId: lead.assignedToId || '',
-        nextFollowUpAt: lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toISOString().split('T')[0] : '',
-      });
+      resetFormToLead();
       setIsEditing(false);
       setError(null);
     }
@@ -206,6 +211,26 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canEditLead && (!lead.quotations || lead.quotations.length === 0) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm(`Delete lead ${lead.leadNumber}? This cannot be undone.`)) return;
+                  try {
+                    await leadsApi.remove(lead.id);
+                    onClose();
+                    window.location.reload();
+                  } catch (err: any) {
+                    setError(err?.response?.data?.message || err.message || 'Failed to delete lead');
+                  }
+                }}
+                className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1 border border-rose-500/20"
+                title="Delete unlinked lead"
+              >
+                <Trash2 size={13} />
+                <span className="hidden sm:inline">Delete</span>
+              </button>
+            )}
             {onShareLead && (
               <button
                 type="button"
@@ -242,7 +267,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             )}
             {hasPhone && (
               <a
-                href={`https://wa.me/${cleanPhone}`}
+                href={`https://wa.me/${cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone}`}
                 target="_blank"
                 rel="noreferrer"
                 className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#1E2230] hover:bg-teal-500/10 hover:text-teal-600 border border-slate-200 dark:border-slate-700 flex items-center gap-1 font-medium"
@@ -297,7 +322,10 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                setError(null);
+              }}
               className={`py-2.5 border-b-2 transition-colors ${
                 activeTab === tab.id
                   ? 'border-crm-blue text-crm-blue'
@@ -341,7 +369,11 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setIsEditing(false)}
+                      onClick={() => {
+                        resetFormToLead();
+                        setIsEditing(false);
+                        setError(null);
+                      }}
                       className="text-xs text-slate-400 hover:text-slate-600"
                     >
                       Cancel
@@ -601,6 +633,37 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                   <p className="text-slate-600 dark:text-slate-400 italic">{lead.queryMessage}</p>
                 </div>
               )}
+
+              {(() => {
+                const noteActivities = (lead.activities || []).filter(
+                  (act: any) => act.type === 'note' || act.title === 'Note Added'
+                );
+                return noteActivities.length > 0 ? (
+                  <div className="space-y-2">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
+                      Saved Notes ({noteActivities.length})
+                    </span>
+                    {noteActivities.map((act: any) => (
+                      <div
+                        key={act.id}
+                        className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-bold text-slate-700 dark:text-slate-200">{act.title || 'Note'}</span>
+                          <span className="text-[10px] text-slate-400">
+                            {new Date(act.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {act.description && (
+                          <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{act.description}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400 text-center py-4">No follow-up notes saved yet.</p>
+                );
+              })()}
             </div>
           )}
         </div>

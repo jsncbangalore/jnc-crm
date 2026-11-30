@@ -58,6 +58,7 @@ const sanitizeCompanyLogo = (url?: string | null): string | null => {
 export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const prevTenantIdRef = useRef<string | undefined>(user?.tenantId || user?.tenant?.id);
+  const fetchedTenantRef = useRef<string | null>(null);
 
   // In-memory state only - no persistent localStorage cache
   const [branding, setBranding] = useState<BrandingSettings>(() => {
@@ -106,6 +107,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     prevTenantIdRef.current = currentTenantId;
 
     if (!user) {
+      fetchedTenantRef.current = null;
       resetBrandingCache();
       setBranding(getDefaultBranding());
       setLoading(false);
@@ -121,7 +123,10 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
       setBranding(brandObj);
     }
-    refreshBranding();
+    if (currentTenantId && fetchedTenantRef.current !== currentTenantId) {
+      fetchedTenantRef.current = currentTenantId;
+      refreshBranding();
+    }
   }, [user, user?.tenant?.name, user?.tenant?.phone, user?.tenant?.logoUrl, refreshBranding]);
 
   const updateBranding = async (dto: Partial<BrandingSettings>): Promise<BrandingSettings> => {

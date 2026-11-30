@@ -74,7 +74,7 @@ function formatIndianAbbreviated(val: number): string {
   if (val == null || isNaN(val)) return '0';
   const abs = Math.abs(val);
   if (abs >= 10000000) {
-    return (val / 10000000).toFixed(1).replace(/\.0$/, '') + 'Cr';
+    return (val / 10000000).toFixed(2).replace(/\.?0+$/, '') + 'Cr';
   }
   if (abs >= 100000) {
     return (val / 100000).toFixed(1).replace(/\.0$/, '') + 'L';

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText, Plus, Search, RefreshCw, X, Check, Printer, ShoppingCart,
   DollarSign, Building2, Phone, Mail, MapPin, Calendar, Clock, Download,
-  ArrowRight, CheckCircle2, ChevronRight, ChevronDown, Tag
+  ArrowRight, CheckCircle2, ChevronRight, ChevronDown, Tag, Trash2
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { quotationsApi } from '../services/api';
@@ -154,6 +154,34 @@ export default function QuotationsPage() {
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  const handleDeleteDraftQuote = (quoteId: string, quoteNumber: string) => {
+    setInAppPopup({
+      show: true,
+      type: 'confirm',
+      title: 'Delete Draft Quotation?',
+      message: `Delete draft quotation ${quoteNumber}? This cannot be undone.`,
+      onConfirm: async () => {
+        try {
+          await quotationsApi.remove(quoteId);
+          setQuotations((prev) => prev.filter((q) => q.id !== quoteId));
+          setInAppPopup({
+            show: true,
+            type: 'success',
+            title: 'Deleted',
+            message: `Draft quotation ${quoteNumber} deleted.`,
+          });
+        } catch (err: any) {
+          setInAppPopup({
+            show: true,
+            type: 'error',
+            title: 'Delete Failed',
+            message: err?.response?.data?.message || err.message || 'Failed to delete quotation',
+          });
+        }
+      },
+    });
+  };
 
   const handleConvertToOrder = async (quoteId: string) => {
     setInAppPopup({
@@ -609,6 +637,19 @@ export default function QuotationsPage() {
                       title="Convert to Confirmed Order"
                     >
                       <ShoppingCart size={13} />
+                    </button>
+                  )}
+
+                  {canManage && (q.status || '').toLowerCase() === 'draft' && !q.order && (
+                    <button type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteDraftQuote(q.id, q.quoteNumber);
+                      }}
+                      className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
+                      title="Delete Draft Quotation"
+                    >
+                      <Trash2 size={13} />
                     </button>
                   )}
 

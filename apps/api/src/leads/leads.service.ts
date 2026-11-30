@@ -562,6 +562,28 @@ export class LeadsService {
       ownerDisplayNameToSet = dto.ownerDisplayName;
     }
 
+    let companyIdToSet: string | null | undefined = undefined;
+    if (dto.companyName !== undefined) {
+      const trimmedCompany = dto.companyName ? dto.companyName.trim() : '';
+      if (!trimmedCompany) {
+        companyIdToSet = null;
+      } else {
+        let company = await this.prisma.company.findFirst({
+          where: { tenantId, name: { equals: trimmedCompany, mode: 'insensitive' } },
+        });
+        if (!company) {
+          company = await this.prisma.company.create({
+            data: {
+              tenantId,
+              name: trimmedCompany,
+              city: dto.city ?? existing.city ?? undefined,
+            },
+          });
+        }
+        companyIdToSet = company.id;
+      }
+    }
+
     const updated = await this.prisma.lead.update({
       where: { id },
       data: {
@@ -570,7 +592,7 @@ export class LeadsService {
         ...(dto.customerEmail !== undefined ? { customerEmail: dto.customerEmail || null } : {}),
         ...(dto.city !== undefined ? { city: dto.city || null } : {}),
         ...(dto.state !== undefined ? { state: dto.state || null } : {}),
-        ...(dto.companyName !== undefined ? { companyName: dto.companyName || null } : {}),
+        ...(companyIdToSet !== undefined ? { companyId: companyIdToSet } : {}),
         ...(dto.productCategory !== undefined ? { productCategory: dto.productCategory || null } : {}),
         ...(dto.productName !== undefined ? { productName: dto.productName || null } : {}),
         ...(dto.quantity !== undefined ? { quantity: dto.quantity } : {}),
@@ -587,6 +609,7 @@ export class LeadsService {
       },
       include: {
         assignedTo: { select: { id: true, name: true, employeeCode: true } },
+        company: { select: { id: true, name: true } },
       },
     });
 
@@ -597,11 +620,57 @@ export class LeadsService {
       action: 'UPDATE',
       entityName: 'Lead',
       entityId: id,
-      beforeState: { customerPhone: existing.customerPhone },
-      afterState: { customerPhone: phoneToSave },
+      beforeState: {
+        customerName: existing.customerName,
+        customerPhone: existing.customerPhone,
+        customerEmail: existing.customerEmail,
+        companyId: existing.companyId,
+        estimatedValue: existing.estimatedValue,
+        status: existing.status,
+      },
+      afterState: {
+        customerName: updated.customerName,
+        customerPhone: updated.customerPhone,
+        customerEmail: updated.customerEmail,
+        companyId: updated.companyId,
+        estimatedValue: updated.estimatedValue,
+        status: updated.status,
+      },
     });
 
     return updated;
+  }
+
+  async removeLead(id: string, user: ScopedUser) {
+    const existing = await this.findOne(id, user);
+    const tenantId = requireTenantId(user);
+
+    const [quoteCount, orderCount] = await Promise.all([
+      this.prisma.quotation.count({ where: { leadId: id, tenantId, deletedAt: null } }),
+      this.prisma.order.count({ where: { quotation: { leadId: id }, tenantId, deletedAt: null } }),
+    ]);
+
+    if (quoteCount > 0 || orderCount > 0) {
+      throw new BadRequestException('Cannot delete a lead that already has linked quotations or orders. Mark it as Lost instead.');
+    }
+
+    await this.prisma.lead.updateMany({
+      where: { id, tenantId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      actorId: user.id,
+      actorName: user.employeeCode,
+      action: 'DELETE',
+      entityName: 'Lead',
+      entityId: id,
+      beforeState: { leadNumber: existing.leadNumber, customerName: existing.customerName },
+      afterState: { deleted: true },
+    });
+
+    return { deleted: true, id };
   }
 
   async updateStatus(id: string, dto: UpdateLeadStatusDto, user: ScopedUser) {

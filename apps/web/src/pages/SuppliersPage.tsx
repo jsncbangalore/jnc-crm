@@ -702,6 +702,32 @@ export default function SuppliersPage() {
                 </div>
 
                 <FormField
+                  id="edit-supplier-gstin"
+                  label="GSTIN / Tax ID"
+                  placeholder="29ABCDE1234F1Z5"
+                  value={editingSupplier.gstin || ''}
+                  onChange={(e) => {
+                    const filtered = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+                    setEditingSupplier({ ...editingSupplier, gstin: filtered });
+                    if (editTouched.gstin && filtered) {
+                      const res = validateGstin(filtered);
+                      setEditErrors((prev) => ({ ...prev, gstin: res.valid ? '' : res.error! }));
+                    } else if (!filtered) {
+                      setEditErrors((prev) => ({ ...prev, gstin: '' }));
+                    }
+                  }}
+                  onBlur={() => {
+                    setEditTouched((prev) => ({ ...prev, gstin: true }));
+                    if (editingSupplier.gstin) {
+                      const res = validateGstin(editingSupplier.gstin);
+                      setEditErrors((prev) => ({ ...prev, gstin: res.valid ? '' : res.error! }));
+                    }
+                  }}
+                  error={editTouched.gstin ? editErrors.gstin : null}
+                  maxLength={15}
+                />
+
+                <FormField
                   id="edit-supplier-email"
                   label="Email Address"
                   type="email"

@@ -744,4 +744,38 @@ export class QuotationsService {
 
     return { expiredCount: expired.length };
   }
+
+  async removeQuotation(id: string, user: ScopedUser) {
+    const existing = await this.findOne(id, user);
+    const tenantId = requireTenantId(user);
+
+    if (existing.status !== 'draft') {
+      throw new BadRequestException('Only Draft quotations can be deleted. Approved or sent quotes can be rejected or expired.');
+    }
+
+    const linkedOrders = await this.prisma.order.count({
+      where: { quotationId: id, tenantId, deletedAt: null },
+    });
+    if (linkedOrders > 0) {
+      throw new BadRequestException('Cannot delete a quotation linked to an order.');
+    }
+
+    await this.prisma.quotation.updateMany({
+      where: { id, tenantId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      actorId: user.id,
+      actorName: user.employeeCode,
+      action: 'DELETE',
+      entityName: 'Quotation',
+      entityId: id,
+      beforeState: { quoteNumber: existing.quoteNumber, status: existing.status },
+      afterState: { deleted: true },
+    });
+
+    return { deleted: true, id };
+  }
 }

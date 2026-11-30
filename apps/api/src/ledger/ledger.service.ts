@@ -1479,7 +1479,15 @@ export class LedgerService {
     // Plain words narrative
     let plainText = '';
     if (closingAmount <= 0.01) {
-      plainText = 'This party has settled all transactions and obligations in full. Outstanding balance is ₹0.00.';
+      if (openBillsTotal > 0.01) {
+        plainText = `${partyType === 'customer' ? 'Customer' : 'Supplier'} has ${openBillsCount} open ${partyType === 'customer' ? 'invoice(s)' : 'bill(s)'} totaling ₹${openBillsTotal.toLocaleString('en-IN')}${
+          unallocatedAdvancesTotal > 0
+            ? `, offset by ₹${unallocatedAdvancesTotal.toLocaleString('en-IN')} in credits/advances on account (net balance ₹0.00)`
+            : ' (net ledger balance ₹0.00)'
+        }.`;
+      } else {
+        plainText = 'This party has settled all transactions and obligations in full. Outstanding balance is ₹0.00.';
+      }
     } else if (partyType === 'customer') {
       if (closingSide === 'Dr') {
         plainText = `Customer has ${openBillsCount} open invoice(s) totaling ₹${openBillsTotal.toLocaleString('en-IN')}${

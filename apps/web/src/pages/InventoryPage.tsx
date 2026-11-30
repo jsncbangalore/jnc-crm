@@ -485,7 +485,19 @@ export default function InventoryPage() {
 
   // Summary Metrics for Master Stock (Focus on physical counts, not amounts)
   const totalComponentsCount = combinedComponents.length;
-  const totalStockUnits = combinedComponents.reduce((sum, it) => sum + (it.quantityOnHand || 0), 0);
+  const stockedComponentsCount = combinedComponents.filter((it) => (it.quantityOnHand || 0) > 0).length;
+  const stockByUnitSummary = useMemo(() => {
+    const unitMap = new Map<string, number>();
+    for (const it of combinedComponents) {
+      const qty = Number(it.quantityOnHand || 0);
+      if (qty <= 0) continue;
+      const u = (it.unit || 'Nos').trim();
+      unitMap.set(u, (unitMap.get(u) || 0) + qty);
+    }
+    const entries = Array.from(unitMap.entries());
+    if (entries.length === 0) return '0 items';
+    return entries.slice(0, 3).map(([u, q]) => `${q.toLocaleString('en-IN')} ${u}`).join(' · ');
+  }, [combinedComponents]);
   const totalShortagesCount = combinedComponents.filter((it) => it.isLowStock).length;
   const totalProjectsCount = existingProjects.length;
 
@@ -797,15 +809,15 @@ export default function InventoryPage() {
                     </div>
                     <div className="truncate">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
-                        Store Stock
+                        Stocked SKUs
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-                        In Warehouse
+                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate" title={stockByUnitSummary}>
+                        {stockByUnitSummary}
                       </span>
                     </div>
                   </div>
                   <p className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums font-mono shrink-0 ml-1">
-                    {totalStockUnits.toLocaleString('en-IN')}
+                    {stockedComponentsCount.toLocaleString('en-IN')}
                   </p>
                 </div>
 

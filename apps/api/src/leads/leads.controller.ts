@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { Controller, Get, Post, Patch, Body, Param, Query, Res, UseGuards, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, UseGuards, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
 import { PageAccess } from '../auth/page-access.decorator';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
@@ -97,6 +97,11 @@ export class LeadsController {
     @CurrentUser() user: ScopedUser,
   ) {
     return this.leadsService.updateLead(id, dto, user);
+  }
+
+  @Delete(':id')
+  async removeLead(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.leadsService.removeLead(id, user);
   }
 
   @Patch(':id/status')

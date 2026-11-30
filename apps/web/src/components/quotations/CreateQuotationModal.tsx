@@ -385,7 +385,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
             });
           }}
           required={true}
-          label="Customer Account *"
+          label="Customer Account"
           error={touched.customerId ? errors.customerId : null}
         />
 

@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { PageAccess } from '../auth/page-access.decorator';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
@@ -48,6 +48,11 @@ export class QuotationsController {
     @CurrentUser() user: ScopedUser,
   ) {
     return this.quotationsService.updateStatus(id, body.status, user);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.quotationsService.removeQuotation(id, user);
   }
 
   @Post(':id/convert-to-order')

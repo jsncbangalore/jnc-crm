@@ -1618,6 +1618,7 @@ export const leadsApi = {
   create: (data: any) => api.post('/leads', data),
   createLead: (data: any) => api.post('/leads', data),
   update: (id: string, data: any) => api.patch(`/leads/${id}`, data),
+  remove: (id: string) => api.delete(`/leads/${id}`),
   updateStatus: (id: string, data: any) => api.patch(`/leads/${id}/status`, data),
   addActivity: (id: string, data: any) => api.post(`/leads/${id}/activities`, data),
   shareLead: (id: string, targetUserId: string) => api.post(`/leads/${id}/share`, { targetUserId }),
@@ -1658,6 +1659,7 @@ export const quotationsApi = {
   create: (data: any) => api.post('/quotations', data),
   update: (id: string, data: any) => api.patch(`/quotations/${id}`, data),
   updateStatus: (id: string, status: string) => api.patch(`/quotations/${id}/status`, { status }),
+  remove: (id: string) => api.delete(`/quotations/${id}`),
   convertToOrder: (id: string) => api.post(`/quotations/${id}/convert-to-order`),
 };
 

@@ -758,7 +758,7 @@ export default function InvoicesPage() {
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30"
                     title={`Balance Due: ₹${Number(inv.balanceDue ?? 0).toLocaleString('en-IN')}`}
                   >
-                    Partly paid <span className="font-mono text-[9.5px] lowercase">(₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
+                    Partly paid <span className="font-mono text-[9.5px]">(Bal ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
                   </span>
                 );
               }
@@ -948,7 +948,7 @@ export default function InvoicesPage() {
                   </span>
                 ) : (inv.paymentStatus === 'partial' || (inv as any).paymentStatus === 'partially_paid') ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
-                    Partly paid <span className="font-mono text-[9px] lowercase">(₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
+                    Partly paid <span className="font-mono text-[9px]">(Bal ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-400">
