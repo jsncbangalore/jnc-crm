@@ -144,7 +144,6 @@ export default function Navbar() {
     const fullCatalog: TabDefinition[] = [
       { key: 'dashboard', label: 'Home', to: '/dashboard', icon: LayoutDashboard },
       { key: 'leads', label: 'Leads', to: '/leads', icon: Users, subItems: PAGE_SUB_ITEMS.leads },
-      { key: 'customers', label: 'Customers', to: '/customers', icon: Building2 },
       { key: 'quotations', label: 'Quotations', to: '/quotations', icon: FileText, subItems: PAGE_SUB_ITEMS.quotations },
       { key: 'orders', label: 'Orders', to: '/orders', icon: ShoppingCart, subItems: PAGE_SUB_ITEMS.orders },
       { key: 'invoices', label: 'Invoices', to: '/invoices', icon: Receipt, subItems: PAGE_SUB_ITEMS.invoices },
@@ -160,9 +159,6 @@ export default function Navbar() {
     return fullCatalog.filter((def) => {
       if (def.key === 'dashboard') {
         return hasPage('dashboard');
-      }
-      if (def.key === 'customers') {
-        return hasPage('leads') || hasPage('ledger');
       }
       return hasPage(def.key);
     });

@@ -1,12 +1,12 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, Plus, FileText, Printer, Mail, Ban, RefreshCw, ShieldCheck,
   Truck, FileSpreadsheet, Layers, Filter, CheckCircle2,
   Calendar, Eye, ArrowUpRight, Check, Download, Edit3, ChevronLeft,
   ChevronRight, ChevronsLeft, ChevronsRight, X, Link as LinkIcon,
-  MoreVertical, Info
+  MoreVertical, Info, Users
 } from 'lucide-react';
 import { invoicesApi, ledgerApi, companiesApi, api } from '../services/api';
 import { Invoice, DocumentType, SignatorySettings } from '../types';
@@ -204,6 +204,7 @@ export default function InvoicesPage() {
     user?.role === 'platform_super_admin' ||
     user?.role === 'platform_admin';
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -514,6 +515,14 @@ export default function InvoicesPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <button type="button"
+            onClick={() => navigate('/customers')}
+            className="btn bg-white dark:bg-[#181B26] hover:bg-slate-100 dark:hover:bg-[#202534] border border-slate-300 dark:border-[#2A3042] text-slate-800 dark:text-slate-200 text-xs py-2 px-3 gap-1.5 shadow-sm"
+            title="Open Customers Directory"
+          >
+            <Users size={14} className="text-crm-blue" /> Customers
+          </button>
+
           {canAdmin && (
             <button type="button"
               onClick={() => setShowSignatorySettings(true)}

@@ -54,7 +54,7 @@ export default function StandalonePageShell({ title, children }: StandalonePageS
         </div>
       </header>
 
-      <main className="flex-1 p-4 lg:p-6 max-w-[1800px] w-full mx-auto overflow-y-auto">
+      <main className="flex-1 p-4 lg:p-6 max-w-[1800px] w-full mx-auto">
         {children}
       </main>
       <Footer />
