@@ -786,7 +786,7 @@ export default function FlowStudioCanvas() {
 
             {/* PALETTE: ADD STEP BUTTONS */}
             <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Add Automation Step</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Add Flow Step</span>
               <div className="grid grid-cols-1 gap-1.5">
                 {(['SEND_WHATSAPP', 'SEND_EMAIL', 'SEND_SMS', 'WAIT', 'CONDITION', 'EXIT'] as NodeType[]).map((type) => {
                   const conf = NODE_CONFIG[type];

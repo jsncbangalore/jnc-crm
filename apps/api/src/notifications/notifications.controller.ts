@@ -15,7 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PageAccess, Public } from '../auth/page-access.decorator';
 import { getEffectivePagesForUser } from '../auth/effective-page-access';
 import { isPlatformOwner } from '../auth/roles';
-import { isTenantAdminRole } from '../common/roles-permissions';
+import { isAdminOrSubAdminRole, isTenantAdminRole } from '../common/roles-permissions';
 
 @Controller('notifications')
 export class NotificationsController {
@@ -39,8 +39,8 @@ export class NotificationsController {
 
     if (!isPlatformOwner(user) && !isTenantAdminRole(user.role)) {
       const effectivePages = await getEffectivePagesForUser(this.prisma, user);
-      const allowedEntityTypes: string[] = ['general', 'system', 'voucher_notice', 'collection_notice', 'advance_notice', 'payment_advice', 'company_setup_request'];
-      if (effectivePages.includes('leads') || effectivePages.includes('lead_flow')) allowedEntityTypes.push('lead');
+      const allowedEntityTypes: string[] = ['general', 'system', 'voucher_notice', 'collection_notice', 'advance_notice', 'payment_advice'];
+      if (effectivePages.includes('leads')) allowedEntityTypes.push('lead');
       if (effectivePages.includes('orders')) allowedEntityTypes.push('order');
       if (effectivePages.includes('invoices')) allowedEntityTypes.push('invoice');
       if (effectivePages.includes('quotations')) allowedEntityTypes.push('quotation');
@@ -49,11 +49,21 @@ export class NotificationsController {
       if (effectivePages.includes('suppliers') || effectivePages.includes('bills') || effectivePages.includes('purchase_bills')) allowedEntityTypes.push('supplier', 'purchase_bill');
       if (effectivePages.includes('ledger')) allowedEntityTypes.push('ledger', 'payment', 'voucher_notice');
       if (effectivePages.includes('daily_activities')) allowedEntityTypes.push('daily_activity');
-      if (effectivePages.includes('users')) allowedEntityTypes.push('user');
+      if (effectivePages.includes('users') || isAdminOrSubAdminRole(user.role)) {
+        allowedEntityTypes.push('user', 'permission_request', 'company_setup_request');
+      }
+
+      const personalRecipients = Array.from(
+        new Set(
+          [(user as any).email, user.employeeCode, (user as any).name]
+            .filter((v): v is string => typeof v === 'string' && v.trim().length > 0),
+        ),
+      );
 
       where.OR = [
         { relatedEntityType: null },
         { relatedEntityType: { in: allowedEntityTypes } },
+        ...(personalRecipients.length > 0 ? [{ recipient: { in: personalRecipients } }] : []),
       ];
     }
 
@@ -99,7 +109,7 @@ export class NotificationsController {
     const admins = await this.prisma.user.findMany({
       where: {
         tenantId: user.tenantId,
-        role: { in: ['administrator', 'tenant_admin', 'admin'] },
+        role: { in: ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin'] },
         isActive: true,
         deletedAt: null,
       },
@@ -133,7 +143,61 @@ export class NotificationsController {
       success: true,
       notifiedAdmins: admins.length,
       logIds: logs.map((l) => l.id),
-      message: `Notification sent to ${admins.length || 1} company administrator(s) to complete ${missingText}.`,
+      message: `Notification sent to ${admins.length || 1} company administrator(s) / sub-administrator(s) to complete ${missingText}.`,
+    };
+  }
+
+  @Post('request-access')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  async requestPermissionAccess(
+    @CurrentUser() user: ScopedUser,
+    @Body() body: { pageKey?: string; pageLabel?: string; reason?: string },
+  ) {
+    if (!user?.tenantId) {
+      return { success: false, message: 'No company workspace attached to account.' };
+    }
+
+    const admins = await this.prisma.user.findMany({
+      where: {
+        tenantId: user.tenantId,
+        role: { in: ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin'] },
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true, name: true, email: true, employeeCode: true },
+    });
+
+    const requesterName = (user as any).name || (user as any).email || user.employeeCode || 'Team Member';
+    const requesterRole = user.role || 'staff';
+    const pageLabel = body?.pageLabel || body?.pageKey || 'CRM Module';
+    const reasonText = body?.reason?.trim() ? ` Reason: ${body.reason.trim()}` : '';
+
+    const recipients = admins.length > 0
+      ? admins
+      : [{ id: user.id, name: 'Administrator', email: process.env.EMAIL_FROM || 'admin@company.local', employeeCode: 'ADM' }];
+
+    const logs = await Promise.all(
+      recipients.map((admin) =>
+        this.prisma.messageLog.create({
+          data: {
+            tenantId: user.tenantId!,
+            channel: 'system_alert',
+            recipient: admin.email || admin.name || admin.employeeCode || 'Administrator',
+            subject: `Permission Request: ${pageLabel} (${requesterName})`,
+            body: `${requesterName} (${requesterRole}, ID: ${user.employeeCode || user.id}) requested access to "${pageLabel}". Review their Role in /users if access is required.${reasonText}`,
+            status: 'sent',
+            relatedEntityType: 'permission_request',
+            relatedEntityId: user.id,
+          },
+        }),
+      ),
+    );
+
+    return {
+      success: true,
+      notifiedAdmins: admins.length,
+      logIds: logs.map((l) => l.id),
+      message: `Access request notification sent to ${admins.length || 1} Administrator(s) / Sub-Administrator(s).`,
     };
   }
 

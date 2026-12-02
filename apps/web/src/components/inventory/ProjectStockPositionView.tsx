@@ -12,6 +12,7 @@ import * as XLSX from 'xlsx';
 import { inventoryApi } from '../../services/api';
 import { ProjectStockPosition, Sku } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAllowedPages } from '../../hooks/useAllowedPages';
 import Papa from 'papaparse';
 import { CompanyComponentLibraryModal } from './CompanyComponentLibraryModal';
 import { ValidationErrorPanel } from '../common/ValidationErrorPanel';
@@ -21,8 +22,9 @@ import { executeDirectPrint } from '../../utils/directPrint';
 
 export default function ProjectStockPositionView() {
   const { user } = useAuth();
-  const canManage = ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'store_inventory_manager', 'store_manager', 'platform_super_admin', 'platform_admin'].includes(user?.role || '');
-  const canDelete = ['administrator', 'tenant_admin', 'admin', 'store_inventory_manager', 'platform_super_admin', 'platform_admin'].includes(user?.role || '');
+  const { canCreateEdit, canDelete: canDeletePerm } = useAllowedPages();
+  const canManage = canCreateEdit('inventory');
+  const canDelete = canDeletePerm('inventory');
 
   const [positions, setPositions] = useState<ProjectStockPosition[]>([]);
   const [projectsList, setProjectsList] = useState<string[]>([]);

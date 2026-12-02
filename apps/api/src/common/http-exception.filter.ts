@@ -345,7 +345,10 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
         field = undefined;
         fieldErrors = [];
       } else if (status === HttpStatus.FORBIDDEN) {
-        message = 'You do not have permission to perform this action.';
+        const lowerMsg = (message || '').trim().toLowerCase();
+        if (!lowerMsg || lowerMsg === 'forbidden resource' || lowerMsg === 'forbidden') {
+          message = 'You do not have permission to perform this action.';
+        }
         field = undefined;
         fieldErrors = [];
       } else if (status === HttpStatus.NOT_FOUND) {

@@ -5,13 +5,14 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
-import { ShieldAlert, LogOut, ArrowRight, Lock } from 'lucide-react';
+import { ShieldAlert, LogOut, ArrowRight, Lock, Bell, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { COMPANY_PAGE_REGISTRY } from '../../config/page-registry';
 import { PAGE_KEY_TO_ROUTE, ROLE_ONLY_PAGE, resolveTeamNavigation } from '../../utils/team-navigation';
+import { notificationsApi } from '../../services/api';
 
 export { PAGE_KEY_TO_ROUTE, ROLE_ONLY_PAGE, resolveTeamNavigation };
 
@@ -19,6 +20,24 @@ export default function TeamPageGuard({ pageKey, children }: { pageKey: string |
   const { logout } = useAuth();
   const { isPlatform, hasPage, hasZeroPages, homePageRoute } = useAllowedPages();
   const navigate = useNavigate();
+  const [requesting, setRequesting] = useState(false);
+  const [requestFeedback, setRequestFeedback] = useState<string | null>(null);
+
+  const handleRequestAccess = async (requestedKey: string, requestedLabel: string) => {
+    setRequesting(true);
+    setRequestFeedback(null);
+    try {
+      const { data } = await notificationsApi.requestAccess({
+        pageKey: requestedKey,
+        pageLabel: requestedLabel,
+      });
+      setRequestFeedback(data?.message || 'Permission request sent to Administrator and Sub-Administrator.');
+    } catch {
+      setRequestFeedback('Failed to send permission request. Please contact your Administrator.');
+    } finally {
+      setRequesting(false);
+    }
+  };
 
   if (isPlatform) {
     return <>{children}</>;
@@ -80,6 +99,21 @@ export default function TeamPageGuard({ pageKey, children }: { pageKey: string |
             Ask your administrator if you need permission for this page.
           </p>
           <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              data-testid="request-access-button"
+              disabled={requesting || Boolean(requestFeedback)}
+              onClick={() => handleRequestAccess(canonicalKey, pageLabel)}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold text-sm transition-all shadow-sm cursor-pointer"
+            >
+              <Bell size={15} />
+              <span>{requesting ? 'Sending Request...' : requestFeedback ? 'Request Sent to Admin & Sub-Admin' : `Request Access to ${pageLabel}`}</span>
+            </button>
+            {requestFeedback && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center justify-center gap-1 py-1">
+                <CheckCircle2 size={13} /> {requestFeedback}
+              </p>
+            )}
             <button
               type="button"
               data-testid="go-home-button"

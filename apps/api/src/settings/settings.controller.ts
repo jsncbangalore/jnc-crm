@@ -158,6 +158,44 @@ export class SettingsController {
   }
 
   /**
+   * POST /settings/branding/stamp
+   * Upload Official Company Stamp (used in signatory section of invoices & tax documents).
+   */
+  @Post('branding/stamp')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('branding')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  async uploadBrandingStamp(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: ScopedUser,
+  ) {
+    if (!file) throw new BadRequestException('Stamp image file is required');
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (ext === '.svg' || file.mimetype === 'image/svg+xml') {
+      throw new BadRequestException('The stamp must be a PNG, JPEG or WebP image.');
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      throw new BadRequestException('The stamp is too large. Maximum 2 MB.');
+    }
+    return this.settingsService.uploadStamp(file, user);
+  }
+
+  /**
+   * DELETE /settings/branding/stamp
+   * Remove Official Company Stamp.
+   */
+  @Delete('branding/stamp')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('branding')
+  async deleteBrandingStamp(@CurrentUser() user: ScopedUser) {
+    return this.settingsService.deleteStamp(user);
+  }
+
+  /**
    * POST /settings/branding
    * Admin / Super Admin only endpoint to update company branding.
    */

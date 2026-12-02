@@ -252,14 +252,26 @@ export default function MyAccountPage() {
   const [activityLogs, setActivityLogs] = useState<ActivityItem[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
 
-  // Sync user state
+  // Sync user state and refresh verified status on mount
   useEffect(() => {
     if (user) {
       setName(user.name || '');
       setPhone(user.phone || '');
+      setPhoneVerified(Boolean(user.phoneVerified));
       setPhotoUrl(user.photoUrl || '');
     }
   }, [user]);
+
+  useEffect(() => {
+    authApi
+      .me()
+      .then((res) => {
+        if (res.data && updateUser) {
+          updateUser(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Load password policy
   useEffect(() => {
@@ -476,7 +488,7 @@ export default function MyAccountPage() {
     setRegenError('');
     try {
       const res = await authApi.regenerateBackupCodes({
-        currentPass: regenPassword,
+        currentPassword: regenPassword,
         code: regenCode.trim(),
       });
       setNewBackupCodes(res.data?.backupCodes || []);
@@ -505,7 +517,7 @@ export default function MyAccountPage() {
     setDisableError('');
     try {
       await authApi.disableTwoFactor({
-        currentPass: disablePassword,
+        currentPassword: disablePassword,
         code: disableCode.trim(),
       });
       setDisableModalOpen(false);
@@ -571,7 +583,16 @@ export default function MyAccountPage() {
     setProfileSaving(true);
     setProfileMessage(null);
     try {
-      await authApi.updateProfile({ name, phone, photoUrl });
+      const res = await authApi.updateProfile({ name, photoUrl });
+      if (res.data && updateUser) {
+        updateUser({
+          name: res.data.name,
+          phone: res.data.phone,
+          phoneVerified: res.data.phoneVerified,
+          phoneVerifiedAt: res.data.phoneVerifiedAt,
+          photoUrl: res.data.photoUrl,
+        });
+      }
       setProfileMessage({ type: 'success', text: 'Profile updated successfully.' });
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Failed to update profile.';

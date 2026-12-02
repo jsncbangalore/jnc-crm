@@ -906,10 +906,6 @@ export class InventoryService {
   ) {
     const tenantId = requireTenantId(user);
 
-    if (user.role === 'employee') {
-      throw new ForbiddenException('Employees are not authorized to initiate stock transfers.');
-    }
-
     const quantity = Number(data.quantity);
     if (!quantity || quantity <= 0) {
       throw new BadRequestException('Transfer quantity must be greater than 0.');
@@ -1072,9 +1068,6 @@ export class InventoryService {
    */
   async receiveTransfer(id: string, user: ScopedUser) {
     const tenantId = requireTenantId(user);
-    if (user.role === 'employee') {
-      throw new ForbiddenException('Employees are not authorized to receive stock transfers.');
-    }
 
     const transfer = await this.prisma.stockTransfer.findFirst({
       where: { id, tenantId },
@@ -1174,9 +1167,6 @@ export class InventoryService {
    */
   async cancelTransfer(id: string, user: ScopedUser) {
     const tenantId = requireTenantId(user);
-    if (user.role === 'employee') {
-      throw new ForbiddenException('Employees are not authorized to cancel stock transfers.');
-    }
 
     const transfer = await this.prisma.stockTransfer.findFirst({
       where: { id, tenantId },

@@ -26,7 +26,6 @@ const colorForPath: Record<string, string> = {
   '/platform/companies':'text-indigo-600 dark:text-indigo-400',
   '/platform/admins':   'text-purple-600 dark:text-purple-400',
   '/platform/audit-logs': 'text-amber-600 dark:text-amber-400',
-  '/automation':        'text-rose-600 dark:text-crm-coral',
   '/daily-activities':  'text-emerald-600 dark:text-emerald-400',
 };
 

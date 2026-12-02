@@ -159,7 +159,7 @@ export default function FlowAnalyticsTab() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              Automation Performance &amp; Funnel Conversion
+              Lead Flow Performance &amp; Funnel Conversion
             </h2>
             <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />

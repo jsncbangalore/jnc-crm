@@ -44,10 +44,8 @@ export const ADMIN_PAGES = [
   'teams',
   'access_templates',
   'audit_logs',
-  'automation',
   'branding',
   'mail_settings',
-  'custom_objects',
 ];
 
 export function generateSecurePassword(length = 14): string {

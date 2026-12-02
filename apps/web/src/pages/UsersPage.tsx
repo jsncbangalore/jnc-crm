@@ -1,14 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useSearchParams, NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, UserPlus, Search, RefreshCw, KeyRound, ShieldAlert,
   CheckCircle2, X, Lock, Mail, Phone, Building2, MapPin, Copy,
   Check, UserCheck, UserX, Edit3, Shield, ShieldCheck, AlertTriangle, Trash2, Clock,
-  Upload, Download, FileSpreadsheet, Sliders, FileText, Unlock, LogOut,
-  CheckSquare, Square, Layers, LayoutGrid, ChevronRight, Eye, Plus, Sparkles, FolderKey
+  Upload, Download, FileSpreadsheet, FileText, Unlock, LogOut,
+  ChevronRight, Eye, Plus, Sparkles, MoreVertical
 } from 'lucide-react';
 import api, { usersApi, authApi } from '../services/api';
+import DropdownPortal from '../components/common/DropdownPortal';
 import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCard';
 import { User, Role } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -18,16 +19,10 @@ import TeamsTab from './TeamsTab';
 import { getProductName } from '../config/brand';
 import { ROLE_RANKS, ROLE_LABELS, ROLE_DESCRIPTIONS, getAllowedAssignableRoles, isPlatformOwner } from '../utils/roles';
 import {
-  ALL_COMPANY_PAGE_KEYS,
   COMPANY_PAGE_REGISTRY,
-  PAGE_GROUPS,
-  getCompanyPagesGrouped,
-  STANDARD_TEMPLATES,
   getLegacyPagesForRole,
-  PageDefinition,
-  PageGroup,
 } from '../config/page-registry';
-import { getDefaultHomePageForRole, isTenantAdminRole, isAdminOrSubAdminRole, MANDATORY_COMPANY_PAGES, sanitizeCompanyPageKeys } from '../config/roles-permissions';
+import { getDefaultHomePageForRole, isTenantAdminRole, isAdminOrSubAdminRole } from '../config/roles-permissions';
 
 const ROLE_CODE_MAP: Record<string, string> = {
   platform_super_admin: 'PSA',
@@ -49,6 +44,188 @@ const ROLE_CODE_MAP: Record<string, string> = {
   developer: 'DEV',
 };
 
+interface UserRowActionsMenuProps {
+  u: any;
+  isCurrentUser: boolean;
+  canActOnUser: boolean;
+  canEditUser: boolean;
+  canDeleteUser: boolean;
+  isPlatform: boolean;
+  isTenantAdmin: boolean;
+  actionLoadingId: string | null;
+  onSendResetCode: (u: any) => void;
+  onRevokeSessions: (u: any) => void;
+  onResetTwoFactor: (u: any) => void;
+  onExtendGrace: (u: any) => void;
+  onUnlockUser: (u: any) => void;
+  onResetCredentials: (u: any) => void;
+  onOpenEditModal: (u: any) => void;
+  onToggleActive: (u: any) => void;
+  onDeleteUser: (u: any) => void;
+}
+
+function UserRowActionsMenu({
+  u,
+  isCurrentUser,
+  canActOnUser,
+  canEditUser,
+  canDeleteUser,
+  isPlatform,
+  isTenantAdmin,
+  actionLoadingId,
+  onSendResetCode,
+  onRevokeSessions,
+  onResetTwoFactor,
+  onExtendGrace,
+  onUnlockUser,
+  onResetCredentials,
+  onOpenEditModal,
+  onToggleActive,
+  onDeleteUser,
+}: UserRowActionsMenuProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const isBusy = actionLoadingId === u.id;
+
+  const runAction = (fn: () => void) => {
+    setIsOpen(false);
+    fn();
+  };
+
+  return (
+    <div className="relative inline-flex items-center justify-end">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#1E2230] hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+        title="User Actions"
+        aria-label={`Actions for ${u.name || u.email}`}
+      >
+        <MoreVertical size={15} className={isBusy ? 'animate-pulse text-crm-blue' : ''} />
+      </button>
+
+      <DropdownPortal
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        triggerRef={triggerRef}
+        preferredPlacement="bottom-end"
+        className="w-60 py-1.5 bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-2xl overflow-y-auto"
+      >
+        <button
+          type="button"
+          onClick={() => runAction(() => onOpenEditModal(u))}
+          disabled={!canEditUser}
+          className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <Edit3 size={14} className="text-crm-blue shrink-0" />
+          <span>Edit User &amp; Role</span>
+        </button>
+
+        <div className="my-1 border-t border-slate-100 dark:border-[#2A3042]" />
+
+        <button
+          type="button"
+          onClick={() => runAction(() => onSendResetCode(u))}
+          disabled={isBusy || !canActOnUser}
+          className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <Mail size={14} className="text-blue-500 shrink-0" />
+          <span>Send OTP Reset Code</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => runAction(() => onResetCredentials(u))}
+          disabled={isBusy || !canActOnUser}
+          className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <KeyRound size={14} className="text-amber-500 shrink-0" />
+          <span>Reset Password</span>
+        </button>
+
+        {!isCurrentUser && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onUnlockUser(u))}
+            disabled={isBusy || !canActOnUser}
+            className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Unlock size={14} className="text-emerald-500 shrink-0" />
+            <span>Unlock Account</span>
+          </button>
+        )}
+
+        {!isCurrentUser && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onRevokeSessions(u))}
+            disabled={isBusy || !canActOnUser}
+            className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <LogOut size={14} className="text-orange-500 shrink-0" />
+            <span>Sign Out All Devices</span>
+          </button>
+        )}
+
+        {u.twoFactor?.enabledAt && !isCurrentUser && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onResetTwoFactor(u))}
+            disabled={isBusy || !canActOnUser}
+            className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ShieldAlert size={14} className="text-purple-500 shrink-0" />
+            <span>Reset 2-Step Verification</span>
+          </button>
+        )}
+
+        {!isCurrentUser && (isPlatform || isTenantAdmin) && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onExtendGrace(u))}
+            disabled={isBusy || !canActOnUser}
+            className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Clock size={14} className="text-amber-500 shrink-0" />
+            <span>Extend Grace Period</span>
+          </button>
+        )}
+
+        {(!isCurrentUser || canDeleteUser) && (
+          <div className="my-1 border-t border-slate-100 dark:border-[#2A3042]" />
+        )}
+
+        {!isCurrentUser && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onToggleActive(u))}
+            disabled={isBusy || !canActOnUser}
+            className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+              u.isActive ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {u.isActive ? <UserX size={14} className="shrink-0" /> : <UserCheck size={14} className="shrink-0" />}
+            <span>{u.isActive ? 'Deactivate Account' : 'Reactivate Account'}</span>
+          </button>
+        )}
+
+        {canDeleteUser && (
+          <button
+            type="button"
+            onClick={() => runAction(() => onDeleteUser(u))}
+            disabled={isBusy}
+            className="w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Trash2 size={14} className="shrink-0" />
+            <span>Delete User Account</span>
+          </button>
+        )}
+      </DropdownPortal>
+    </div>
+  );
+}
+
 const safeFormatDate = (dateVal: any, formatStr = 'dd MMM yyyy, HH:mm') => {
   if (!dateVal) return null;
   try {
@@ -59,260 +236,6 @@ const safeFormatDate = (dateVal: any, formatStr = 'dd MMM yyyy, HH:mm') => {
     return null;
   }
 };
-
-interface PageSelectorProps {
-  selectedPages: string[];
-  onChangePages: (pages: string[]) => void;
-  homePage: string;
-  onChangeHomePage: (homePage: string) => void;
-  selectedTemplate: string;
-  onChangeTemplate: (templateId: string) => void;
-  templates: any[];
-}
-
-function UserPagePermissionsSelector({
-  selectedPages,
-  onChangePages,
-  homePage,
-  onChangeHomePage,
-  selectedTemplate,
-  onChangeTemplate,
-  templates,
-}: PageSelectorProps) {
-  const groupedPages = getCompanyPagesGrouped();
-
-  const handleApplyTemplate = (tplId: string) => {
-    onChangeTemplate(tplId);
-    if (!tplId) return;
-
-    let targetPages: string[] | null = null;
-    if (STANDARD_TEMPLATES[tplId]) {
-      targetPages = STANDARD_TEMPLATES[tplId].pages;
-    } else {
-      const customTpl = templates.find((t) => t.id === tplId);
-      if (customTpl && Array.isArray(customTpl.pages)) {
-        targetPages = customTpl.pages;
-      }
-    }
-
-    if (targetPages) {
-      onChangePages(targetPages);
-      if (!targetPages.includes(homePage)) {
-        const fallbackHome = targetPages.find(p => p !== 'notifications') || targetPages[0] || '';
-        onChangeHomePage(fallbackHome);
-      }
-    }
-  };
-
-  const handleSelectAllGlobal = () => {
-    onChangePages([...ALL_COMPANY_PAGE_KEYS]);
-    if (!homePage && ALL_COMPANY_PAGE_KEYS.length > 0) {
-      onChangeHomePage(ALL_COMPANY_PAGE_KEYS[0]);
-    }
-  };
-
-  const handleClearAllGlobal = () => {
-    onChangePages([]);
-    onChangeHomePage('');
-  };
-
-  return (
-    <div className="space-y-4 pt-1">
-      {/* ─── Top Controls: Template Dropdown & Global Actions ───────────── */}
-      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1 flex-1">
-            <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Layers size={13} className="text-crm-blue" /> Quick Permission Template
-            </label>
-            <select
-              className="input text-xs w-full py-1.5"
-              value={selectedTemplate}
-              onChange={(e) => handleApplyTemplate(e.target.value)}
-            >
-              <option value="">Custom Selection (Choose pages below)</option>
-              <optgroup label="Standard Templates">
-                {Object.entries(STANDARD_TEMPLATES).map(([key, tpl]) => (
-                  <option key={key} value={key}>
-                    {tpl.name} ({tpl.pages.length} pages)
-                  </option>
-                ))}
-              </optgroup>
-              {templates.length > 0 && (
-                <optgroup label="Company Access Templates">
-                  {templates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id}>
-                      {tpl.name} ({Array.isArray(tpl.pages) ? tpl.pages.length : 0} pages)
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
-        </div>
-
-        {/* Home Page Selection */}
-        <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                Default Landing / Home Page *
-              </label>
-              <p className="text-[11px] text-slate-500">
-                User will immediately land on this page upon logging in or navigating to "/".
-              </p>
-            </div>
-            <select
-              className="input text-xs w-full sm:w-60 py-1.5"
-              value={homePage}
-              onChange={(e) => onChangeHomePage(e.target.value)}
-              disabled={selectedPages.length === 0}
-            >
-              {selectedPages.length === 0 ? (
-                <option value="">No pages granted (No Access screen)</option>
-              ) : (
-                selectedPages.map((pageKey) => {
-                  const def = COMPANY_PAGE_REGISTRY[pageKey];
-                  return (
-                    <option key={pageKey} value={pageKey}>
-                      {def ? `${def.label} (${def.frontendRoutes[0]})` : pageKey}
-                    </option>
-                  );
-                })
-              )}
-            </select>
-          </div>
-        </div>
-
-        {/* Selected Counter */}
-        <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-          <span className="font-mono text-[11px]">
-            Granted: <strong className="text-crm-blue font-bold">{selectedPages.length}</strong> of {ALL_COMPANY_PAGE_KEYS.length} modules
-          </span>
-          {selectedPages.length === 0 && (
-            <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-              <AlertTriangle size={12} /> 0 pages granted — user sees No Access screen
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* ─── Grouped Checklists ──────────────────────────────────────────── */}
-      <div className="space-y-3">
-        {PAGE_GROUPS.map((group) => {
-          const pagesInGroup = groupedPages[group] || [];
-          const selectedInGroup = pagesInGroup.filter((p) => selectedPages.includes(p.key));
-          const allInGroup = selectedInGroup.length === pagesInGroup.length;
-          const groupKeys = pagesInGroup.map((p) => p.key);
-
-          return (
-            <div
-              key={group}
-              className="border border-slate-200 dark:border-[#2A3042] rounded-xl overflow-hidden bg-white dark:bg-[#181B26]"
-            >
-              <div className="p-2.5 bg-slate-50 dark:bg-[#1A1D29] border-b border-slate-200 dark:border-[#2A3042] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    {group}
-                  </span>
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-200 dark:bg-[#2A3042] text-slate-700 dark:text-slate-300 font-semibold">
-                    {selectedInGroup.length} / {pagesInGroup.length}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (allInGroup) {
-                        const nextPages = selectedPages.filter((k) => !groupKeys.includes(k));
-                        onChangePages(nextPages);
-                        if (!nextPages.includes(homePage)) {
-                          const fallbackHome = nextPages.find((p) => p !== 'notifications') || nextPages[0] || '';
-                          onChangeHomePage(fallbackHome);
-                        }
-                      } else {
-                        const nextPages = Array.from(new Set([...selectedPages, ...groupKeys]));
-                        onChangePages(nextPages);
-                        if (!homePage || !nextPages.includes(homePage)) {
-                          const fallbackHome = nextPages.find((p) => p !== 'notifications') || nextPages[0] || '';
-                          onChangeHomePage(fallbackHome);
-                        }
-                      }
-                    }}
-                    className="text-xs text-crm-blue hover:underline font-semibold cursor-pointer"
-                  >
-                    {allInGroup ? 'Clear Group' : 'Select All in Group'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2 bg-white dark:bg-[#141722]">
-                {pagesInGroup.map((page) => {
-                  const isMandatory = (MANDATORY_COMPANY_PAGES as readonly string[]).includes(page.key);
-                  const isChecked = isMandatory || selectedPages.includes(page.key);
-                  return (
-                    <label
-                      key={page.key}
-                      className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
-                        isMandatory ? 'cursor-not-allowed opacity-90' : 'cursor-pointer'
-                      } ${
-                        isChecked
-                          ? 'border-crm-blue/40 bg-crm-blue/5 dark:bg-crm-blue/10 text-slate-900 dark:text-white'
-                          : 'border-slate-200 dark:border-[#2A3042] hover:bg-slate-50 dark:hover:bg-[#1E2230] text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        disabled={isMandatory}
-                        onChange={() => {
-                          if (isMandatory) return;
-                          let nextPages: string[];
-                          if (isChecked) {
-                            nextPages = selectedPages.filter((k) => k !== page.key);
-                          } else {
-                            nextPages = [...selectedPages, page.key];
-                          }
-                          for (const mp of MANDATORY_COMPANY_PAGES) {
-                            if (!nextPages.includes(mp)) nextPages.push(mp);
-                          }
-                          onChangePages(nextPages);
-                          if (!nextPages.includes(homePage)) {
-                            const fallbackHome = nextPages.find((p) => p !== 'notifications') || nextPages[0] || '';
-                            onChangeHomePage(fallbackHome);
-                          }
-                        }}
-                        className="mt-0.5 rounded border-slate-300 text-crm-blue focus:ring-crm-blue disabled:opacity-60"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold leading-tight truncate flex items-center gap-1.5">
-                            {page.label}
-                            {isMandatory && (
-                              <span className="text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                                Mandatory
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
-                            {page.frontendRoutes[0]}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
-                          {page.description}
-                        </p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 export default function UsersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -332,34 +255,15 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [companyFilter, setCompanyFilter] = useState('');
   const [companies, setCompanies] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'users' | 'teams' | 'templates' | 'signins'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'teams' | 'signins'>('users');
   const [teams, setTeams] = useState<any[]>([]);
   const [recentSignIns, setRecentSignIns] = useState<any[]>([]);
   const [loadingSignIns, setLoadingSignIns] = useState(false);
   const [showMyProfile, setShowMyProfile] = useState(false);
 
-  // Per-User Granular Access Modal State
-  const [accessUser, setAccessUser] = useState<User | null>(null);
-  const [accessLoading, setAccessLoading] = useState(false);
-  const [accessData, setAccessData] = useState<any | null>(null);
-  const [selectedPages, setSelectedPages] = useState<string[]>([]);
-  const [savingAccess, setSavingAccess] = useState(false);
-  const [accessCopyUserId, setAccessCopyUserId] = useState('');
-  const [accessTemplateId, setAccessTemplateId] = useState('');
-  const [accessTeamId, setAccessTeamId] = useState('');
-  const [accessHomePage, setAccessHomePage] = useState('');
-
-  // Access Templates State (Company Predefined Presets)
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState<{ id?: string; name: string; description: string; pages: string[] } | null>(null);
-  const [savingTemplate, setSavingTemplate] = useState(false);
-
   // Platform Migration Helper Dry-Run State
   const [dryRunData, setDryRunData] = useState<any | null>(null);
   const [runningDryRun, setRunningDryRun] = useState(false);
-
-  const groupedPages = getCompanyPagesGrouped();
 
   // Filter out current user's profile and platform super admin so only employee/staff profiles are shown
   const visibleUsers = users.filter((u) => {
@@ -368,24 +272,16 @@ export default function UsersPage() {
     return true;
   });
 
-  const usersWithNoPages = users.filter((u: any) =>
-    u.hasZeroPages ||
-    (!isTenantAdminRole(u.role) &&
-     u.role !== 'platform_super_admin' &&
-     (u.pagesCount === 0 || (!u.pageAccess?.pages && !u.teamRef?.allowedPages)))
-  );
-
   // Create User Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
-  const defaultInitialRole = (assignableRoles[0] || 'employee') as Role;
+  const defaultInitialRole = (assignableRoles[0] || 'sales_representative') as Role;
   const defaultInitialPages = getLegacyPagesForRole(defaultInitialRole);
   const defaultInitialHome = getDefaultHomePageForRole(defaultInitialRole);
   const [createPages, setCreatePages] = useState<string[]>(defaultInitialPages);
   const [createHomePage, setCreateHomePage] = useState<string>(
     defaultInitialPages.includes(defaultInitialHome) ? defaultInitialHome : (defaultInitialPages.find(p => p !== 'notifications') || defaultInitialPages[0] || '')
   );
-  const [createTemplateId, setCreateTemplateId] = useState<string>('');
   const [createForm, setCreateForm] = useState({
     name: '',
     email: '',
@@ -396,7 +292,7 @@ export default function UsersPage() {
   });
 
   const handleOpenCreateModal = () => {
-    const role = (assignableRoles[0] || 'employee') as Role;
+    const role = (assignableRoles[0] || 'sales_representative') as Role;
     const pages = getLegacyPagesForRole(role);
     const home = getDefaultHomePageForRole(role);
     setCreateForm({
@@ -407,7 +303,6 @@ export default function UsersPage() {
       teamId: '',
       warehouseId: '',
     });
-    setCreateTemplateId('');
     setCreatePages(pages);
     setCreateHomePage(pages.includes(home) ? home : (pages.find(p => p !== 'notifications') || pages[0] || ''));
     setShowCreateModal(true);
@@ -426,7 +321,6 @@ export default function UsersPage() {
   const [updating, setUpdating] = useState(false);
   const [editPages, setEditPages] = useState<string[]>([]);
   const [editHomePage, setEditHomePage] = useState<string>('');
-  const [editTemplateId, setEditTemplateId] = useState<string>('');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   // In-App Confirmation Dialog State (Replaces native window.confirm)
@@ -611,239 +505,9 @@ export default function UsersPage() {
     }
   };
 
-  const fetchTemplates = async () => {
-    try {
-      setLoadingTemplates(true);
-      const { data } = await usersApi.getAccessTemplates();
-      setTemplates(Array.isArray(data) ? data : []);
-    } catch (e) {
-      console.error('Failed to load templates', e);
-    } finally {
-      setLoadingTemplates(false);
-    }
-  };
-
-  const handleOpenAccessModal = async (targetUser: User) => {
-    setAccessUser(targetUser);
-    setAccessLoading(true);
-    setAccessCopyUserId('');
-    setAccessTemplateId('');
-    setAccessTeamId('');
-    try {
-      fetchTemplates();
-      const { data } = await usersApi.getUserAccess(targetUser.id);
-      setAccessData(data);
-      const rawP = Array.isArray(data?.customPages)
-        ? data.customPages
-        : Array.isArray(data?.effectivePages)
-        ? data.effectivePages
-        : [];
-      const cleanedP = sanitizeCompanyPageKeys(rawP);
-      for (const mp of MANDATORY_COMPANY_PAGES) {
-        if (!cleanedP.includes(mp)) cleanedP.push(mp);
-      }
-      setSelectedPages(cleanedP);
-      setAccessHomePage(data?.homePage || cleanedP.find((x) => x !== 'notifications') || cleanedP[0] || getDefaultHomePageForRole(targetUser.role));
-    } catch (err: any) {
-      setAlertDialog({
-        isOpen: true,
-        title: 'Error Loading Access',
-        message: err?.response?.data?.message || err.message || 'Could not load page access for this user.',
-        variant: 'error',
-      });
-      setAccessUser(null);
-    } finally {
-      setAccessLoading(false);
-    }
-  };
-
-  const executeSaveAccess = async () => {
-    if (!accessUser) return;
-    setSavingAccess(true);
-    try {
-      const payloadPages = Array.from(new Set([...sanitizeCompanyPageKeys(selectedPages), ...MANDATORY_COMPANY_PAGES]));
-      await usersApi.updateUserAccess(accessUser.id, payloadPages, accessHomePage);
-      setAlertDialog({
-        isOpen: true,
-        title: 'Access Saved',
-        message: `Page access permissions for ${accessUser.name} have been updated successfully.`,
-        variant: 'success',
-      });
-      setAccessUser(null);
-      await fetchUsers();
-      if (accessUser.id === currentUser?.id) {
-        const { data: meData } = await authApi.me();
-        const fresh = meData?.user || meData;
-        if (fresh) {
-          updateUser(fresh);
-        }
-      }
-    } catch (err: any) {
-      setAlertDialog({
-        isOpen: true,
-        title: 'Save Failed',
-        message: err?.response?.data?.message || err.message || 'Failed to update page access.',
-        variant: 'error',
-      });
-    } finally {
-      setSavingAccess(false);
-    }
-  };
-
-  const handleSaveAccess = async () => {
-    if (!accessUser) return;
-    const isAdminRole = isTenantAdminRole(accessUser.role);
-    if (isAdminRole && (selectedPages.length === 0 || selectedPages.length < ALL_COMPANY_PAGE_KEYS.length)) {
-      setAlertDialog({
-        isOpen: true,
-        title: 'Administrator Access Protected',
-        message: 'Company Administrators must retain access to all company pages and can never be left with 0 pages.',
-        variant: 'error',
-      });
-      return;
-    }
-    if (accessUser.id === currentUser?.id && !selectedPages.includes('users')) {
-      setConfirmDialog({
-        isOpen: true,
-        title: 'Warning: Removing Own User Access',
-        message: 'You are modifying your own access and removing the User Accounts & Roles page. You will lose the ability to manage user permissions. Do you want to proceed?',
-        confirmText: 'Save Anyway',
-        variant: 'danger',
-        iconType: 'alert',
-        onConfirm: async () => {
-          setConfirmDialog(null);
-          await executeSaveAccess();
-        },
-      });
-      return;
-    }
-    await executeSaveAccess();
-  };
-
-  const handleResetToTeam = async () => {
-    if (!accessUser) return;
-    setConfirmDialog({
-      isOpen: true,
-      title: 'Reset to Team Inherit?',
-      message: `This will remove all custom page overrides for ${accessUser.name} and restore page access inherited from their team (${accessUser.teamRef?.name || 'No Team'}).`,
-      confirmText: 'Reset to Team',
-      variant: 'primary',
-      iconType: 'toggle',
-      onConfirm: async () => {
-        setConfirmDialog(null);
-        setSavingAccess(true);
-        try {
-          await usersApi.resetUserAccess(accessUser.id);
-          setAlertDialog({
-            isOpen: true,
-            title: 'Access Reset',
-            message: `Custom access cleared. ${accessUser.name} now inherits module access from their team.`,
-            variant: 'success',
-          });
-          setAccessUser(null);
-          await fetchUsers();
-        } catch (err: any) {
-          setAlertDialog({
-            isOpen: true,
-            title: 'Reset Failed',
-            message: err?.response?.data?.message || err.message || 'Failed to reset access.',
-            variant: 'error',
-          });
-        } finally {
-          setSavingAccess(false);
-        }
-      },
-    });
-  };
-
-  const handleSaveTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTemplate || !editingTemplate.name.trim()) return;
-    setSavingTemplate(true);
-    try {
-      if (editingTemplate.id) {
-        await usersApi.updateAccessTemplate(editingTemplate.id, {
-          name: editingTemplate.name.trim(),
-          description: editingTemplate.description?.trim(),
-          pages: editingTemplate.pages,
-        });
-        setAlertDialog({
-          isOpen: true,
-          title: 'Template Updated',
-          message: `Access template "${editingTemplate.name}" has been updated.`,
-          variant: 'success',
-        });
-      } else {
-        await usersApi.createAccessTemplate({
-          name: editingTemplate.name.trim(),
-          description: editingTemplate.description?.trim(),
-          pages: editingTemplate.pages,
-        });
-        setAlertDialog({
-          isOpen: true,
-          title: 'Template Created',
-          message: `Access template "${editingTemplate.name}" has been created.`,
-          variant: 'success',
-        });
-      }
-      setEditingTemplate(null);
-      await fetchTemplates();
-    } catch (err: any) {
-      setAlertDialog({
-        isOpen: true,
-        title: 'Save Failed',
-        message: err?.response?.data?.message || err.message || 'Failed to save template.',
-        variant: 'error',
-      });
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
-  const handleDeleteTemplate = (tpl: any) => {
-    setConfirmDialog({
-      isOpen: true,
-      title: 'Delete Access Template?',
-      message: `Are you sure you want to delete template "${tpl.name}"? Users already assigned these pages will not be affected.`,
-      confirmText: 'Delete Template',
-      variant: 'danger',
-      iconType: 'trash',
-      onConfirm: async () => {
-        setConfirmDialog(null);
-        try {
-          await usersApi.deleteAccessTemplate(tpl.id);
-          await fetchTemplates();
-        } catch (err: any) {
-          setAlertDialog({
-            isOpen: true,
-            title: 'Delete Failed',
-            message: err?.response?.data?.message || err.message || 'Failed to delete template.',
-            variant: 'error',
-          });
-        }
-      },
-    });
-  };
-
-  useEffect(() => {
-    fetchTeams();
-    if (isPlatform) {
-      fetchCompanies();
-    }
-  }, [isPlatform]);
-
-  useEffect(() => {
-    if (canManageUsers) {
-      const t = setTimeout(fetchUsers, search ? 300 : 0);
-      return () => clearTimeout(t);
-    }
-  }, [search, roleFilter, statusFilter, companyFilter]);
-
   useEffect(() => {
     if (activeTab === 'signins' && canManageUsers) {
       fetchRecentSignIns();
-    } else if (activeTab === 'templates' && canManageUsers) {
-      fetchTemplates();
     }
   }, [activeTab]);
 
@@ -854,8 +518,6 @@ export default function UsersPage() {
     }
     if (searchParams.get('tab') === 'teams') {
       setActiveTab('teams');
-    } else if (searchParams.get('tab') === 'templates') {
-      setActiveTab('templates');
     } else if (searchParams.get('tab') === 'signins' || searchParams.get('tab') === 'audit') {
       setActiveTab('signins');
     }
@@ -886,9 +548,10 @@ export default function UsersPage() {
   const executeCreateUser = async () => {
     setCreating(true);
     try {
+      const rolePages = getLegacyPagesForRole(createForm.role);
       const { data } = await usersApi.create({
         ...createForm,
-        pages: createPages,
+        pages: rolePages,
         homePage: createHomePage,
       });
       setShowCreateModal(false);
@@ -897,7 +560,7 @@ export default function UsersPage() {
         tempPassword: data.tempPassword,
         message: data.message,
       });
-      const defaultRole = (assignableRoles[0] || 'employee') as Role;
+      const defaultRole = (assignableRoles[0] || 'sales_representative') as Role;
       const defPages = getLegacyPagesForRole(defaultRole);
       const defHome = getDefaultHomePageForRole(defaultRole);
       setCreateForm({
@@ -910,7 +573,6 @@ export default function UsersPage() {
       });
       setCreatePages(defPages);
       setCreateHomePage(defPages.includes(defHome) ? defHome : (defPages.find(p => p !== 'notifications') || defPages[0] || ''));
-      setCreateTemplateId('');
       await fetchUsers();
     } catch (err: any) {
       setAlertDialog({
@@ -926,49 +588,28 @@ export default function UsersPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (createPages.length === 0) {
-      setConfirmDialog({
-        isOpen: true,
-        title: 'Warning: Creating User With No Pages',
-        message:
-          'This user will be created without any granted pages. When they log in, they will only see the "No Access Granted" screen with a sign out button. Are you sure you want to proceed?',
-        confirmText: 'Create Without Pages',
-        variant: 'danger',
-        iconType: 'alert',
-        onConfirm: async () => {
-          setConfirmDialog(null);
-          await executeCreateUser();
-        },
-      });
-      return;
-    }
     await executeCreateUser();
   };
 
   const handleOpenEditModal = async (u: User) => {
     setEditingUser(u);
-    setEditTemplateId('');
-    try {
-      fetchTemplates();
-      const { data } = await usersApi.getUserAccess(u.id);
-      const p = Array.isArray(data?.customPages)
-        ? data.customPages
-        : Array.isArray(data?.effectivePages)
-        ? data.effectivePages
-        : [];
-      setEditPages(p);
-      setEditHomePage(data?.homePage || p[0] || '');
-    } catch {
-      const p = (u as any).configuredPages || getLegacyPagesForRole(u.role);
-      setEditPages(p);
-      setEditHomePage((u as any).homePage || p[0] || '');
-    }
+    const rolePages = getLegacyPagesForRole(u.role);
+    const defHome = getDefaultHomePageForRole(u.role);
+    setEditPages(rolePages);
+    setEditHomePage(
+      (u as any).homePage && rolePages.includes((u as any).homePage)
+        ? (u as any).homePage
+        : rolePages.includes(defHome)
+        ? defHome
+        : (rolePages[0] || '')
+    );
   };
 
   const executeUpdateUser = async () => {
     if (!editingUser) return;
     setUpdating(true);
     try {
+      const rolePages = getLegacyPagesForRole(editingUser.role);
       await usersApi.update(editingUser.id, {
         name: editingUser.name,
         phone: editingUser.phone,
@@ -976,7 +617,7 @@ export default function UsersPage() {
         teamId: editingUser.teamId,
         warehouseId: editingUser.warehouseId,
       });
-      await usersApi.updateUserAccess(editingUser.id, editPages, editHomePage);
+      await usersApi.updateUserAccess(editingUser.id, rolePages, editHomePage);
       if (editingUser.id === currentUser?.id) {
         updateUser({ name: editingUser.name, phone: editingUser.phone });
         const { data: meData } = await authApi.me();
@@ -987,8 +628,8 @@ export default function UsersPage() {
       setEditingUser(null);
       setAlertDialog({
         isOpen: true,
-        title: 'User Profile & Access Updated',
-        message: `Profile and page permissions for ${editingUser.name} [${editingUser.employeeCode}] updated successfully!`,
+        title: 'User Profile & Role Updated',
+        message: `Profile and full role access for ${editingUser.name} [${editingUser.employeeCode}] updated successfully!`,
         variant: 'success',
       });
       await fetchUsers();
@@ -1008,23 +649,6 @@ export default function UsersPage() {
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-
-    if (editPages.length === 0) {
-      setConfirmDialog({
-        isOpen: true,
-        title: 'Warning: Removing All Pages',
-        message: `This will remove all page permissions from ${editingUser.name}. They will only see the "No Access Granted" screen upon login. Are you sure you want to proceed?`,
-        confirmText: 'Save Without Pages',
-        variant: 'danger',
-        iconType: 'alert',
-        onConfirm: async () => {
-          setConfirmDialog(null);
-          await executeUpdateUser();
-        },
-      });
-      return;
-    }
-
     await executeUpdateUser();
   };
 
@@ -1484,7 +1108,7 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs (Users vs Teams vs Templates vs Recent Sign-ins) */}
+      {/* Navigation Sub-Tabs (Users vs Teams vs Recent Sign-ins) */}
       <div className="flex border-b border-slate-200 dark:border-[#2A3042] gap-4">
         <button type="button"
           onClick={() => setActiveTab('users')}
@@ -1504,20 +1128,8 @@ export default function UsersPage() {
               : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
           }`}
         >
-          <Shield size={16} /> Module Access Teams ({teams.length})
+          <Shield size={16} /> Access Teams ({teams.length})
         </button>
-        {(isPlatform || isTenantAdmin || isAdmin) && (
-          <button type="button"
-            onClick={() => setActiveTab('templates')}
-            className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-colors ${
-              activeTab === 'templates'
-                ? 'border-crm-teal text-crm-teal'
-                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <FolderKey size={16} /> Access Templates ({templates.length})
-          </button>
-        )}
         {(isPlatform || isTenantAdmin || isAdmin) && (
           <button type="button"
             onClick={() => setActiveTab('signins')}
@@ -1534,116 +1146,6 @@ export default function UsersPage() {
 
       {activeTab === 'teams' ? (
         <TeamsTab />
-      ) : activeTab === 'templates' ? (
-        <div className="space-y-4">
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] flex items-center justify-between flex-wrap gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <FolderKey size={16} className="text-crm-teal" /> Company Access Templates
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Standard permission presets for company job roles. Apply templates in one click when configuring user page access.
-              </p>
-            </div>
-            <button type="button"
-              onClick={() =>
-                setEditingTemplate({
-                  name: '',
-                  description: '',
-                  pages: [],
-                })
-              }
-              className="btn-primary text-xs gap-1.5 shadow-glow-blue"
-            >
-              <Plus size={14} /> Create New Template
-            </button>
-          </div>
-
-          {loadingTemplates ? (
-            <div className="text-center py-12 text-slate-400">
-              <RefreshCw size={24} className="animate-spin mx-auto mb-2 text-crm-blue" />
-              Loading access templates...
-            </div>
-          ) : templates.length === 0 ? (
-            <div className="text-center py-12 border-2 border-dashed border-slate-200 dark:border-[#2A3042] rounded-2xl p-8 space-y-3">
-              <FolderKey size={36} className="mx-auto text-slate-400" />
-              <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Access Templates Created Yet</p>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Create reusable page bundles (e.g., "Sales Rep", "Accountant", "Logistics Executive") to quickly provision team members.
-              </p>
-              <button type="button"
-                onClick={() =>
-                  setEditingTemplate({
-                    name: '',
-                    description: '',
-                    pages: [],
-                  })
-                }
-                className="btn-primary text-xs gap-1.5 mx-auto"
-              >
-                <Plus size={14} /> Create Your First Template
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {templates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] p-4 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <FolderKey size={15} className="text-crm-teal shrink-0" />
-                        {tpl.name}
-                      </h4>
-                      <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#2A3042] text-slate-600 dark:text-slate-300 font-semibold">
-                        {Array.isArray(tpl.pages) ? tpl.pages.length : 0} pages
-                      </span>
-                    </div>
-                    {tpl.description && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                        {tpl.description}
-                      </p>
-                    )}
-                    <div className="pt-2 flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                      {(tpl.pages || []).map((pageKey: string) => (
-                        <span
-                          key={pageKey}
-                          className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#222736] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#2A3042]"
-                        >
-                          {COMPANY_PAGE_REGISTRY[pageKey]?.label || pageKey}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-[#2A3042]">
-                    <button type="button"
-                      onClick={() =>
-                        setEditingTemplate({
-                          id: tpl.id,
-                          name: tpl.name,
-                          description: tpl.description || '',
-                          pages: Array.isArray(tpl.pages) ? tpl.pages : [],
-                        })
-                      }
-                      className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-[#2A3042] text-slate-500 hover:text-crm-blue transition-colors text-xs flex items-center gap-1"
-                    >
-                      <Edit3 size={13} /> Edit
-                    </button>
-                    <button type="button"
-                      onClick={() => handleDeleteTemplate(tpl)}
-                      className="p-1.5 rounded hover:bg-red-500/10 text-slate-500 hover:text-red-500 transition-colors text-xs flex items-center gap-1"
-                    >
-                      <Trash2 size={13} /> Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       ) : activeTab === 'signins' ? (
         <div className="space-y-4">
           <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-800 dark:text-blue-300 flex items-center justify-between flex-wrap gap-2">
@@ -1812,41 +1314,6 @@ export default function UsersPage() {
           </div>
 
           {/* Banner: N users have no pages */}
-          {usersWithNoPages.length > 0 && (
-            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="p-2 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
-                  <AlertTriangle size={18} />
-                </div>
-                <div>
-                  <h4 className="font-bold text-xs sm:text-sm">
-                    {usersWithNoPages.length} {usersWithNoPages.length === 1 ? 'user has' : 'users have'} no pages
-                  </h4>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
-                    These accounts currently see the "No Access Granted" screen until page permissions are assigned.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                {usersWithNoPages.slice(0, 4).map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => handleOpenAccessModal(u)}
-                    className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white shadow-xs cursor-pointer transition-colors"
-                  >
-                    Access: {u.name.split(' ')[0]}
-                  </button>
-                ))}
-                {usersWithNoPages.length > 4 && (
-                  <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
-                    +{usersWithNoPages.length - 4} more
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
           {/* Users Table */}
           <div className="table-wrapper">
             <table className="crm-table">
@@ -1873,7 +1340,7 @@ export default function UsersPage() {
                 ) : (
                   visibleUsers.map((u, i) => {
                   const isCurrentUser = u.id === currentUser?.id;
-                  const isCompanyAdmin = isPlatform || currentUser?.role === 'tenant_admin';
+                  const isCompanyAdmin = isPlatform || isTenantAdminRole(currentUser?.role);
                   const myRank = ROLE_RANKS[currentUser?.role || ''] || 0;
                   const targetRank = ROLE_RANKS[u.role] || 0;
                   const isStrictlyHigher = isPlatform || myRank > targetRank;
@@ -2030,124 +1497,25 @@ export default function UsersPage() {
 
                       {/* Actions */}
                       <td className="text-right">
-                        <div className="inline-flex items-center gap-1">
-                          {/* Send OTP Reset Code Action */}
-                          <button type="button"
-                            onClick={() => handleSendResetCode(u)}
-                            disabled={actionLoadingId === u.id || !canActOnUser}
-                            className="p-1.5 rounded hover:bg-blue-500/10 dark:hover:bg-blue-500/20 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Send OTP Password Reset Code (to user's email)"
-                          >
-                            <Mail size={14} className={actionLoadingId === u.id ? 'animate-spin' : ''} />
-                          </button>
-
-                          {/* Sign Out User Everywhere */}
-                          {!isCurrentUser && (
-                            <button type="button"
-                              onClick={() => handleRevokeUserSessions(u)}
-                              disabled={actionLoadingId === u.id || !canActOnUser}
-                              className="p-1.5 rounded hover:bg-orange-500/10 dark:hover:bg-orange-500/20 text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title="Sign Out User From All Active Devices"
-                            >
-                              <LogOut size={14} />
-                            </button>
-                          )}
-
-                          {/* Reset 2-Step Verification Action */}
-                          {u.twoFactor?.enabledAt && !isCurrentUser && (
-                            <button type="button"
-                              onClick={() => handleResetUserTwoFactor(u)}
-                              disabled={actionLoadingId === u.id || !canActOnUser}
-                              className="p-1.5 rounded hover:bg-purple-500/10 dark:hover:bg-purple-500/20 text-slate-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title="Reset 2-Step Verification (remove authenticator & backup codes)"
-                            >
-                              <ShieldAlert size={14} className={actionLoadingId === u.id ? 'animate-spin' : ''} />
-                            </button>
-                          )}
-
-                          {/* Extend 2-Step Grace Period Action */}
-                          {!isCurrentUser && (isPlatform || currentUser?.role === 'tenant_admin') && (
-                            <button type="button"
-                              onClick={() => handleOpenExtendGraceModal(u)}
-                              disabled={actionLoadingId === u.id || !canActOnUser}
-                              className="p-1.5 rounded hover:bg-amber-500/10 dark:hover:bg-amber-500/20 text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title="Extend grace period"
-                              aria-label="Extend grace period"
-                            >
-                              <Clock size={14} className={actionLoadingId === u.id ? 'animate-spin' : ''} />
-                            </button>
-                          )}
-
-                          {/* Unlock Account Action */}
-                          {!isCurrentUser && (
-                            <button type="button"
-                              onClick={() => handleUnlockUser(u)}
-                              disabled={actionLoadingId === u.id || !canActOnUser}
-                              className="p-1.5 rounded hover:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title="Unlock Account & Reset Failed Login Attempts"
-                            >
-                              <Unlock size={14} />
-                            </button>
-                          )}
-
-                          {/* Reset Credentials Action */}
-                          <button type="button"
-                            onClick={() => handleResetCredentials(u)}
-                            disabled={actionLoadingId === u.id || !canActOnUser}
-                            className="p-1.5 rounded hover:bg-amber-500/10 dark:hover:bg-crm-amber/20 text-slate-400 hover:text-amber-600 dark:hover:text-crm-amber transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Regenerate & Email Temporary Password"
-                          >
-                            <KeyRound size={14} className={actionLoadingId === u.id ? 'animate-spin' : ''} />
-                          </button>
-
-                          {/* Granular Page Access Action */}
-                          <button type="button"
-                            onClick={() => handleOpenAccessModal(u)}
-                            disabled={actionLoadingId === u.id || !canEditUser}
-                            className="p-1.5 rounded hover:bg-crm-blue/10 dark:hover:bg-crm-blue/20 text-slate-400 hover:text-crm-blue dark:hover:text-crm-blue-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Manage User Page Access Permissions"
-                          >
-                            <Sliders size={14} />
-                          </button>
-
-                          {/* Edit User Action */}
-                          <button type="button"
-                            onClick={() => handleOpenEditModal(u)}
-                            disabled={!canEditUser}
-                            className="p-1.5 rounded hover:bg-crm-blue/10 dark:hover:bg-crm-blue/20 text-slate-400 hover:text-crm-blue transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Edit User Details & Role"
-                          >
-                            <Edit3 size={14} />
-                          </button>
-
-                          {/* Deactivate / Reactivate Action */}
-                          {!isCurrentUser && (
-                            <button type="button"
-                              onClick={() => handleToggleActive(u)}
-                              disabled={actionLoadingId === u.id || !canActOnUser}
-                              className={`p-1.5 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                                u.isActive
-                                  ? 'hover:bg-amber-500/10 dark:hover:bg-amber-500/20 text-slate-400 hover:text-amber-600 dark:hover:text-crm-amber'
-                                  : 'hover:bg-green-500/10 dark:hover:bg-green-500/20 text-slate-400 hover:text-green-600 dark:hover:text-green-400'
-                              }`}
-                              title={u.isActive ? 'Deactivate Account' : 'Reactivate Account'}
-                            >
-                              {u.isActive ? <UserX size={14} /> : <UserCheck size={14} />}
-                            </button>
-                          )}
-
-                          {/* Delete User Action */}
-                          {canDeleteUser && (
-                            <button type="button"
-                              onClick={() => handleDeleteUser(u)}
-                              disabled={actionLoadingId === u.id}
-                              className="p-1.5 rounded hover:bg-red-500/10 dark:hover:bg-red-500/20 text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title="Delete User Account"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
+                        <UserRowActionsMenu
+                          u={u}
+                          isCurrentUser={isCurrentUser}
+                          canActOnUser={canActOnUser}
+                          canEditUser={canEditUser}
+                          canDeleteUser={canDeleteUser}
+                          isPlatform={isPlatform}
+                          isTenantAdmin={isTenantAdmin}
+                          actionLoadingId={actionLoadingId}
+                          onSendResetCode={handleSendResetCode}
+                          onRevokeSessions={handleRevokeUserSessions}
+                          onResetTwoFactor={handleResetUserTwoFactor}
+                          onExtendGrace={handleOpenExtendGraceModal}
+                          onUnlockUser={handleUnlockUser}
+                          onResetCredentials={handleResetCredentials}
+                          onOpenEditModal={handleOpenEditModal}
+                          onToggleActive={handleToggleActive}
+                          onDeleteUser={handleDeleteUser}
+                        />
                       </td>
                     </motion.tr>
                   );
@@ -2225,16 +1593,14 @@ export default function UsersPage() {
                         ...createForm,
                         role: newRole,
                       });
-                      if (!createTemplateId) {
-                        const defaultPages = getLegacyPagesForRole(newRole);
-                        setCreatePages(defaultPages);
-                        const defaultHome = getDefaultHomePageForRole(newRole);
-                        setCreateHomePage(
-                          defaultPages.includes(defaultHome)
-                            ? defaultHome
-                            : (defaultPages.find(p => p !== 'notifications') || defaultPages[0] || '')
-                        );
-                      }
+                      const defaultPages = getLegacyPagesForRole(newRole);
+                      setCreatePages(defaultPages);
+                      const defaultHome = getDefaultHomePageForRole(newRole);
+                      setCreateHomePage(
+                        defaultPages.includes(defaultHome)
+                          ? defaultHome
+                          : (defaultPages.find(p => p !== 'notifications') || defaultPages[0] || '')
+                      );
                     }}
                     required
                   >
@@ -2255,7 +1621,7 @@ export default function UsersPage() {
                     <div className="flex items-center gap-1.5">
                       <Shield size={13} className="text-crm-blue" />
                       <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Granted Pages Preview ({createPages.length})
+                        Full Access Modules for This Role ({createPages.length})
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-500 font-medium">
@@ -2288,9 +1654,9 @@ export default function UsersPage() {
                 {/* Team & Warehouse Scoping */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="label">Access Team / Module Restriction</label>
+                    <label className="label">Team Group (Optional)</label>
                     <select className="input text-xs" value={createForm.teamId} onChange={(e) => setCreateForm({ ...createForm, teamId: e.target.value })}>
-                      <option value="">Unrestricted (Full Role Access)</option>
+                      <option value="">No Team Group</option>
                       {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                     </select>
                   </div>
@@ -2306,24 +1672,30 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                {/* Granular Page Checklist and Home Page Select */}
-                <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042]">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white mb-1 flex items-center gap-1.5">
-                    <Shield size={14} className="text-crm-blue" />
-                    Granted Page Permissions & Landing Page
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mb-2">
-                    Select exactly which pages this user can view across all screens and navigation bars.
-                  </p>
-                  <UserPagePermissionsSelector
-                    selectedPages={createPages}
-                    onChangePages={setCreatePages}
-                    homePage={createHomePage}
-                    onChangeHomePage={setCreateHomePage}
-                    selectedTemplate={createTemplateId}
-                    onChangeTemplate={setCreateTemplateId}
-                    templates={templates}
-                  />
+                {/* Default Landing Page Select (Derived from Selected Role) */}
+                <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Default Landing / Home Page
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Role automatically grants Full Access to all {createPages.length} modules shown above.
+                    </p>
+                  </div>
+                  <select
+                    className="input text-xs w-full sm:w-60 py-1.5"
+                    value={createHomePage}
+                    onChange={(e) => setCreateHomePage(e.target.value)}
+                  >
+                    {createPages.map((pageKey) => {
+                      const def = COMPANY_PAGE_REGISTRY[pageKey];
+                      return (
+                        <option key={pageKey} value={pageKey}>
+                          {def ? `${def.label} (${def.frontendRoutes[0]})` : pageKey}
+                        </option>
+                      );
+                    })}
+                  </select>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] text-xs text-slate-600 dark:text-slate-400 space-y-1">
@@ -2510,16 +1882,14 @@ export default function UsersPage() {
                     onChange={(e) => {
                       const newRole = e.target.value as Role;
                       setEditingUser({ ...editingUser, role: newRole });
-                      if (!editTemplateId) {
-                        const defaultPages = getLegacyPagesForRole(newRole);
-                        setEditPages(defaultPages);
-                        const defaultHome = getDefaultHomePageForRole(newRole);
-                        setEditHomePage(
-                          defaultPages.includes(defaultHome)
-                            ? defaultHome
-                            : (defaultPages.find(p => p !== 'notifications') || defaultPages[0] || '')
-                        );
-                      }
+                      const defaultPages = getLegacyPagesForRole(newRole);
+                      setEditPages(defaultPages);
+                      const defaultHome = getDefaultHomePageForRole(newRole);
+                      setEditHomePage(
+                        defaultPages.includes(defaultHome)
+                          ? defaultHome
+                          : (defaultPages.find(p => p !== 'notifications') || defaultPages[0] || '')
+                      );
                     }}
                     disabled={editingUser.id === currentUser?.id || (!isPlatform && !isTenantAdminRole(currentUser?.role) && (ROLE_RANKS[currentUser?.role || ''] || 0) <= (ROLE_RANKS[editingUser.role] || 0))}
                   >
@@ -2545,7 +1915,7 @@ export default function UsersPage() {
                     <div className="flex items-center gap-1.5">
                       <Shield size={13} className="text-crm-blue" />
                       <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Granted Pages Preview ({editPages.length})
+                        Full Access Modules for This Role ({editPages.length})
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-500 font-medium">
@@ -2567,11 +1937,11 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="label">Access Team / Module Restriction</label>
+                    <label className="label">Team Group (Optional)</label>
                     <select className="input text-xs" value={editingUser.teamId} onChange={(e) => setEditingUser({ ...editingUser, teamId: e.target.value })}>
-                      <option value="">Unrestricted (Full Role Access)</option>
+                      <option value="">No Team Group</option>
                       {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                     </select>
                   </div>
@@ -2587,24 +1957,30 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                {/* Granular Page Checklist and Home Page Select */}
-                <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042]">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white mb-1 flex items-center gap-1.5">
-                    <Shield size={14} className="text-crm-blue" />
-                    Granted Page Permissions & Landing Page
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mb-2">
-                    Modify the exact page permissions and default home page for this user.
-                  </p>
-                  <UserPagePermissionsSelector
-                    selectedPages={editPages}
-                    onChangePages={setEditPages}
-                    homePage={editHomePage}
-                    onChangeHomePage={setEditHomePage}
-                    selectedTemplate={editTemplateId}
-                    onChangeTemplate={setEditTemplateId}
-                    templates={templates}
-                  />
+                {/* Default Landing Page Select (Derived from Selected Role) */}
+                <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Default Landing / Home Page
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Role automatically grants Full Access to all {editPages.length} modules shown above.
+                    </p>
+                  </div>
+                  <select
+                    className="input text-xs w-full sm:w-60 py-1.5"
+                    value={editHomePage}
+                    onChange={(e) => setEditHomePage(e.target.value)}
+                  >
+                    {editPages.map((pageKey) => {
+                      const def = COMPANY_PAGE_REGISTRY[pageKey];
+                      return (
+                        <option key={pageKey} value={pageKey}>
+                          {def ? `${def.label} (${def.frontendRoutes[0]})` : pageKey}
+                        </option>
+                      );
+                    })}
+                  </select>
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-[#2A3042] sticky bottom-0 bg-white dark:bg-[#181B26] py-2">
@@ -3095,375 +2471,6 @@ export default function UsersPage() {
                   </div>
                 )}
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MODAL: Create / Edit Access Template ─────────────────────────── */}
-      <AnimatePresence>
-        {editingTemplate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 16 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
-            >
-              <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230]">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FolderKey size={18} className="text-crm-teal" />
-                  {editingTemplate.id ? 'Edit Access Template' : 'Create Access Template'}
-                </h2>
-                <button type="button"
-                  onClick={() => setEditingTemplate(null)}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveTemplate} className="p-6 space-y-4 overflow-y-auto flex-1">
-                <div>
-                  <label className="label">Template Name *</label>
-                  <input
-                    className="input text-xs"
-                    placeholder="e.g. Sales Executive Preset"
-                    value={editingTemplate.name}
-                    onChange={(e) =>
-                      setEditingTemplate({ ...editingTemplate, name: e.target.value })
-                    }
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="label">Description (Optional)</label>
-                  <input
-                    className="input text-xs"
-                    placeholder="Brief description of who should receive this permission set"
-                    value={editingTemplate.description}
-                    onChange={(e) =>
-                      setEditingTemplate({ ...editingTemplate, description: e.target.value })
-                    }
-                  />
-                </div>
-
-                {/* Toolbar */}
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Granted Module Pages ({editingTemplate.pages.length} / {ALL_COMPANY_PAGE_KEYS.length})
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingTemplate({ ...editingTemplate, pages: [...ALL_COMPANY_PAGE_KEYS] })
-                      }
-                      className="btn-ghost text-xs py-1 px-2.5"
-                    >
-                      Select All
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingTemplate({ ...editingTemplate, pages: [] })}
-                      className="btn-ghost text-xs py-1 px-2.5"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
-                {/* Grouped Checkboxes */}
-                <div className="space-y-3">
-                  {PAGE_GROUPS.map((group) => {
-                    const pagesInGroup = groupedPages[group] || [];
-                    const selectedInGroup = pagesInGroup.filter((p) =>
-                      editingTemplate.pages.includes(p.key)
-                    );
-                    const allInGroup = selectedInGroup.length === pagesInGroup.length;
-                    return (
-                      <div
-                        key={group}
-                        className="border border-slate-200 dark:border-[#2A3042] rounded-xl overflow-hidden"
-                      >
-                        <div className="p-2.5 bg-slate-50 dark:bg-[#1A1D29] border-b border-slate-200 dark:border-[#2A3042] flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                            {group} ({selectedInGroup.length}/{pagesInGroup.length})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const keys = pagesInGroup.map((p) => p.key);
-                              if (allInGroup) {
-                                setEditingTemplate({
-                                  ...editingTemplate,
-                                  pages: editingTemplate.pages.filter((k) => !keys.includes(k)),
-                                });
-                              } else {
-                                setEditingTemplate({
-                                  ...editingTemplate,
-                                  pages: Array.from(new Set([...editingTemplate.pages, ...keys])),
-                                });
-                              }
-                            }}
-                            className="text-xs text-crm-blue hover:underline font-semibold"
-                          >
-                            {allInGroup ? 'Clear Group' : 'Select All in Group'}
-                          </button>
-                        </div>
-                        <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2 bg-white dark:bg-[#141722]">
-                          {pagesInGroup.map((page) => {
-                            const isChecked = editingTemplate.pages.includes(page.key);
-                            return (
-                              <label
-                                key={page.key}
-                                className={`flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${
-                                  isChecked
-                                    ? 'border-crm-blue/40 bg-crm-blue/5 dark:bg-crm-blue/10 text-slate-900 dark:text-white'
-                                    : 'border-slate-200 dark:border-[#2A3042] text-slate-600 dark:text-slate-400'
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() => {
-                                    setEditingTemplate({
-                                      ...editingTemplate,
-                                      pages: isChecked
-                                        ? editingTemplate.pages.filter((k) => k !== page.key)
-                                        : [...editingTemplate.pages, page.key],
-                                    });
-                                  }}
-                                  className="mt-0.5 rounded border-slate-300 text-crm-blue focus:ring-crm-blue"
-                                />
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold">{page.label}</span>
-                                    <span className="font-mono text-[10px] text-slate-400">{page.key}</span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                                    {page.description}
-                                  </p>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex justify-end gap-2 pt-4 border-t border-slate-200 dark:border-[#2A3042]">
-                  <button
-                    type="button"
-                    onClick={() => setEditingTemplate(null)}
-                    className="btn-ghost text-xs"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingTemplate}
-                    className="btn-primary text-xs px-5 shadow-glow-blue"
-                  >
-                    {savingTemplate ? 'Saving...' : 'Save Template'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MODAL: User Page Access Control Panel ─────────────────────────── */}
-      <AnimatePresence>
-        {accessUser && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 16 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230]">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Sliders size={18} className="text-crm-blue" />
-                    Configure Page Access: {accessUser.name}
-                  </h2>
-                  <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-purple-600 dark:text-crm-violet-light">
-                      {accessUser.employeeCode}
-                    </span>
-                    <span className="text-slate-400">•</span>
-                    <span className="text-xs text-slate-600 dark:text-slate-300 font-semibold">
-                      {ROLE_LABELS[accessUser.role] || accessUser.role}
-                    </span>
-                    <span className="text-slate-400">•</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-200/60 dark:bg-[#2A3042] text-slate-700 dark:text-slate-300">
-                      {(accessData?.inheritedFrom === 'tenant_admin' || accessData?.inheritedFrom === 'administrator')
-                        ? 'Full Company Access (Tenant Admin)'
-                        : accessData?.inheritedFrom === 'custom'
-                        ? 'Custom User Overrides'
-                        : accessData?.inheritedFrom === 'team'
-                        ? `Inherited from Team: ${accessUser.teamRef?.name || 'Assigned Team'}`
-                        : 'No Pages Granted'}
-                    </span>
-                  </div>
-                </div>
-                <button type="button"
-                  onClick={() => setAccessUser(null)}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {accessLoading ? (
-                <div className="p-12 text-center text-slate-400">
-                  <RefreshCw size={24} className="animate-spin mx-auto mb-2 text-crm-blue" />
-                  Loading user access configuration...
-                </div>
-              ) : (
-                <div className="p-6 space-y-4 overflow-y-auto flex-1">
-                  {/* Warning if editing own profile */}
-                  {accessUser.id === currentUser?.id && (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-crm-amber flex items-start gap-2.5">
-                      <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="font-bold">Editing Your Own Account:</strong> Be careful not to uncheck
-                        "User Accounts & Roles" or other critical modules, as saving will immediately update your active navigation and permissions.
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Toolbar Shortcuts: Select All, Clear, Copy from user, Apply template, Team shortcut */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {isTenantAdminRole(accessUser?.role) && (
-                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
-                          <Shield size={12} /> Administrators retain all {ALL_COMPANY_PAGE_KEYS.length} modules
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPages([...ALL_COMPANY_PAGE_KEYS])}
-                        className="btn-ghost text-xs py-1.5 px-3 border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#1A1D29]"
-                      >
-                        <CheckSquare size={13} className="text-crm-blue" /> Select All ({ALL_COMPANY_PAGE_KEYS.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isTenantAdminRole(accessUser?.role)) {
-                            setAlertDialog({
-                              isOpen: true,
-                              title: 'Action Blocked',
-                              message: 'Administrators must retain access to all company pages and can never be left with 0 pages.',
-                              variant: 'error',
-                            });
-                            return;
-                          }
-                          setSelectedPages([...MANDATORY_COMPANY_PAGES]);
-                        }}
-                        disabled={isTenantAdminRole(accessUser?.role)}
-                        className="btn-ghost text-xs py-1.5 px-3 border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#1A1D29] disabled:opacity-40 disabled:cursor-not-allowed"
-                        title={isTenantAdminRole(accessUser?.role) ? 'Administrators cannot be left with 0 pages' : 'Reset optional pages (keeps mandatory Daily Activities & Notifications)'}
-                      >
-                        <Square size={13} className="text-slate-400" /> Clear Optional
-                      </button>
-
-                      {/* Reset to Team Inherit */}
-                      {accessData?.inheritedFrom === 'custom' && (
-                        <button
-                          type="button"
-                          onClick={handleResetToTeam}
-                          disabled={savingAccess}
-                          className="btn-ghost text-xs py-1.5 px-3 border border-purple-500/30 text-purple-600 dark:text-crm-violet-light bg-purple-500/5 hover:bg-purple-500/10"
-                          title="Clear custom overrides and revert to team allowedPages"
-                        >
-                          <Shield size={13} /> Reset to Team Inherit
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {/* Copy from user */}
-                      <select
-                        className="input text-xs w-48 py-1.5"
-                        value={accessCopyUserId}
-                        onChange={async (e) => {
-                          const targetId = e.target.value;
-                          setAccessCopyUserId(targetId);
-                          if (!targetId) return;
-                          try {
-                            const { data } = await usersApi.getUserAccess(targetId);
-                            if (Array.isArray(data?.effectivePages)) {
-                              setSelectedPages(data.effectivePages);
-                              if (!data.effectivePages.includes(accessHomePage)) {
-                                setAccessHomePage(data.effectivePages[0] || '');
-                              }
-                            }
-                          } catch (err: any) {
-                            setAlertDialog({
-                              isOpen: true,
-                              title: 'Copy Failed',
-                              message: 'Could not load access for the chosen user.',
-                              variant: 'error',
-                            });
-                          }
-                        }}
-                      >
-                        <option value="">Copy pages from another user...</option>
-                        {users
-                          .filter((u) => u.id !== accessUser.id)
-                          .map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name} ({u.employeeCode})
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <UserPagePermissionsSelector
-                    selectedPages={selectedPages}
-                    onChangePages={setSelectedPages}
-                    homePage={accessHomePage}
-                    onChangeHomePage={setAccessHomePage}
-                    selectedTemplate={accessTemplateId}
-                    onChangeTemplate={setAccessTemplateId}
-                    templates={templates}
-                  />
-
-                  {/* Modal Footer */}
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-[#2A3042]">
-                    <span className="text-xs text-slate-500">
-                      Changes apply immediately across navigation menus, search, dashboard, and API endpoints.
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAccessUser(null)}
-                        className="btn-ghost text-xs"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveAccess}
-                        disabled={savingAccess}
-                        className="btn-primary text-xs px-6 shadow-glow-blue"
-                      >
-                        {savingAccess ? 'Saving Access...' : 'Save Page Access'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
             </motion.div>
           </div>
         )}

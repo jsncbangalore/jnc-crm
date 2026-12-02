@@ -174,7 +174,6 @@ export class InventoryController {
    * Raw Multipart File Upload for Excel (.xlsx/.xls) or CSV with 50MB limit
    */
   @Post('import-csv')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB multipart limit
@@ -329,7 +328,6 @@ export class InventoryController {
   }
 
   @Post('import-json')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async importJson(
     @Body() body: ImportInventoryDto,
     @CurrentUser() user: ScopedUser,
@@ -353,7 +351,6 @@ export class InventoryController {
   // ─── Stock Transfers Endpoints ──────────────────────────────────────────────
 
   @Post('transfers')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async initiateTransfer(
     @Body() body: TransferStockDto,
     @CurrentUser() user: ScopedUser,
@@ -379,13 +376,11 @@ export class InventoryController {
   }
 
   @Patch('transfers/:id/receive')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async receiveTransfer(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
     return this.inventoryService.receiveTransfer(id, user);
   }
 
   @Patch('transfers/:id/cancel')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async cancelTransfer(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
     return this.inventoryService.cancelTransfer(id, user);
   }

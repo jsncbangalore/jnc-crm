@@ -623,7 +623,8 @@ export class InvoicingService {
         if (!isConfirmedHigh) {
           throw new BadRequestException('This document is above the high-value limit. Please confirm.');
         }
-        if (!isAdminOrSubAdminRole(user.role)) {
+        const perms = await getEffectivePermissionsForUser(this.prisma, user);
+        if (!isAdminOrSubAdminRole(user.role) && !canAccessPage(perms, 'invoices', 'create_edit')) {
           throw new ForbiddenException('Your role is not authorized to approve high-value documents.');
         }
       }

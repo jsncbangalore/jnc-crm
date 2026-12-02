@@ -287,11 +287,12 @@ export class SettingsService {
     };
   }
 
-  /**
-   * Upload Document logo file and persist across web, api, and database.
-   * Used for invoices, quotations, delivery challans, credit notes, and PDFs.
-   */
-  async uploadLogo(file: Express.Multer.File, user: ScopedUser) {
+  private async persistBrandingImageAsset(
+    assetType: 'logo' | 'stamp',
+    file: Express.Multer.File,
+    user: ScopedUser,
+  ): Promise<{ mime: string; shortUrl: string }> {
+    const label = assetType === 'stamp' ? 'stamp' : 'logo';
     if (!file || !file.buffer) {
       throw new BadRequestException('Invalid file upload. Image buffer is missing.');
     }
@@ -299,31 +300,30 @@ export class SettingsService {
     const ALLOWED_MIMES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
     const mime = (file.mimetype || '').toLowerCase();
     if (!ALLOWED_MIMES.includes(mime)) {
-      throw new BadRequestException('The logo must be a PNG, JPEG or WebP image.');
+      throw new BadRequestException(`The ${label} must be a PNG, JPEG or WebP image.`);
     }
 
     const MAX_SIZE = 2 * 1024 * 1024; // 2 MB
     if (file.size > MAX_SIZE || (file.buffer && file.buffer.length > MAX_SIZE)) {
-      throw new BadRequestException('The logo is too large. Maximum 2 MB.');
+      throw new BadRequestException(`The ${label} is too large. Maximum 2 MB.`);
     }
 
-    // Verify binary magic signature
     if (!hasValidImageMagicSignature(file.buffer)) {
-      throw new BadRequestException('The logo must be a PNG, JPEG or WebP image.');
+      throw new BadRequestException(`The ${label} must be a PNG, JPEG or WebP image.`);
     }
 
     const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
     const shortUrl = user?.tenantId
-      ? `/api/v1/settings/branding/logo/${user.tenantId}`
-      : '/api/v1/settings/branding/logo';
+      ? `/api/v1/settings/branding/${assetType}/${user.tenantId}`
+      : `/api/v1/settings/branding/${assetType}`;
 
     if (user?.tenantId) {
       try {
         await (this.prisma as any).brandingAsset.upsert({
-          where: { tenantId_assetType: { tenantId: user.tenantId, assetType: 'logo' } },
+          where: { tenantId_assetType: { tenantId: user.tenantId, assetType } },
           create: {
             tenantId: user.tenantId,
-            assetType: 'logo',
+            assetType,
             contentHash: hash,
             mimeType: mime,
             byteSize: file.buffer.length,
@@ -337,16 +337,26 @@ export class SettingsService {
           },
         });
       } catch (e: any) {
-        this.logger.warn(`Could not persist BrandingAsset to DB: ${e.message}`);
+        this.logger.warn(`Could not persist BrandingAsset (${assetType}) to DB: ${e.message}`);
       }
 
-      this.saveDiskAssetCache(user.tenantId, 'logo', mime, file.buffer);
+      this.saveDiskAssetCache(user.tenantId, assetType, mime, file.buffer);
+    }
 
+    return { mime, shortUrl };
+  }
+
+  /**
+   * Upload Document logo file and persist across web, api, and database.
+   * Used for invoices, quotations, delivery challans, credit notes, and PDFs.
+   */
+  async uploadLogo(file: Express.Multer.File, user: ScopedUser) {
+    const { shortUrl } = await this.persistBrandingImageAsset('logo', file, user);
+
+    if (user?.tenantId) {
       await this.prisma.tenant.update({
         where: { id: user.tenantId },
-        data: {
-          logoUrl: shortUrl,
-        },
+        data: { logoUrl: shortUrl },
       });
     }
 
@@ -357,6 +367,53 @@ export class SettingsService {
       message: 'Document logo uploaded successfully. Used for invoices, quotations, and documents.',
       logoUrl: shortUrl,
       timestamp: Date.now(),
+    };
+  }
+
+  /**
+   * Upload Official Company Stamp image and persist across DB, disk cache, and Tenant profile.
+   */
+  async uploadStamp(file: Express.Multer.File, user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+    const { shortUrl } = await this.persistBrandingImageAsset('stamp', file, user);
+
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { stampUrl: shortUrl },
+    });
+
+    this.logger.log(`Company official stamp updated by ${user.employeeCode || user.id}`);
+
+    return {
+      success: true,
+      message: 'Official company stamp uploaded successfully.',
+      stampUrl: shortUrl,
+      timestamp: Date.now(),
+    };
+  }
+
+  /**
+   * Remove Official Company Stamp for tenant.
+   */
+  async deleteStamp(user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+
+    try {
+      await (this.prisma as any).brandingAsset.deleteMany({
+        where: { tenantId, assetType: 'stamp' },
+      });
+    } catch {}
+
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { stampUrl: null },
+    });
+
+    this.logger.log(`Company official stamp removed by ${user.employeeCode || user.id}`);
+
+    return {
+      success: true,
+      message: 'Company official stamp removed successfully.',
     };
   }
 

@@ -13,7 +13,6 @@ import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import LeadsPage from './pages/LeadsPage';
-import LeadFlowPage from './pages/LeadFlowPage';
 import StartSetupPage from './pages/StartSetupPage';
 import OrdersPage from './pages/OrdersPage';
 import InventoryPage from './pages/InventoryPage';
@@ -381,7 +380,7 @@ function AppRoutes() {
         <Route path="/orders" element={<TeamPageGuard pageKey="orders"><CrmRouteGuard><OrdersPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/invoices" element={<TeamPageGuard pageKey="invoices"><CrmRouteGuard><InvoicesPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/ledger" element={<TeamPageGuard pageKey="ledger"><CrmRouteGuard><LedgerPage /></CrmRouteGuard></TeamPageGuard>} />
-        <Route path="/customers" element={<TeamPageGuard pageKey={['ledger', 'leads']}><CrmRouteGuard><CustomersPage /></CrmRouteGuard></TeamPageGuard>} />
+        <Route path="/customers" element={<TeamPageGuard pageKey={['ledger', 'leads', 'invoices', 'quotations', 'orders']}><CrmRouteGuard><CustomersPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/inventory" element={<TeamPageGuard pageKey="inventory"><CrmRouteGuard><InventoryPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/bills" element={<TeamPageGuard pageKey="bills"><CrmRouteGuard><PurchaseBillsPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/purchase-bills" element={<Navigate to="/bills" replace />} />

@@ -11,9 +11,15 @@ export class DisableTwoFactorDto {
    * Required for security – prevents an attacker with a valid session from
    * silently turning off 2FA.
    */
+  @IsOptional()
   @IsString()
   @MinLength(6, { message: 'Password must be at least 6 characters' })
-  currentPassword: string;
+  currentPassword?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(6, { message: 'Password must be at least 6 characters' })
+  currentPass?: string;
 
   /**
    * The 2FA code (TOTP) or a backup recovery code. Optional because the

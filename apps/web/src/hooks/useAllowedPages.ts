@@ -46,7 +46,6 @@ import {
 export const PAGE_ICON_MAP: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: Users,
-  lead_flow: Zap,
   lead_setup: Sliders,
   quotations: FileText,
   orders: ShoppingCart,
@@ -59,8 +58,6 @@ export const PAGE_ICON_MAP: Record<string, LucideIcon> = {
   ledger: BookOpen,
   daily_activities: ClipboardList,
   notifications: Bell,
-  custom_objects: Database,
-  automation: Zap,
   audit_logs: History,
   users: Shield,
   teams: Users,
@@ -205,7 +202,7 @@ export function useAllowedPages() {
     }
     const registryKeys = Object.keys(COMPANY_PAGE_REGISTRY);
     return registryKeys
-      .filter((k) => allowedKeys.includes(k) && k !== 'custom_objects' && k !== 'automation')
+      .filter((k) => allowedKeys.includes(k))
       .map((k) => COMPANY_PAGE_REGISTRY[k]);
   }, [isPlatform, allowedKeys]);
 

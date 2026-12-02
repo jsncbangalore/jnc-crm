@@ -19,12 +19,10 @@ import { WebhooksModule } from './webhooks/webhooks.module';
 import { OrdersModule } from './orders/orders.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
-import { AutomationModule } from './automation/automation.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { InvoicingModule } from './invoicing/invoicing.module';
 import { UsersModule } from './users/users.module';
 import { TeamsModule } from './teams/teams.module';
-import { CustomObjectsModule } from './custom-objects/custom-objects.module';
 import { CompaniesModule } from './companies/companies.module';
 import { QuotationsModule } from './quotations/quotations.module';
 import { BackupModule } from './backup/backup.module';
@@ -55,12 +53,10 @@ import { ClientErrorsController } from './common/client-errors.controller';
     OrdersModule,
     InventoryModule,
     SuppliersModule,
-    AutomationModule,
     DashboardModule,
     InvoicingModule,
     UsersModule,
     TeamsModule,
-    CustomObjectsModule,
     CompaniesModule,
     QuotationsModule,
     BackupModule,

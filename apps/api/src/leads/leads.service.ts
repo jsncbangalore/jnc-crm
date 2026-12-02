@@ -42,7 +42,7 @@ export class LeadsService {
     let employees = await this.prisma.user.findMany({
       where: {
         tenantId,
-        role: 'employee',
+        role: { in: ['sales_representative', 'employee', 'sales', 'project_manager'] },
         isActive: true,
         deletedAt: null,
       },
@@ -65,6 +65,49 @@ export class LeadsService {
     const assignee = employees[this.roundRobinIndex % employees.length];
     this.roundRobinIndex++;
     return assignee.id;
+  }
+
+  private async notifyLeadAssignment(
+    tenantId: string,
+    lead: { id: string; leadNumber: string; customerName: string; source?: string | null; productCategory?: string | null; productName?: string | null; city?: string | null },
+    assignedToId: string,
+    isReassignment = false,
+  ) {
+    try {
+      const assignedUser = await this.prisma.user.findUnique({
+        where: { id: assignedToId },
+        select: { id: true, name: true, email: true, employeeCode: true, role: true },
+      });
+      if (!assignedUser) return;
+
+      const actionLabel = isReassignment ? 'Lead Assigned to You' : 'New Lead Assigned';
+      const title = `${actionLabel}: ${lead.leadNumber} — ${lead.customerName}`;
+      const description = `Assigned to ${assignedUser.name || assignedUser.employeeCode} (${assignedUser.role}) | Source: ${(lead.source || 'manual').toUpperCase()} | Product: ${lead.productCategory || lead.productName || 'N/A'} | City: ${lead.city || 'N/A'}.`;
+
+      await Promise.all([
+        this.notificationsService.createInAppTask({
+          tenantId,
+          leadId: lead.id,
+          userId: assignedToId,
+          title,
+          description,
+        }),
+        this.prisma.messageLog.create({
+          data: {
+            tenantId,
+            channel: 'system_alert',
+            recipient: assignedUser.email || assignedUser.employeeCode || assignedUser.name || 'Team Member',
+            subject: title,
+            body: description,
+            status: 'sent',
+            relatedEntityType: 'lead',
+            relatedEntityId: lead.id,
+          },
+        }),
+      ]);
+    } catch (err: any) {
+      this.logger.warn(`Lead assignment notification warning: ${err?.message || 'unknown'}`);
+    }
   }
 
   /**
@@ -257,13 +300,7 @@ export class LeadsService {
     });
 
     if (assignedToId) {
-      await this.notificationsService.createInAppTask({
-        tenantId,
-        leadId: lead.id,
-        userId: assignedToId,
-        title: `New Lead ${lead.leadNumber} assigned: ${lead.customerName}`,
-        description: `Source: ${lead.source.toUpperCase()} | Product: ${lead.productCategory || lead.productName || 'N/A'} | City: ${lead.city || 'N/A'}. Follow up manually via call/email.`,
-      });
+      await this.notifyLeadAssignment(tenantId, lead, assignedToId, false);
     }
 
     await this.auditService.log({
@@ -637,6 +674,10 @@ export class LeadsService {
         status: updated.status,
       },
     });
+
+    if (dto.assignedToId && dto.assignedToId !== existing.assignedToId) {
+      await this.notifyLeadAssignment(tenantId, updated, dto.assignedToId, true);
+    }
 
     return updated;
   }

@@ -139,7 +139,6 @@ export class LeadsController {
    * 50MB file size limit + XLSX / CSV support
    */
   @Post('import-preview')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB limit
@@ -162,7 +161,6 @@ export class LeadsController {
    * Bulk JSON preview evaluation
    */
   @Post('import-preview-json')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async previewJson(
     @Body() body: ImportLeadsDto,
     @CurrentUser() user: ScopedUser,
@@ -178,7 +176,6 @@ export class LeadsController {
    * Bulk Commit approved rows
    */
   @Post('import-commit')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   async commitImport(
     @Body() body: ImportLeadsDto,
     @CurrentUser() user: ScopedUser,

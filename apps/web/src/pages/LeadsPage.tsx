@@ -578,7 +578,7 @@ export default function LeadsPage() {
   // Permissions check
   const { canCreateEdit } = useAllowedPages();
   const canCreate = canCreateEdit('leads');
-  const canImport = canCreate && (user?.role === 'tenant_admin' || user?.role === 'admin' || user?.role === 'sub_admin' || user?.role === 'administrator');
+  const canImport = canCreate;
 
   const handleSummaryFilterSelect = (filterKey: string | null) => {
     if (!filterKey || filterKey === summaryBoxFilter) {

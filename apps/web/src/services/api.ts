@@ -1470,9 +1470,9 @@ export const authApi = {
       headers: token ? { 'x-setup-token': token } : undefined,
     });
   },
-  regenerateBackupCodes: (data: { currentPass: string; code: string }) =>
+  regenerateBackupCodes: (data: { currentPassword?: string; currentPass?: string; code: string }) =>
     api.post('/auth/2fa/backup-codes/regenerate', data),
-  disableTwoFactor: (data: { currentPass: string; code: string }) =>
+  disableTwoFactor: (data: { currentPassword?: string; currentPass?: string; code: string }) =>
     api.post('/auth/2fa/disable', data),
   getTrustedDevices: () => api.get('/auth/devices/trusted'),
   revokeTrustedDevice: (id: string) => api.delete(`/auth/devices/trusted/${id}`),
@@ -1602,12 +1602,8 @@ export const notificationsApi = {
   postInboundReply: (data: any) => api.post('/notifications/inbound-email', data),
   requestCompanySetup: (data?: { documentType?: string; missingFields?: string[] }) =>
     api.post('/notifications/request-company-setup', data || {}),
-};
-
-export const presetsApi = {
-  list: (moduleName?: string) => api.get('/settings/form-presets', { params: moduleName ? { module: moduleName } : undefined }),
-  save: (data: { module: string; name: string; payload: Record<string, any> }) => api.post('/settings/form-presets', data),
-  remove: (id: string) => api.delete(`/settings/form-presets/${id}`),
+  requestAccess: (data: { pageKey?: string; pageLabel?: string; reason?: string }) =>
+    api.post('/notifications/request-access', data),
 };
 
 // ─── Leads ───────────────────────────────────────────────────────────────────
@@ -1952,56 +1948,6 @@ export const usersApi = {
 // ─── Audit ───────────────────────────────────────────────────────────────────
 export const auditApi = {
   getLogs: (params?: Record<string, any>) => api.get('/audit-logs', { params }),
-};
-
-// ─── Automation Rules ─────────────────────────────────────────────────────────
-export const automationApi = {
-  getRules: (params?: Record<string, any>) => api.get('/automation/rules', { params }),
-  getMetrics: () => api.get('/automation/metrics'),
-  getRule: (id: string) => api.get(`/automation/rules/${id}`),
-  createRule: (data: any) => api.post('/automation/rules', data),
-  updateRule: (id: string, data: any) => api.patch(`/automation/rules/${id}`, data),
-  toggleRule: (id: string, isActive?: boolean) =>
-    api.patch(`/automation/rules/${id}/toggle`, { isActive }),
-  deleteRule: (id: string) => api.delete(`/automation/rules/${id}`),
-  runNightlyReorderCheck: () => api.post('/automation/run-nightly-reorder'),
-};
-
-// ─── Custom Objects (Object Manager Metadata) ─────────────────────────────────
-export const customObjectsApi = {
-  getAll: () => api.get('/custom-objects'),
-  get: (id: string) => api.get(`/custom-objects/${id}`),
-  create: (data: { apiName: string; label: string; pluralLabel?: string; description?: string }) =>
-    api.post('/custom-objects', data),
-  update: (id: string, data: { label?: string; pluralLabel?: string; description?: string }) =>
-    api.patch(`/custom-objects/${id}`, data),
-  delete: (id: string) => api.delete(`/custom-objects/${id}`),
-
-  // Field designer endpoints
-  getFields: (objectId: string, includeDeleted = false) =>
-    api.get(`/custom-objects/${objectId}/fields`, { params: { includeDeleted } }),
-  createField: (objectId: string, data: any) =>
-    api.post(`/custom-objects/${objectId}/fields`, data),
-  updateField: (objectId: string, fieldId: string, data: any) =>
-    api.patch(`/custom-objects/${objectId}/fields/${fieldId}`, data),
-  softDeleteField: (objectId: string, fieldId: string) =>
-    api.delete(`/custom-objects/${objectId}/fields/${fieldId}`),
-  restoreField: (objectId: string, fieldId: string) =>
-    api.patch(`/custom-objects/${objectId}/fields/${fieldId}/restore`),
-
-  // Generic Record CRUD endpoints (Phase 2)
-  getRecords: (objectApiName: string, params?: Record<string, any>) =>
-    api.get(`/custom-objects/${objectApiName}/records`, { params }),
-  getRecord: (objectApiName: string, recordId: string) =>
-    api.get(`/custom-objects/${objectApiName}/records/${recordId}`),
-  createRecord: (objectApiName: string, data: Record<string, any>) =>
-    api.post(`/custom-objects/${objectApiName}/records`, data),
-  updateRecord: (objectApiName: string, recordId: string, data: Record<string, any>) =>
-    api.patch(`/custom-objects/${objectApiName}/records/${recordId}`, data),
-  deleteRecord: (objectApiName: string, recordId: string) =>
-    api.delete(`/custom-objects/${objectApiName}/records/${recordId}`),
-  getLookupOptions: (targetObject: string, search?: string) =>
-    api.get(`/custom-objects/lookups/${targetObject}`, { params: { search } }),
 };
 
 // ─── Daily Activities ─────────────────────────────────────────────────────────

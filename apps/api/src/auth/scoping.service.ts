@@ -9,15 +9,15 @@ import { Injectable, ForbiddenException } from '@nestjs/common';
 import { requireTenantId } from '../common/tenant.util';
 import { getVisibility, getCustomerListScope, ModelName, CustomerListScope } from './data-visibility';
 
-export const MODEL_TO_PAGE_MAP: Record<ModelName, string> = {
+export const MODEL_TO_PAGE_MAP: Record<ModelName, string | string[]> = {
   Lead: 'leads',
-  Company: 'leads',
-  Contact: 'leads',
+  Company: ['leads', 'invoices', 'quotations', 'orders', 'ledger'],
+  Contact: ['leads', 'invoices', 'quotations', 'orders', 'ledger'],
   Quotation: 'quotations',
-  Order: 'orders',
+  Order: ['orders', 'shipments', 'invoices'],
   Invoice: 'invoices',
-  Supplier: 'suppliers',
-  Inventory: 'inventory',
+  Supplier: ['suppliers', 'bills', 'invoices'],
+  Inventory: ['inventory', 'bills', 'quotations', 'orders', 'invoices', 'suppliers'],
   Activity: 'daily_activities',
 };
 
@@ -55,10 +55,11 @@ export class ScopingService {
     let level = getVisibility(user.role, model, overrideScope);
 
     // If level is 'none', check if user has access granted in effectivePages
-    const pageKey = MODEL_TO_PAGE_MAP[model];
+    const pageMapping = MODEL_TO_PAGE_MAP[model];
+    const allowedPageKeys = Array.isArray(pageMapping) ? pageMapping : pageMapping ? [pageMapping] : [];
     const effectivePages = (user as any)?.effectivePages;
-    if (level === 'none' && Array.isArray(effectivePages) && pageKey && effectivePages.includes(pageKey)) {
-      level = model === 'Lead' ? 'own' : 'team';
+    if (level === 'none' && Array.isArray(effectivePages) && allowedPageKeys.some((pk) => effectivePages.includes(pk))) {
+      level = model === 'Lead' ? 'own' : 'all';
     }
 
     if (level === 'none') {
@@ -100,7 +101,8 @@ export class ScopingService {
     const tenantFilter = this.getTenantScope(user);
     let level = getVisibility(user.role, 'Inventory');
     const effectivePages = (user as any)?.effectivePages;
-    if (level === 'none' && Array.isArray(effectivePages) && effectivePages.includes('inventory')) {
+    const invPages = ['inventory', 'bills', 'quotations', 'orders', 'invoices', 'suppliers'];
+    if (level === 'none' && Array.isArray(effectivePages) && invPages.some((pk) => effectivePages.includes(pk))) {
       level = 'all';
     }
     if (level === 'none') throw new ForbiddenException('Your role does not have access to Inventory records.');

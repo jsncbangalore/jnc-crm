@@ -208,6 +208,8 @@ export class LedgerService {
       user.role !== 'administrator' &&
       user.role !== 'tenant_admin' &&
       user.role !== 'admin' &&
+      user.role !== 'sub_administrator' &&
+      user.role !== 'sub_admin' &&
       user.role !== 'finance_specialist' &&
       user.role !== 'finance' &&
       user.role !== 'accountant'
@@ -1598,6 +1600,8 @@ export class LedgerService {
       user.role !== 'administrator' &&
       user.role !== 'tenant_admin' &&
       user.role !== 'admin' &&
+      user.role !== 'sub_administrator' &&
+      user.role !== 'sub_admin' &&
       user.role !== 'accountant' &&
       user.role !== 'finance_specialist' &&
       user.role !== 'finance'

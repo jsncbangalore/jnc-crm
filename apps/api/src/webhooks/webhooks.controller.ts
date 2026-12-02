@@ -95,7 +95,7 @@ export class WebhooksController {
    */
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @PageAccess('lead_setup')
-  @Roles('tenant_admin', 'admin')
+  @Roles('tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'developer_lead', 'developer')
   @HttpCode(HttpStatus.OK)
   @Post('regenerate-key')
   async regenerateWebhookKey(@CurrentUser() user: ScopedUser) {
@@ -108,7 +108,7 @@ export class WebhooksController {
    */
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @PageAccess('lead_setup')
-  @Roles('tenant_admin', 'admin', 'platform_super_admin')
+  @Roles('tenant_admin', 'admin', 'platform_super_admin', 'sub_administrator', 'sub_admin', 'developer_lead', 'developer')
   @Get('config')
   async getWebhookConfig(@CurrentUser() user: ScopedUser) {
     const tenantId = requireTenantId(user);

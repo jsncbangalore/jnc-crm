@@ -90,17 +90,9 @@ export const COMPANY_PAGE_REGISTRY: Record<string, PageDefinition> = {
     controllers: ['ledger'],
     description: 'Customer and supplier party statements, ledger entries, and payment allocations',
   },
-  lead_flow: {
-    key: 'lead_flow',
-    label: 'Lead Flow',
-    group: 'Admin',
-    frontendRoutes: ['/lead-flow', '/start-setup'],
-    controllers: ['leads'],
-    description: 'Visual stage flow and Kanban board for active leads',
-  },
   lead_setup: {
     key: 'lead_setup',
-    label: 'Lead Setup',
+    label: 'Lead Setup & Forms',
     group: 'Admin',
     frontendRoutes: ['/start-setup', '/lead-setup'],
     controllers: ['settings', 'webhooks'],
@@ -121,22 +113,6 @@ export const COMPANY_PAGE_REGISTRY: Record<string, PageDefinition> = {
     frontendRoutes: ['/notifications'],
     controllers: ['notifications'],
     description: 'Security alerts, quotation approvals, order dispatches, and reminders',
-  },
-  custom_objects: {
-    key: 'custom_objects',
-    label: 'Custom Objects & Data',
-    group: 'Admin',
-    frontendRoutes: ['/setup/objects'],
-    controllers: ['custom-objects'],
-    description: 'User-defined data entities, schema builder, and dynamic record tables',
-  },
-  automation: {
-    key: 'automation',
-    label: 'Workflow Automation',
-    group: 'Admin',
-    frontendRoutes: ['/automation'],
-    controllers: ['automation'],
-    description: 'Trigger-action rules, automated emails, lead assignment, and webhooks',
   },
   audit_logs: {
     key: 'audit_logs',
@@ -267,7 +243,6 @@ export function getCompanyPagesGrouped(): Record<PageGroup, PageDefinition[]> {
 export const PAGE_KEY_TO_ROUTE: Record<string, string> = {
   dashboard: '/dashboard',
   leads: '/leads',
-  lead_flow: '/lead-flow',
   lead_setup: '/start-setup',
   orders: '/orders',
   invoices: '/invoices',
@@ -282,8 +257,6 @@ export const PAGE_KEY_TO_ROUTE: Record<string, string> = {
   teams: '/users?tab=teams',
   branding: '/settings/branding',
   mail_settings: '/settings/mail',
-  automation: '/automation',
-  custom_objects: '/setup/objects',
   daily_activities: '/daily-activities',
   notifications: '/notifications',
   audit_logs: '/audit-logs',
@@ -299,7 +272,7 @@ export const STANDARD_TEMPLATES: Record<string, { name: string; pages: string[] 
   },
   sales: {
     name: 'Sales',
-    pages: ['leads', 'lead_flow', 'quotations', 'orders', 'notifications'],
+    pages: ['leads', 'lead_setup', 'quotations', 'orders', 'notifications'],
   },
   accounts: {
     name: 'Accounts',

@@ -35,8 +35,7 @@ export class CompaniesController {
   }
 
   @Post('register-and-link')
-  @PageAccess('ledger', 'leads', 'invoices', 'orders')
-  @Roles('tenant_admin', 'admin', 'sub_admin', 'employee')
+  @PageAccess('ledger', 'leads', 'invoices', 'orders', 'quotations')
   async registerAndLink(
     @Body() dto: RegisterAndLinkCustomerDto,
     @CurrentUser() user: ScopedUser,
@@ -45,8 +44,7 @@ export class CompaniesController {
   }
 
   @Post('merge')
-  @PageAccess('ledger', 'leads', 'invoices', 'orders')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
+  @PageAccess('ledger', 'leads', 'invoices', 'orders', 'quotations')
   async mergeCustomers(
     @Body() dto: MergeCustomerDto,
     @CurrentUser() user: ScopedUser,
@@ -55,8 +53,7 @@ export class CompaniesController {
   }
 
   @Post(':id/archive')
-  @PageAccess('ledger', 'leads', 'invoices', 'orders')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
+  @PageAccess('ledger', 'leads', 'invoices', 'orders', 'quotations')
   async archiveCompany(
     @Param('id') id: string,
     @CurrentUser() user: ScopedUser,
@@ -65,8 +62,7 @@ export class CompaniesController {
   }
 
   @Post(':id/unarchive')
-  @PageAccess('ledger', 'leads', 'invoices', 'orders')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
+  @PageAccess('ledger', 'leads', 'invoices', 'orders', 'quotations')
   async unarchiveCompany(
     @Param('id') id: string,
     @CurrentUser() user: ScopedUser,
@@ -88,14 +84,12 @@ export class CompaniesController {
 
   @Post()
   @PageAccess('leads', 'quotations', 'orders', 'invoices', 'ledger')
-  @Roles('tenant_admin', 'admin', 'sub_admin', 'employee')
   async createCompany(@Body() dto: CreateCompanyDto, @CurrentUser() user: ScopedUser) {
     return this.companiesService.create(dto, user);
   }
 
   @Patch(':id')
   @PageAccess('leads', 'quotations', 'orders', 'invoices', 'ledger')
-  @Roles('tenant_admin', 'admin', 'sub_admin', 'employee')
   async updateCompany(
     @Param('id') id: string,
     @Body() dto: UpdateCompanyDto,
@@ -105,19 +99,17 @@ export class CompaniesController {
   }
 
   @Delete(':id')
-  @Roles('tenant_admin', 'admin')
   async deleteCompany(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
     return this.companiesService.delete(id, user);
   }
 
   @Get(':id/contacts')
-  @PageAccess('leads', 'quotations', 'orders', 'invoices')
+  @PageAccess('leads', 'quotations', 'orders', 'invoices', 'ledger')
   async getContacts(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
     return this.companiesService.getContacts(id, user);
   }
 
   @Post(':id/contacts')
-  @Roles('tenant_admin', 'admin', 'sub_admin', 'employee')
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   async addContact(
     @Param('id') id: string,
@@ -128,7 +120,6 @@ export class CompaniesController {
   }
 
   @Post('import-preview')
-  @Roles('tenant_admin', 'admin', 'sub_admin')
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB

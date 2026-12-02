@@ -54,7 +54,6 @@ export class SuppliersController {
   }
 
   @Delete(':id')
-  @Roles('tenant_admin', 'admin')
   delete(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
     return this.suppliersService.delete(id, user);
   }

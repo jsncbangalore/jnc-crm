@@ -16,7 +16,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import FullCalendarPicker from '../common/FullCalendarPicker';
 import FormFeedback from '../common/FormFeedback';
 import { PhoneField, QuantityField } from '../common/forms';
-import SavedPresetPicker from '../common/SavedPresetPicker';
 
 const STANDARD_UNITS = ['Nos', 'Kg', 'Mtr', 'Set', 'Box', 'Ltr', 'Hrs', 'Sqft', 'Pair'];
 
@@ -98,7 +97,7 @@ const COMMON_HSN = [
 export default function CreateDocumentModal({ isOpen, onClose, onCreated, editInvoice }: CreateDocumentModalProps) {
   const { hasPage } = useAllowedPages();
   const { user } = useAuth();
-  const isAdmin = Boolean(user && ['platform_super_admin', 'platform_admin', 'administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin'].includes(user.role));
+  const isAdmin = Boolean(user && ['platform_super_admin', 'platform_admin', 'administrator', 'tenant_admin', 'admin'].includes((user.role || '').toLowerCase()));
   const [notifyingAdmin, setNotifyingAdmin] = useState(false);
   const [adminNotifiedMsg, setAdminNotifiedMsg] = useState<string | null>(null);
   const [docType, setDocType] = useState<DocumentType>('tax_invoice');
@@ -818,40 +817,6 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           data-1p-ignore="true"
           data-form-type="other"
         >
-          <SavedPresetPicker
-            moduleName="invoice"
-            defaultSuggestedName={() => customerName.trim() ? `${customerName.trim()} Billing` : 'Invoice Template'}
-            getCurrentPayload={() => ({
-              docType,
-              paymentTerms,
-              customerId,
-              customerName,
-              customerPhone,
-              customerEmail,
-              customerGstin,
-              customerState,
-              billingAddress,
-              deliveryAddress,
-              notes,
-              lines,
-            })}
-            onApplyPreset={(p) => {
-              if (p.docType) setDocType(p.docType);
-              if (p.paymentTerms) setPaymentTerms(p.paymentTerms);
-              if (p.customerId !== undefined) setCustomerId(p.customerId || null);
-              if (p.customerName !== undefined) setCustomerName(p.customerName || '');
-              if (p.customerPhone !== undefined) setCustomerPhone(p.customerPhone || '');
-              if (p.customerEmail !== undefined) setCustomerEmail(p.customerEmail || '');
-              if (p.customerGstin !== undefined) setCustomerGstin(p.customerGstin || '');
-              if (p.customerState) setCustomerState(p.customerState);
-              if (p.billingAddress !== undefined) setBillingAddress(p.billingAddress || '');
-              if (p.deliveryAddress !== undefined) setDeliveryAddress(p.deliveryAddress || '');
-              if (p.notes !== undefined) setNotes(p.notes || '');
-              if (Array.isArray(p.lines) && p.lines.length > 0) setLines(p.lines);
-              setFieldErrors({});
-              setFormError(null);
-            }}
-          />
           {/* 1. DOCUMENT TYPE SELECTOR */}
           <div>
             <label className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider mb-2 block">

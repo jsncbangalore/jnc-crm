@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useBranding } from '../contexts/BrandingContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useAllowedPages } from '../hooks/useAllowedPages';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -44,16 +45,10 @@ const FIELD_LABELS: Record<string, string> = {
 export default function BrandingSettingsPage() {
   const { branding, updateBranding, refreshBranding } = useBranding();
   const { user } = useAuth();
+  const { canCreateEdit } = useAllowedPages();
   const navigate = useNavigate();
 
-  const isAdmin =
-    user?.role === 'administrator' ||
-    user?.role === 'tenant_admin' ||
-    user?.role === 'admin' ||
-    user?.role === 'sub_administrator' ||
-    user?.role === 'sub_admin' ||
-    user?.role === 'platform_super_admin' ||
-    user?.role === 'platform_admin';
+  const isAdmin = canCreateEdit('branding');
 
   // Form State
   const [companyName, setCompanyName] = useState(branding.companyDisplayName || '');
@@ -247,9 +242,10 @@ export default function BrandingSettingsPage() {
         }
         setSignatoryName(data.signatoryName || '');
         setSignatoryDesignation(data.signatoryDesignation || '');
-        setSignaturePreview(data.signatureUrl || null);
-        setStampPreview(data.stampUrl || null);
-        setInitialStamp(data.stampUrl || null);
+        setSignaturePreview(data.signatureUrl ? resolveFileUrl(data.signatureUrl) : null);
+        const resolvedStamp = data.stampUrl ? resolveFileUrl(data.stampUrl) : null;
+        setStampPreview(resolvedStamp);
+        setInitialStamp(resolvedStamp);
         if (typeof data.requireTwoFactor === 'boolean') setRequireTwoFactor(data.requireTwoFactor);
 
         initialProfileRef.current = {
@@ -390,7 +386,9 @@ export default function BrandingSettingsPage() {
       const dataUrl = await compressSignatoryImage(file, 'Stamp');
       const compressedFile = dataUrlToFile(dataUrl, file.name);
       const { data } = await brandingApi.uploadStamp(compressedFile);
-      const bustedUrl = data?.stampUrl ? `${data.stampUrl}?t=${Date.now()}` : null;
+      const rawUrl = data?.stampUrl;
+      const resolved = rawUrl ? resolveFileUrl(rawUrl) : null;
+      const bustedUrl = resolved ? `${resolved}${resolved.includes('?') ? '&' : '?'}t=${Date.now()}` : null;
       if (bustedUrl) {
         setStampPreview(bustedUrl);
         setInitialStamp(bustedUrl);
@@ -416,6 +414,7 @@ export default function BrandingSettingsPage() {
     try {
       await brandingApi.deleteStamp();
       setStampPreview(null);
+      setInitialStamp(null);
       setSuccessMessage('Company stamp removed.');
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
@@ -545,9 +544,11 @@ export default function BrandingSettingsPage() {
       signatoryName: signatoryName.trim() || undefined,
       signatoryDesignation: signatoryDesignation.trim() || undefined,
       signatureUrl: signaturePreview || null,
-      stampUrl: stampPreview || null,
       requireTwoFactor,
     };
+    if (stampPreview !== initialStamp && !stampPreview) {
+      profilePayload.stampUrl = null;
+    }
     if (logoChanged) {
       profilePayload.logoUrl = logoPreview || null;
     }

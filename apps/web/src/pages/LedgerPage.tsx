@@ -34,7 +34,7 @@ import {
   Printer,
   HelpCircle,
 } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAllowedPages } from '../hooks/useAllowedPages';
 import { openDedicatedPrintTab } from '../utils/printHelper';
 import { BRAND_CONFIG } from '../config/brand';
 import { executeDirectPrint, escapePrintHtml } from '../utils/directPrint';
@@ -132,18 +132,10 @@ export function humanizeVoucherType(vt: string | undefined): string {
 // ─── Main Ledger Component ───────────────────────────────────────────────────
 
 export default function LedgerPage() {
-  const { user } = useAuth();
+  const { canCreateEdit } = useAllowedPages();
   const navigate = useNavigate();
 
-  const canManage =
-    user?.role === 'administrator' ||
-    user?.role === 'tenant_admin' ||
-    user?.role === 'admin' ||
-    user?.role === 'finance' ||
-    user?.role === 'finance_specialist' ||
-    user?.role === 'accountant' ||
-    user?.role === 'platform_super_admin' ||
-    user?.role === 'platform_admin';
+  const canManage = canCreateEdit('ledger');
 
   const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer');
   const [searchParams, setSearchParams] = useSearchParams();

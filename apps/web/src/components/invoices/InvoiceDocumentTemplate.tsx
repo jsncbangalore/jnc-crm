@@ -437,9 +437,9 @@ export default function InvoiceDocumentTemplate({
   return (
     <div
       id="printable-tax-invoice"
-      className={`w-full ${paperSize === 'A5' ? 'max-w-[559px] print:w-[148mm] paper-a5 text-[9.5px]' : 'max-w-[794px] print:w-[210mm] paper-a4 text-[11px]'} mx-auto bg-white text-black font-sans leading-[1.25] shadow-2xl box-border border-2 border-black min-h-[1050px] flex flex-col justify-between print:border-black print:shadow-none print:max-w-none print:min-h-0 print:h-auto select-none`}
+      className={`w-full ${paperSize === 'A5' ? 'max-w-[559px] print:w-[148mm] paper-a5 text-[9.5px] min-h-[740px] print:min-h-[196mm]' : 'max-w-[794px] print:w-[210mm] paper-a4 text-[11px] min-h-[1050px] print:min-h-[278mm]'} mx-auto bg-white text-black font-sans leading-[1.25] shadow-2xl box-border border-2 border-black flex flex-col print:border-black print:shadow-none print:max-w-none select-none`}
     >
-      <div>
+      <div className="shrink-0">
         {/* ── 1. TOP DOCUMENT TITLE & STATUTORY COPY BADGE ───────────────── */}
         <div className="relative text-center font-bold text-sm tracking-wide py-1.5 border-b border-black bg-white text-black">
           <span>{docTitle}</span>
@@ -604,12 +604,13 @@ export default function InvoiceDocumentTemplate({
             </tr>
           </tbody>
         </table>
+      </div>
 
-        {/* ── 5. ITEMS TABLE WITH SEAMLESS CONTINUOUS 50% VERTICAL LINE ─── */}
-        <div className="relative bg-white text-black">
-          <table className="w-full text-[11px] table-fixed border-collapse border-b border-black bg-white">
-            <thead>
-              <tr className="border-b border-black font-bold text-center bg-gray-100 print:bg-transparent">
+      {/* ── 5. ITEMS TABLE WITH SEAMLESS CONTINUOUS 50% VERTICAL LINE ─── */}
+      <div className="flex-1 flex flex-col relative bg-white text-black">
+        <table className="w-full h-full flex-1 text-[11px] table-fixed border-collapse border-b border-black bg-white">
+          <thead>
+            <tr style={{ height: '1px' }} className="border-b border-black font-bold text-center bg-gray-100 print:bg-transparent">
                 <th className="py-2 px-2 w-[5.5%] border-r border-black font-bold text-black">Sl No</th>
                 <th className="py-2 px-3 text-left w-[44.5%] border-r border-black font-bold text-black">Description of Goods</th>
                 {!isDC ? (
@@ -633,7 +634,7 @@ export default function InvoiceDocumentTemplate({
               {lines.map((line, idx) => {
                 const lineTaxable = (line.quantity || 0) * (line.unitPrice || 0);
                 return (
-                  <tr key={line.id || idx} className="align-top bg-white">
+                  <tr key={line.id || idx} style={{ height: '1px' }} className="align-top bg-white">
                     <td className="py-2 px-2 text-center border-r border-black text-black">{idx + 1}</td>
                     <td className="py-2 px-3 text-left border-r border-black font-medium whitespace-pre-line leading-relaxed text-black">
                       {line.description}
@@ -662,9 +663,9 @@ export default function InvoiceDocumentTemplate({
                 );
               })}
 
-              {/* Proportional Spacer Row: seamlessly connects vertical borders */}
-              <tr style={{ height: `${Math.max(60, 240 - lines.length * 22)}px` }} className="bg-white print:h-[180px]">
-                <td className="border-r border-black"></td>
+              {/* Flexible Center Spacer Row: expands to fill remaining page height with continuous vertical borders */}
+              <tr className="bg-white">
+                <td className="border-r border-black"><div className="min-h-[40px]" /></td>
                 <td className="border-r border-black"></td>
                 {!isDC && <td className="border-r border-black"></td>}
                 <td className="border-r border-black"></td>
@@ -675,7 +676,7 @@ export default function InvoiceDocumentTemplate({
 
               {/* ── DELIVERY CHALLAN TOTAL QUANTITY ROW ─────────────────── */}
               {isDC ? (
-                <tr className="border-t border-black font-bold text-[11px] bg-gray-50 print:bg-transparent">
+                <tr style={{ height: '1px' }} className="border-t border-black font-bold text-[11px] bg-gray-50 print:bg-transparent">
                   {/* Exactly covers Sl No (5.5%) + Description (44.5%) = 50.0% */}
                   <td colSpan={2} className="py-2 px-3 text-right font-bold border-r border-black text-black">
                     Total Quantity:
@@ -694,7 +695,7 @@ export default function InvoiceDocumentTemplate({
                 /* ── TAX INVOICE / PROFORMA / SEZ FINANCIAL TOTALS ───────── */
                 <>
                   {/* Sub Total Taxable Row */}
-                  <tr className="border-t border-black bg-white">
+                  <tr style={{ height: '1px' }} className="border-t border-black bg-white">
                     {/* Left half (50%): Sl No (5.5%) + Description (44.5%) */}
                     <td colSpan={2} rowSpan={totalsRowCount} className="border-r border-black bg-white align-top p-2" />
                     <td colSpan={3} className="py-1 px-3 text-right font-bold border-r border-black text-black">
@@ -710,7 +711,7 @@ export default function InvoiceDocumentTemplate({
 
                   {/* GST Tax Breakdown */}
                   {isSEZ ? (
-                    <tr className="bg-white">
+                    <tr style={{ height: '1px' }} className="bg-white">
                       <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black italic text-[10px] text-black">
                         Nill - IGST 18% Tax by LUT
                       </td>
@@ -719,7 +720,7 @@ export default function InvoiceDocumentTemplate({
                       </td>
                     </tr>
                   ) : isInterState ? (
-                    <tr className="bg-white">
+                    <tr style={{ height: '1px' }} className="bg-white">
                       <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-black">
                         IGST 18%
                       </td>
@@ -729,7 +730,7 @@ export default function InvoiceDocumentTemplate({
                     </tr>
                   ) : (
                     <>
-                      <tr className="bg-white">
+                      <tr style={{ height: '1px' }} className="bg-white">
                         <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
                           CGST 9%
                         </td>
@@ -737,7 +738,7 @@ export default function InvoiceDocumentTemplate({
                           {(invoice.cgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
-                      <tr className="bg-white">
+                      <tr style={{ height: '1px' }} className="bg-white">
                         <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
                           SGST 9%
                         </td>
@@ -751,7 +752,7 @@ export default function InvoiceDocumentTemplate({
                   {/* Proforma Advance Breakdown */}
                   {isProforma && (
                     <>
-                      <tr className="bg-emerald-50">
+                      <tr style={{ height: '1px' }} className="bg-emerald-50">
                         <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-emerald-900">
                           Advance {advancePercent}% with PO
                         </td>
@@ -759,7 +760,7 @@ export default function InvoiceDocumentTemplate({
                           {advanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
-                      <tr className="bg-white">
+                      <tr style={{ height: '1px' }} className="bg-white">
                         <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-slate-700 italic text-[10px]">
                           Balance {100 - advancePercent}% on Dispatch / Delivery
                         </td>
@@ -772,7 +773,7 @@ export default function InvoiceDocumentTemplate({
 
                   {/* Round off row */}
                   {showRoundOff && (
-                    <tr className="bg-white">
+                    <tr style={{ height: '1px' }} className="bg-white">
                       <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
                         Round off
                       </td>
@@ -783,7 +784,7 @@ export default function InvoiceDocumentTemplate({
                   )}
 
                   {/* Grand Total Row */}
-                  <tr className="font-bold text-xs bg-gray-100 print:bg-transparent">
+                  <tr style={{ height: '1px' }} className="font-bold text-xs bg-gray-100 print:bg-transparent">
                     <td colSpan={3} className="py-1.5 px-3 text-right border-t border-r border-black font-bold text-black">
                       Total
                     </td>
@@ -798,7 +799,7 @@ export default function InvoiceDocumentTemplate({
                   {/* Advance Adjusted for Final Tax Invoice */}
                   {hasAdvanceAdjusted && (
                     <>
-                      <tr className="bg-emerald-50/50">
+                      <tr style={{ height: '1px' }} className="bg-emerald-50/50">
                         <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-emerald-900">
                           Less: Advance Received {invoice.transactionRef ? `(${invoice.transactionRef})` : ''}
                         </td>
@@ -806,7 +807,7 @@ export default function InvoiceDocumentTemplate({
                           - {(invoice.advanceAdjusted || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
-                      <tr className="font-bold text-xs bg-emerald-100/70 print:bg-transparent">
+                      <tr style={{ height: '1px' }} className="font-bold text-xs bg-emerald-100/70 print:bg-transparent">
                         <td colSpan={4} className="py-1.5 px-3 text-right border-t border-r border-black font-bold text-black">
                           Net Balance Payable / Due
                         </td>
@@ -820,8 +821,10 @@ export default function InvoiceDocumentTemplate({
               )}
             </tbody>
           </table>
-        </div>
+      </div>
 
+      {/* ── BOTTOM LOCKED FOOTER STACK (WORDS + DECLARATION + BANK + NOTICE) ── */}
+      <div className="shrink-0">
         {/* ── 6. AMOUNT IN WORDS ROW ─────────────────────────────────────── */}
         {(true) && (
           <div className="p-1.5 px-2 border-b border-black font-bold text-[10.5px] bg-white text-black">
@@ -957,9 +960,9 @@ export default function InvoiceDocumentTemplate({
 
                     {/* Authorized Signatory Area */}
                     <tr>
-                      <td className="p-2 text-right flex-1 min-h-[75px] bg-white text-black">
+                      <td className="p-2 text-right align-bottom min-h-[75px] bg-white text-black">
                         {includeSignatory ? (
-                          <>
+                          <div className="flex flex-col justify-between min-h-[64px]">
                             <p className="font-bold text-[10.5px] text-black">FOR {effectiveCompanyName}</p>
 
                             <div className="relative my-0.5 min-h-[36px] flex items-center justify-end">
@@ -984,7 +987,7 @@ export default function InvoiceDocumentTemplate({
                             <p className="text-[10px] font-bold text-black">
                               Authorised Signatory
                             </p>
-                          </>
+                          </div>
                         ) : (
                           <div className="h-10"></div>
                         )}
@@ -996,11 +999,11 @@ export default function InvoiceDocumentTemplate({
             </tr>
           </tbody>
         </table>
-      </div>
 
-      {/* ── 9. COMPUTER GENERATED NOTICE FOOTER ─────────────────────────── */}
-      <div className="text-center text-[9px] py-1 text-black font-medium bg-white border-t border-black">
-        This is a Computer Generated {isDC ? 'Delivery Challan' : isProforma ? 'Proforma Invoice' : isCreditNote ? 'Credit Note' : isSEZ ? 'Tax Invoice (SEZ/LUT)' : 'Tax Invoice'}
+        {/* ── 9. COMPUTER GENERATED NOTICE FOOTER ─────────────────────────── */}
+        <div className="text-center text-[9px] py-1 text-black font-medium bg-white border-t border-black">
+          This is a Computer Generated {isDC ? 'Delivery Challan' : isProforma ? 'Proforma Invoice' : isCreditNote ? 'Credit Note' : isSEZ ? 'Tax Invoice (SEZ/LUT)' : 'Tax Invoice'}
+        </div>
       </div>
     </div>
   );

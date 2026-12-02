@@ -333,7 +333,7 @@ export default function UnifiedInboxTab() {
                 <Clock size={13} />
               </span>
               <span className="text-emerald-800 dark:text-emerald-300 font-bold">
-                Active Automation: {selectedLead.activeSequence.title}
+                Active Lead Flow: {selectedLead.activeSequence.title}
               </span>
               <span className="text-slate-400">&bull;</span>
               <span className="text-slate-600 dark:text-slate-300">

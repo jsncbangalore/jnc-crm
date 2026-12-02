@@ -30,7 +30,9 @@ interface InvoiceModalProps {
 export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEditInvoice }: InvoiceModalProps) {
   const { user } = useAuth();
   const { branding } = useBranding();
-  const canAdmin = ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'platform_super_admin', 'platform_admin'].includes(user?.role || '');
+  const normRole = (user?.role || '').toLowerCase();
+  const canAdmin = ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'platform_super_admin', 'platform_admin'].includes(normRole);
+  const canVoid = canAdmin || ['finance_specialist', 'finance', 'accountant'].includes(normRole);
 
   // Single Source of Truth Company Profile
   const [companyProfile, setCompanyProfile] = useState<CompanyInvoiceProfile | null>(
@@ -481,7 +483,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                     </div>
 
                     {/* Void Document */}
-                    {canAdmin && !invoice.isVoided && (
+                    {canVoid && !invoice.isVoided && (
                       <div className="py-1">
                         <button
                           type="button"

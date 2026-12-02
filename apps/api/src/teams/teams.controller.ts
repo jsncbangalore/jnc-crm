@@ -30,19 +30,19 @@ export class TeamsController {
 
   @Get()
   @PageAccess('teams', 'users')
-  @Roles('platform_super_admin', 'tenant_admin', 'admin')
+  @Roles('platform_super_admin', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin')
   async findAll(@CurrentUser() user: ScopedUser) {
     return this.teamsService.findAll(user);
   }
 
   @Post()
-  @Roles('platform_super_admin', 'tenant_admin', 'admin')
+  @Roles('platform_super_admin', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin')
   async createTeam(@CurrentUser() user: ScopedUser, @Body() dto: CreateTeamDto) {
     return this.teamsService.createTeam(dto, user);
   }
 
   @Patch(':id')
-  @Roles('platform_super_admin', 'tenant_admin', 'admin')
+  @Roles('platform_super_admin', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin')
   async updateTeam(
     @CurrentUser() user: ScopedUser,
     @Param('id') id: string,

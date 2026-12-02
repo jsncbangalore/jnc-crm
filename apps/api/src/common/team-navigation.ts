@@ -19,7 +19,6 @@ import {
 export const PAGE_KEY_TO_ROUTE: Record<string, string> = {
   dashboard: '/dashboard',
   leads: '/leads',
-  lead_flow: '/lead-flow',
   lead_setup: '/start-setup',
   orders: '/orders',
   invoices: '/invoices',
@@ -34,8 +33,6 @@ export const PAGE_KEY_TO_ROUTE: Record<string, string> = {
   teams: '/users?tab=teams',
   branding: '/settings/branding',
   mail_settings: '/settings/mail',
-  automation: '/automation',
-  custom_objects: '/setup/objects',
   daily_activities: '/daily-activities',
   notifications: '/notifications',
   audit_logs: '/audit-logs',

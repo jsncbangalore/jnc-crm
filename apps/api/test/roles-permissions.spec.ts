@@ -74,7 +74,7 @@ describe('Roles & Permissions Comprehensive Spec (9 Canonical Roles)', () => {
     });
   });
 
-  describe('B. Default Page Access for All 9 Roles', () => {
+  describe('B. Default Page Access for All 9 Roles (Full Role Access, Zero Tick-Boxes)', () => {
     it('1. Administrator: ALL pages, ALL actions (view, create_edit, delete)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'administrator' });
       for (const page of ALL_COMPANY_PAGE_KEYS) {
@@ -85,174 +85,105 @@ describe('Roles & Permissions Comprehensive Spec (9 Canonical Roles)', () => {
       }
     });
 
-    it('2. Sub-Administrator: specific operations pages, but NO audit_logs or custom_objects', () => {
+    it('2. Sub-Administrator: full operational pages, excludes audit_logs', () => {
       const resolved = resolveEffectivePageAccess({ role: 'sub_administrator' });
       const allowed = [
         'dashboard', 'leads', 'quotations', 'orders', 'shipments',
-        'invoices', 'inventory', 'suppliers', 'automation', 'notifications',
-        'users', 'bills', 'ledger', 'daily_activities', 'branding',
-        'mail_settings', 'lead_flow', 'lead_setup'
+        'invoices', 'inventory', 'suppliers', 'notifications',
+        'users', 'teams', 'bills', 'ledger', 'daily_activities', 'branding',
+        'mail_settings', 'lead_setup',
       ];
       for (const p of allowed) {
         expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(canAccessPage(resolved, p, 'delete')).toBe(true);
       }
       expect(canAccessPage(resolved, 'audit_logs', 'view')).toBe(false);
-      expect(canAccessPage(resolved, 'custom_objects', 'view')).toBe(false);
     });
 
-    it('3. Project Manager: dashboard, leads, quotes, orders, shipments, notifications, daily_activities; inventory is VIEW ONLY', () => {
+    it('3. Project Manager: leads, quotes, orders, shipments, inventory, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'project_manager' });
-      expect(canAccessPage(resolved, 'dashboard', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'leads', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'quotations', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'shipments', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'notifications', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'daily_activities', 'view')).toBe(true);
-
-      // Inventory is View-Only
-      expect(canAccessPage(resolved, 'inventory', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'inventory', 'create_edit')).toBe(false);
-      expect(canAccessPage(resolved, 'inventory', 'delete')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'inventory')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['leads', 'quotations', 'orders', 'shipments', 'inventory', 'notifications', 'daily_activities']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
       expect(canAccessPage(resolved, 'invoices', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'bills', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'audit_logs', 'view')).toBe(false);
     });
 
-    it('4. Developer Lead: dashboard, automation, custom_objects, notifications, daily_activities; audit_logs and leads are VIEW ONLY', () => {
+    it('4. Developer Lead: lead_setup, branding, mail_settings, audit_logs, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'developer_lead' });
-      expect(canAccessPage(resolved, 'dashboard', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'automation', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'automation', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'custom_objects', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'custom_objects', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'daily_activities', 'view')).toBe(true);
-
-      // Audit logs is View-Only
-      expect(canAccessPage(resolved, 'audit_logs', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'audit_logs', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'audit_logs')).toBe(true);
-
-      // Leads is View-Only
-      expect(canAccessPage(resolved, 'leads', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'leads', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'leads')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['lead_setup', 'branding', 'mail_settings', 'audit_logs', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
+      expect(canAccessPage(resolved, 'leads', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'inventory', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'invoices', 'view')).toBe(false);
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(false);
     });
 
-    it('5. Store / Inventory Manager: dashboard, inventory, suppliers, shipments, bills, notifications; orders is VIEW ONLY', () => {
+    it('5. Store / Inventory Manager: inventory, bills, suppliers, shipments, orders, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'store_inventory_manager' });
-      expect(canAccessPage(resolved, 'inventory', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'inventory', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'suppliers', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'suppliers', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'shipments', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'shipments', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'bills', 'view')).toBe(true);
-
-      // Orders is View-Only
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'create_edit')).toBe(false);
-      expect(canAccessPage(resolved, 'orders', 'delete')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'orders')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['inventory', 'bills', 'suppliers', 'shipments', 'orders', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
       expect(canAccessPage(resolved, 'leads', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'invoices', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'audit_logs', 'view')).toBe(false);
     });
 
-    it('6. Finance Specialist: dashboard, invoices, bills, ledger, notifications; orders, quotations, suppliers are VIEW ONLY', () => {
+    it('6. Finance Specialist: invoices, bills, ledger, orders, quotations, suppliers, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'finance_specialist' });
-      expect(canAccessPage(resolved, 'invoices', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'invoices', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'bills', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'bills', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'ledger', 'view')).toBe(true);
-
-      // View-Only pages
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'orders')).toBe(true);
-
-      expect(canAccessPage(resolved, 'quotations', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'quotations', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'quotations')).toBe(true);
-
-      expect(canAccessPage(resolved, 'suppliers', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'suppliers', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'suppliers')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['invoices', 'bills', 'ledger', 'orders', 'quotations', 'suppliers', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
       expect(canAccessPage(resolved, 'leads', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'inventory', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'users', 'view')).toBe(false);
     });
 
-    it('7. Accountant: dashboard, invoices, bills, ledger, suppliers, notifications; orders, inventory are VIEW ONLY', () => {
+    it('7. Accountant: invoices, bills, ledger, suppliers, orders, inventory, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'accountant' });
-      expect(canAccessPage(resolved, 'invoices', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'bills', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'ledger', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'suppliers', 'view')).toBe(true);
-
-      // View-Only pages
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'orders')).toBe(true);
-
-      expect(canAccessPage(resolved, 'inventory', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'inventory', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'inventory')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['invoices', 'bills', 'ledger', 'suppliers', 'orders', 'inventory', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
       expect(canAccessPage(resolved, 'leads', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'quotations', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'users', 'view')).toBe(false);
     });
 
-    it('8. Sales Representative: dashboard (own), leads (own), quotations, orders (own), notifications', () => {
+    it('8. Sales Representative: leads, quotations, orders, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'sales_representative' });
-      expect(canAccessPage(resolved, 'dashboard', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'leads', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'leads', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'quotations', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'quotations', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'orders', 'create_edit')).toBe(true);
-      expect(canAccessPage(resolved, 'notifications', 'view')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['leads', 'quotations', 'orders', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
       expect(canAccessPage(resolved, 'inventory', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'invoices', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'bills', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'suppliers', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'audit_logs', 'view')).toBe(false);
-      expect(canAccessPage(resolved, 'automation', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'users', 'view')).toBe(false);
     });
 
-    it('9. Developer: dashboard, automation, custom_objects, daily_activities, notifications; leads is VIEW ONLY', () => {
+    it('9. Developer: lead_setup, branding, mail_settings, daily_activities, notifications (Full Access)', () => {
       const resolved = resolveEffectivePageAccess({ role: 'developer' });
-      expect(canAccessPage(resolved, 'dashboard', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'automation', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'custom_objects', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'daily_activities', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'notifications', 'view')).toBe(true);
-
-      // Leads is View-Only
-      expect(canAccessPage(resolved, 'leads', 'view')).toBe(true);
-      expect(canAccessPage(resolved, 'leads', 'create_edit')).toBe(false);
-      expect(isViewOnlyPage(resolved, 'leads')).toBe(true);
-
-      // Disallowed pages
+      for (const p of ['lead_setup', 'branding', 'mail_settings', 'daily_activities', 'notifications']) {
+        expect(canAccessPage(resolved, p, 'view')).toBe(true);
+        expect(canAccessPage(resolved, p, 'create_edit')).toBe(true);
+        expect(isViewOnlyPage(resolved, p)).toBe(false);
+      }
+      expect(canAccessPage(resolved, 'leads', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'inventory', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'orders', 'view')).toBe(false);
       expect(canAccessPage(resolved, 'invoices', 'view')).toBe(false);
@@ -260,29 +191,16 @@ describe('Roles & Permissions Comprehensive Spec (9 Canonical Roles)', () => {
     });
   });
 
-  describe('C. Customization & Empty Team List Rule (Requirement D)', () => {
-    it('should NOT block all pages when team allowedPages list is empty, but fallback to role defaults', () => {
-      const resolved = resolveEffectivePageAccess({
-        role: 'project_manager',
-        teamAllowedPages: [], // Empty team list
-      });
-      // Falls back to project_manager role defaults!
-      expect(resolved.pages).toContain('dashboard');
-      expect(resolved.pages).toContain('leads');
-      expect(resolved.pages).toContain('quotations');
-      expect(resolved.pages).toContain('orders');
-      expect(resolved.pages).toContain('shipments');
-    });
-
-    it('should always guarantee dashboard and notifications for every role regardless of custom overrides', () => {
+  describe('C. Role-Only Single Source of Truth (No Override Locks)', () => {
+    it('should always derive permissions from selected role and guarantee daily_activities + notifications', () => {
       for (const role of TENANT_ROLE_KEYS) {
         const resolved = resolveEffectivePageAccess({
           role,
-          userPages: ['orders'], // Admin customized to only grant orders
+          userPages: ['orders'],
+          teamAllowedPages: ['leads'],
         });
-        expect(resolved.pages).toContain('dashboard');
+        expect(resolved.pages).toContain('daily_activities');
         expect(resolved.pages).toContain('notifications');
-        expect(resolved.pages).toContain('orders');
       }
     });
 

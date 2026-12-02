@@ -310,11 +310,15 @@ export class EnableTwoFactorDto {
 }
 
 export class RegenerateBackupCodesDto {
-  @IsDefined({ message: 'currentPassword is required' })
+  @IsOptional()
   @IsString()
   @MaxLength(200)
-  @IsValidPassword()
-  currentPassword: string;
+  currentPassword?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  currentPass?: string;
 
   @IsNotEmpty({ message: 'code is required' })
   @IsString()
@@ -323,11 +327,15 @@ export class RegenerateBackupCodesDto {
 }
 
 export class DisableTwoFactorDto {
-  @IsDefined({ message: 'currentPassword is required' })
+  @IsOptional()
   @IsString()
   @MaxLength(200)
-  @IsValidPassword()
-  currentPassword: string;
+  currentPassword?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  currentPass?: string;
 
   @IsNotEmpty({ message: 'code is required' })
   @IsString()

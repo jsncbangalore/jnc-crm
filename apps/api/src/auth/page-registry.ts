@@ -114,17 +114,9 @@ export const COMPANY_PAGE_REGISTRY: Record<string, PageDefinition> = {
   },
 
   // ─── Lead & Pipeline Setup (Admin) ──────────────────────────────────────────
-  lead_flow: {
-    key: 'lead_flow',
-    label: 'Lead Flow & Pipeline',
-    group: 'Admin',
-    frontendRoutes: ['/lead-flow', '/start-setup'],
-    controllers: ['leads'],
-    description: 'Visual stage flow and Kanban board for active leads',
-  },
   lead_setup: {
     key: 'lead_setup',
-    label: 'Lead Setup & Web Forms',
+    label: 'Lead Setup & Forms',
     group: 'Admin',
     frontendRoutes: ['/start-setup', '/lead-setup'],
     controllers: ['settings', 'webhooks'],
@@ -150,22 +142,6 @@ export const COMPANY_PAGE_REGISTRY: Record<string, PageDefinition> = {
   },
 
   // ─── Admin ──────────────────────────────────────────────────────────────────
-  custom_objects: {
-    key: 'custom_objects',
-    label: 'Custom Objects',
-    group: 'Admin',
-    frontendRoutes: ['/setup/objects', '/objects/:objectApiName'],
-    controllers: ['custom-objects'],
-    description: 'Custom CRM data entities, custom fields, and custom record storage',
-  },
-  automation: {
-    key: 'automation',
-    label: 'Workflow Automation',
-    group: 'Admin',
-    frontendRoutes: ['/automation'],
-    controllers: ['automation'],
-    description: 'Event triggers, automated email alerts, and workflow rules',
-  },
   audit_logs: {
     key: 'audit_logs',
     label: 'Security Audit Logs',
@@ -217,7 +193,7 @@ export const STANDARD_TEMPLATES: Record<string, { name: string; pages: string[] 
   },
   sales: {
     name: 'Sales',
-    pages: ['leads', 'lead_flow', 'quotations', 'orders', 'notifications'],
+    pages: ['leads', 'lead_setup', 'quotations', 'orders', 'notifications'],
   },
   accounts: {
     name: 'Accounts',
@@ -324,14 +300,11 @@ export const OLD_TO_NEW_PAGE_KEY_MAP: Record<string, string> = {
   'dailyActivities': 'daily_activities',
   'purchase-bills': 'bills',
   'purchaseBills': 'bills',
-  'lead-flow': 'lead_flow',
-  'leadFlow': 'lead_flow',
+  'lead-flow': 'lead_setup',
+  'leadFlow': 'lead_setup',
   'start-setup': 'lead_setup',
   'lead-setup': 'lead_setup',
   'leadSetup': 'lead_setup',
-  'setup/objects': 'custom_objects',
-  'custom-objects': 'custom_objects',
-  'customObjects': 'custom_objects',
   'audit-logs': 'audit_logs',
   'auditLogs': 'audit_logs',
   'settings/mail': 'mail_settings',
@@ -344,10 +317,9 @@ export const OLD_TO_NEW_PAGE_KEY_MAP: Record<string, string> = {
   '/bills': 'bills',
   '/purchase-bills': 'bills',
   '/dashboard': 'dashboard',
-  '/lead-flow': 'lead_flow',
+  '/lead-flow': 'lead_setup',
   '/start-setup': 'lead_setup',
   '/lead-setup': 'lead_setup',
-  '/setup/objects': 'custom_objects',
   '/audit-logs': 'audit_logs',
   '/setup': 'audit_logs',
   '/settings/mail': 'mail_settings',
@@ -363,14 +335,12 @@ export const OLD_TO_NEW_PAGE_KEY_MAP: Record<string, string> = {
   '/quotations': 'quotations',
   '/users': 'users',
   '/teams': 'teams',
-  '/automation': 'automation',
   '/notifications': 'notifications',
   '/': 'dashboard',
 
   // canonical company keys
   dashboard: 'dashboard',
   leads: 'leads',
-  lead_flow: 'lead_flow',
   lead_setup: 'lead_setup',
   quotations: 'quotations',
   orders: 'orders',
@@ -383,8 +353,6 @@ export const OLD_TO_NEW_PAGE_KEY_MAP: Record<string, string> = {
   ledger: 'ledger',
   daily_activities: 'daily_activities',
   notifications: 'notifications',
-  custom_objects: 'custom_objects',
-  automation: 'automation',
   audit_logs: 'audit_logs',
   users: 'users',
   teams: 'teams',

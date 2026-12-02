@@ -36,7 +36,6 @@ export type PageAction = 'view' | 'create_edit' | 'delete';
 export const ALL_CANONICAL_PAGES = [
   'dashboard',
   'leads',
-  'lead_flow',
   'lead_setup',
   'quotations',
   'orders',
@@ -48,8 +47,6 @@ export const ALL_CANONICAL_PAGES = [
   'ledger',
   'daily_activities',
   'notifications',
-  'custom_objects',
-  'automation',
   'audit_logs',
   'users',
   'teams',
@@ -85,18 +82,18 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
   tenant_admin: 'Full access to all modules and operational actions with zero restrictions.',
   administrator: 'Full access to all modules and operational actions with zero restrictions.',
   admin: 'Full access to all modules and operational actions with zero restrictions.',
-  sub_administrator: 'Operations & team management (leads, quotes, orders, inventory, suppliers, users). Excludes audit logs and custom objects.',
-  sub_admin: 'Operations & team management (leads, quotes, orders, inventory, suppliers, users). Excludes audit logs and custom objects.',
-  project_manager: 'Manages sales pipeline, quotes, orders, dispatches, and task logs. View-only access to inventory.',
-  developer_lead: 'Full automation, custom objects, notifications, and dev logs. View-only access to audit logs and leads.',
-  store_inventory_manager: 'Full stock control, inventory movements, purchase bills, suppliers, and shipments. View-only access to orders.',
-  store_manager: 'Full stock control, inventory movements, purchase bills, suppliers, and shipments. View-only access to orders.',
-  finance_specialist: 'Invoicing, payment records, and ledger management. View-only access to orders, quotations, and suppliers.',
-  finance: 'Invoicing, payment records, and ledger management. View-only access to orders, quotations, and suppliers.',
-  accountant: 'Tax invoices, vendor purchase bills, party ledgers, and suppliers. View-only access to orders and inventory.',
-  sales_representative: 'Manages personal sales pipeline: own leads, quotations, and assigned orders.',
-  employee: 'Manages personal sales pipeline: own leads, quotations, and assigned orders.',
-  developer: 'Workflow automation, custom objects, project task logs, and notifications. View-only access to leads.',
+  sub_administrator: 'Full operational & team access across sales, finance, inventory, users, teams, branding, mail, and lead setup. Excludes security audit logs.',
+  sub_admin: 'Full operational & team access across sales, finance, inventory, users, teams, branding, mail, and lead setup. Excludes security audit logs.',
+  project_manager: 'Full access to leads, quotations, orders, shipments, inventory, daily activities, and notifications.',
+  developer_lead: 'Full access to Lead Setup & Forms, Branding & Mail Settings, Security & Audit Logs, daily activities, and notifications.',
+  store_inventory_manager: 'Full access to inventory, stock transfers, purchase bills, suppliers, shipments, orders, daily activities, and notifications.',
+  store_manager: 'Full access to inventory, stock transfers, purchase bills, suppliers, shipments, orders, daily activities, and notifications.',
+  finance_specialist: 'Full access to invoicing, bills, ledger, orders, quotations, suppliers, daily activities, and notifications.',
+  finance: 'Full access to invoicing, bills, ledger, orders, quotations, suppliers, daily activities, and notifications.',
+  accountant: 'Full access to tax invoices, purchase bills, ledger, suppliers, orders, inventory, daily activities, and notifications.',
+  sales_representative: 'Full access to assigned sales pipeline: leads, quotations, orders, daily activities, and notifications.',
+  employee: 'Full access to assigned sales pipeline: leads, quotations, orders, daily activities, and notifications.',
+  developer: 'Full access to Lead Setup & Forms, Branding & Mail Settings, daily activities, and notifications.',
 };
 
 export const ROLE_RANKS: Record<string, number> = {
@@ -151,7 +148,6 @@ export function normalizeRole(role?: string | null): RoleKey {
 }
 
 const FULL_ACTIONS: PageAction[] = ['view', 'create_edit', 'delete'];
-const VIEW_ONLY_ACTIONS: PageAction[] = ['view'];
 
 export interface RolePagePermissionMap {
   [pageKey: string]: PageAction[];
@@ -194,13 +190,10 @@ export function getRoleDefaultPermissions(role: string): RolePagePermissionMap {
     }
 
     case 'sub_administrator': {
-      // Sub-Administrator: dashboard, leads, quotations, orders, shipments, invoices,
-      // inventory, suppliers, automation, notifications, and users.
-      // Can manage roles below Sub-Administrator. No audit_logs or custom_objects.
+      // Sub-Administrator: full operational & team access. Excludes security audit logs.
       return {
         dashboard: [...FULL_ACTIONS],
         leads: [...FULL_ACTIONS],
-        lead_flow: [...FULL_ACTIONS],
         lead_setup: [...FULL_ACTIONS],
         quotations: [...FULL_ACTIONS],
         orders: [...FULL_ACTIONS],
@@ -211,7 +204,6 @@ export function getRoleDefaultPermissions(role: string): RolePagePermissionMap {
         suppliers: [...FULL_ACTIONS],
         ledger: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
-        automation: [...FULL_ACTIONS],
         users: [...FULL_ACTIONS],
         teams: [...FULL_ACTIONS],
         branding: [...FULL_ACTIONS],
@@ -221,80 +213,69 @@ export function getRoleDefaultPermissions(role: string): RolePagePermissionMap {
     }
 
     case 'project_manager': {
-      // Project Manager: leads, quotations, orders, shipments, daily_activities, notifications. Inventory is view only.
       return {
         leads: [...FULL_ACTIONS],
-        lead_flow: [...FULL_ACTIONS],
         quotations: [...FULL_ACTIONS],
         orders: [...FULL_ACTIONS],
         shipments: [...FULL_ACTIONS],
+        inventory: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
-        inventory: [...VIEW_ONLY_ACTIONS], // view only
         notifications: [...FULL_ACTIONS],
       };
     }
 
     case 'developer_lead': {
-      // Developer Lead: automation, custom_objects, audit_logs (view), leads (view), daily_activities, notifications.
       return {
+        lead_setup: [...FULL_ACTIONS],
+        branding: [...FULL_ACTIONS],
+        mail_settings: [...FULL_ACTIONS],
+        audit_logs: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
-        automation: [...FULL_ACTIONS],
-        custom_objects: [...FULL_ACTIONS],
-        audit_logs: [...VIEW_ONLY_ACTIONS], // view only
-        leads: [...VIEW_ONLY_ACTIONS],      // view only
-        lead_flow: [...VIEW_ONLY_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
 
     case 'store_inventory_manager': {
-      // Store / Inventory Manager: inventory, suppliers, shipments, bills, orders (view), daily_activities, notifications.
-      // This includes purchase bills and stock transfers.
       return {
         inventory: [...FULL_ACTIONS],
         bills: [...FULL_ACTIONS],
         suppliers: [...FULL_ACTIONS],
         shipments: [...FULL_ACTIONS],
-        orders: [...VIEW_ONLY_ACTIONS], // view only
+        orders: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
 
     case 'finance_specialist': {
-      // Finance Specialist: invoices, bills, ledger, orders (view), quotations (view), suppliers (view), notifications, and daily activities.
       return {
         invoices: [...FULL_ACTIONS],
         bills: [...FULL_ACTIONS],
         ledger: [...FULL_ACTIONS],
-        orders: [...VIEW_ONLY_ACTIONS],     // view only
-        quotations: [...VIEW_ONLY_ACTIONS], // view only
-        suppliers: [...VIEW_ONLY_ACTIONS],  // view only
+        orders: [...FULL_ACTIONS],
+        quotations: [...FULL_ACTIONS],
+        suppliers: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
 
     case 'accountant': {
-      // Accountant: invoices, inventory purchase bills, suppliers, ledger, orders (view), notifications, and daily activities.
       return {
         invoices: [...FULL_ACTIONS],
         bills: [...FULL_ACTIONS],
         ledger: [...FULL_ACTIONS],
         suppliers: [...FULL_ACTIONS],
-        orders: [...VIEW_ONLY_ACTIONS],    // view only
-        inventory: [...VIEW_ONLY_ACTIONS], // view only
+        orders: [...FULL_ACTIONS],
+        inventory: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
 
     case 'sales_representative': {
-      // Employee / Sales Representative: leads (own leads),
-      // quotations, orders (own orders), notifications, and daily activities.
       return {
         leads: [...FULL_ACTIONS],
-        lead_flow: [...FULL_ACTIONS],
         quotations: [...FULL_ACTIONS],
         orders: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
@@ -303,19 +284,18 @@ export function getRoleDefaultPermissions(role: string): RolePagePermissionMap {
     }
 
     case 'developer': {
-      // Developer: automation, custom_objects, leads (view), daily_activities, notifications.
       return {
+        lead_setup: [...FULL_ACTIONS],
+        branding: [...FULL_ACTIONS],
+        mail_settings: [...FULL_ACTIONS],
         daily_activities: [...FULL_ACTIONS],
-        automation: [...FULL_ACTIONS],
-        custom_objects: [...FULL_ACTIONS],
-        leads: [...VIEW_ONLY_ACTIONS], // view only
-        lead_flow: [...VIEW_ONLY_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
 
     default: {
       return {
+        daily_activities: [...FULL_ACTIONS],
         notifications: [...FULL_ACTIONS],
       };
     }
@@ -367,44 +347,16 @@ export function resolveEffectivePageAccess(params: {
     };
   }
 
-  // 3. Start with role default permissions
+  // 3. Role-based Full Access: permissions come 100% from the selected Role.
   const defaultPerms = getRoleDefaultPermissions(norm);
-  const permissions: Record<string, PageAction[]> = { ...defaultPerms };
-
-  // 4. Team Customizations (if assigned and non-empty)
-  if (Array.isArray(params.teamAllowedPages) && params.teamAllowedPages.length > 0) {
-    const teamSet = new Set(
-      params.teamAllowedPages.map((k) => (k === 'purchase_bills' ? 'bills' : k)),
-    );
-    // Add any pages granted by team
-    for (const p of teamSet) {
-      if (!permissions[p]) {
-        permissions[p] = [...FULL_ACTIONS];
-      }
-    }
+  const permissions: Record<string, PageAction[]> = {};
+  for (const [pageKey, actions] of Object.entries(defaultPerms)) {
+    permissions[pageKey] = actions.length > 0 ? [...FULL_ACTIONS] : [...FULL_ACTIONS];
   }
 
-  // 5. User-level Customizations (if explicitly set)
-  if (Array.isArray(params.userPages) && params.userPages.length > 0) {
-    const userSet = new Set(
-      params.userPages.map((k) => (k === 'purchase_bills' ? 'bills' : k)),
-    );
-    // Explicit user page list defines granted pages
-    for (const p of userSet) {
-      if (!permissions[p]) {
-        permissions[p] = [...FULL_ACTIONS];
-      }
-    }
-    // Remove pages not in userSet (notifications is always granted for system alerts)
-    for (const p of Object.keys(permissions)) {
-      if (!userSet.has(p) && p !== 'notifications') {
-        delete permissions[p];
-      }
-    }
-  }
-
-  // 6. Guarantee notifications is ALWAYS present
+  // 4. Guarantee notifications & daily_activities are ALWAYS present
   if (!permissions.notifications) permissions.notifications = [...FULL_ACTIONS];
+  if (!permissions.daily_activities) permissions.daily_activities = [...FULL_ACTIONS];
 
   const pages = Object.keys(permissions);
 

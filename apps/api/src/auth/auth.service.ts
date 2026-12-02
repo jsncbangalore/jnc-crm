@@ -4054,12 +4054,18 @@ export class AuthService {
   }
 
   async updateProfile(userId: string, data: { name?: string; phone?: string; photoUrl?: string }) {
-    const isChangingPhone = data.phone !== undefined;
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phone: true },
+    });
+    const nextPhone = data.phone !== undefined ? (data.phone?.trim() || null) : undefined;
+    const isChangingPhone =
+      nextPhone !== undefined && nextPhone !== (existing?.phone?.trim() || null);
     return this.prisma.user.update({
       where: { id: userId },
       data: {
         name: data.name !== undefined ? data.name?.trim() : undefined,
-        phone: data.phone !== undefined ? data.phone?.trim() : undefined,
+        phone: isChangingPhone ? nextPhone : undefined,
         photoUrl: data.photoUrl !== undefined ? data.photoUrl?.trim() : undefined,
         ...(isChangingPhone ? { phoneVerified: false, phoneVerifiedAt: null } : {}),
       },
@@ -6072,7 +6078,7 @@ export class AuthService {
       throw new BadRequestException('2-Step verification is not enabled.');
     }
 
-    const currentPassword = dto.currentPassword || (dto as any)?.password;
+    const currentPassword = dto.currentPassword || (dto as any)?.currentPass || (dto as any)?.password;
     if (!currentPassword) {
       throw new UnauthorizedException('Current password is required.');
     }
@@ -6128,12 +6134,7 @@ export class AuthService {
       throw new BadRequestException('2-Step verification is not currently enabled.');
     }
 
-    // Check enforcement: admins and company policy users cannot self-disable
-    if (this.isUserTwoFactorEnforced(user)) {
-      throw new ForbiddenException('2-Step verification is mandatory for your account policy and cannot be disabled.');
-    }
-
-    const currentPassword = dto.currentPassword || (dto as any)?.password;
+    const currentPassword = dto.currentPassword || (dto as any)?.currentPass || (dto as any)?.password;
     if (!currentPassword) {
       throw new UnauthorizedException('Current password is required.');
     }

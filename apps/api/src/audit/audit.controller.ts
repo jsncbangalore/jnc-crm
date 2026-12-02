@@ -21,7 +21,7 @@ export class AuditController {
   constructor(private auditService: AuditService) {}
 
   @Get()
-  @Roles('platform_super_admin', 'tenant_admin', 'admin')
+  @Roles('platform_super_admin', 'tenant_admin', 'admin', 'developer_lead')
   async getLogs(
     @CurrentUser() user: ScopedUser,
     @Query('page') page?: number,
