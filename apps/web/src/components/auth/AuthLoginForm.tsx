@@ -25,6 +25,8 @@ import { authApi, platformAuthApi, subscribeColdStart, getApiErrorMessage, getAp
 import { checkApiCompatibility } from '../../utils/versionCheck';
 import TwoFactorChallenge from '../common/TwoFactorChallenge';
 
+const glassStepCss = `@keyframes glassStepIn{from{opacity:0;filter:blur(8px);transform:translateY(8px)}to{opacity:1;filter:none;transform:none}} .glass-step{animation:glassStepIn .8s .1s ease-out both}`;
+
 export interface AuthLoginFormProps {
   portal: 'company' | 'platform';
 }
@@ -47,7 +49,39 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
   const [capsLockOn, setCapsLockOn] = useState(false);
 
   // ── UI state ────────────────────────────────────────────────────────────────
-  const [step, setStep] = useState<Step>('login');
+  const [step, setStepNow] = useState<Step>('login');
+  const glassTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      glassTimersRef.current.forEach((id) => window.clearTimeout(id));
+      glassTimersRef.current = [];
+    };
+  }, []);
+
+  // Glass transition: content blurs out, corners meet in the middle, blue square pulses, new step opens.
+  const goStep = (next: Step) => {
+    glassTimersRef.current.forEach((id) => window.clearTimeout(id));
+    glassTimersRef.current = [];
+    if (next === step) return setStepNow(next);
+    const card = document.querySelector<HTMLElement>('[data-glass-card]');
+    if (!card) return setStepNow(next);
+    const chip = card.querySelector<HTMLElement>('[data-glass-chip]');
+    card.style.setProperty('--glass-cx', (card.offsetWidth / 2 - 32) + 'px');
+    card.style.setProperty('--glass-cy', (card.offsetHeight / 2 - 32) + 'px');
+    card.classList.remove('glass-opening');
+    card.classList.add('glass-closing');
+    const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 900);
+    const t2 = window.setTimeout(() => {
+      setStepNow(next);
+      chip?.classList.remove('glass-chip-on');
+      card.classList.remove('glass-closing');
+      void card.offsetWidth;
+      card.classList.add('glass-opening');
+    }, 1400);
+    glassTimersRef.current.push(t1, t2);
+  };
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isWakingUp, setIsWakingUp] = useState(false);
@@ -214,7 +248,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
   // Guard against being in two-factor-setup step without an in-memory pass
   useEffect(() => {
     if (step === 'two-factor-setup' && !setupPass?.setupToken && !setupToken) {
-      setStep('login');
+      goStep('login');
       setError('Your setup session ended. Please sign in again.');
     }
   }, [step, setupPass, setupToken]);
@@ -303,7 +337,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         if (result.companies?.[0]) {
           setSelectedCompanyCode(result.companies[0].code);
         }
-        setStep('select-company');
+        goStep('select-company');
         return;
       }
 
@@ -313,7 +347,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           methods: result.methods,
           twoFactorGracePeriod: result.twoFactorGracePeriod,
         });
-        setStep('two-factor');
+        goStep('two-factor');
         return;
       }
 
@@ -322,7 +356,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           sessionStorage.setItem('crm_pending_forced_setup', '1');
         } catch {}
         setSetupToken(result.setupToken);
-        setStep('two-factor-setup');
+        goStep('two-factor-setup');
         return;
       }
 
@@ -377,7 +411,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           methods: result.methods,
           twoFactorGracePeriod: result.twoFactorGracePeriod,
         });
-        setStep('two-factor');
+        goStep('two-factor');
         return;
       }
 
@@ -386,7 +420,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           sessionStorage.setItem('crm_pending_forced_setup', '1');
         } catch {}
         setSetupToken(result.setupToken);
-        setStep('two-factor-setup');
+        goStep('two-factor-setup');
         return;
       }
 
@@ -416,13 +450,13 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
 
   // ── Company Chooser Step ────────────────────────────────────────────────────
   if (step === 'select-company') {
-    return (
+    return (<div key={step} className="glass-step"><style>{glassStepCss}</style>
       <div className="space-y-6">
         <div>
           <button
             type="button"
             onClick={() => {
-              setStep('login');
+              goStep('login');
               setError('');
             }}
             className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 transition-colors mb-3 cursor-pointer"
@@ -494,12 +528,12 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           </button>
         </form>
       </div>
-    );
+    </div>);
   }
 
   // ── 2FA Step ────────────────────────────────────────────────────────────────
   if (step === 'two-factor' && twoFactorData) {
-    return (
+    return (<div key={step} className="glass-step"><style>{glassStepCss}</style>
       <TwoFactorChallenge
         loginTicket={twoFactorData.loginTicket}
         allowedMethods={twoFactorData.methods}
@@ -507,15 +541,15 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         twoFactorGracePeriod={twoFactorData.twoFactorGracePeriod}
         onSuccess={(destination) => navigate(destination)}
         onBack={() => {
-          setStep('login');
+          goStep('login');
           setError('');
         }}
       />
-    );
+    </div>);
   }
 
   if (step === 'two-factor-setup') {
-    return (
+    return (<div key={step} className="glass-step"><style>{glassStepCss}</style>
       <TwoFactorChallenge
         loginTicket=""
         allowedMethods={['totp']}
@@ -527,11 +561,11 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           try {
             sessionStorage.removeItem('crm_pending_forced_setup');
           } catch {}
-          setStep('login');
+          goStep('login');
           setError('');
         }}
       />
-    );
+    </div>);
   }
 
   // ── Primary Login Form Step ─────────────────────────────────────────────────
@@ -540,7 +574,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
     ? 'Restricted access — authorized personnel only.'
     : 'Enter your credentials to access your account.';
 
-  return (
+  return (<div key={step} className="glass-step"><style>{glassStepCss}</style>
     <div className="space-y-4">
       {/* Platform Cross-Link back to Company Login */}
       {isPlatform && (
@@ -857,5 +891,5 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         To run two accounts simultaneously, please open a separate browser profile.
       </div>
     </div>
-  );
+  </div>);
 }

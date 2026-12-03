@@ -14,6 +14,8 @@ import BrandLogo from '../common/BrandLogo';
 import Footer from '../common/Footer';
 import { BRAND, PRODUCT_NAME, getBrandHeadline, getBrandFeatures } from '../../config/brand';
 
+const glassCardCss = `.glass-chip{position:absolute;left:50%;top:50%;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:24px;background:linear-gradient(135deg,#3B82F6,#1D4ED8);border:3px solid #93C5FD;box-shadow:0 0 40px rgba(59,130,246,1),inset 0 0 14px rgba(255,255,255,.45);opacity:0;transform:scale(.4) rotate(-30deg);transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .3s;pointer-events:none;z-index:5}.glass-chip.glass-chip-on{opacity:1;transform:none;animation:glassPulse 1s ease-out infinite}@keyframes glassPulse{from{box-shadow:0 0 40px rgba(59,130,246,1),0 0 0 0 rgba(59,130,246,.7)}to{box-shadow:0 0 40px rgba(59,130,246,1),0 0 0 36px rgba(59,130,246,0)}}[data-glass-content]{transition:opacity .3s ease-out,filter .35s ease-out,transform .35s ease-out}[data-glass-card].glass-closing [data-glass-content]{opacity:0;filter:blur(8px);transform:translateY(-6px)}.glass-corner-a,.glass-corner-b{transition:transform .5s cubic-bezier(.65,0,.35,1),opacity .3s}[data-glass-card].glass-closing .glass-corner-a{transform:translate(var(--glass-cx),var(--glass-cy)) scale(.6);opacity:0;transition:transform .5s cubic-bezier(.65,0,.35,1),opacity .2s .35s}[data-glass-card].glass-closing .glass-corner-b{transform:translate(calc(var(--glass-cx) * -1),calc(var(--glass-cy) * -1)) scale(.6);opacity:0;transition:transform .5s cubic-bezier(.65,0,.35,1),opacity .2s .35s}[data-glass-card].glass-opening .glass-corner-a{animation:glassCornerA .7s cubic-bezier(.65,0,.35,1) both}[data-glass-card].glass-opening .glass-corner-b{animation:glassCornerB .7s cubic-bezier(.65,0,.35,1) both}@keyframes glassCornerA{from{transform:translate(var(--glass-cx),var(--glass-cy)) scale(.6);opacity:0}to{transform:none;opacity:1}}@keyframes glassCornerB{from{transform:translate(calc(var(--glass-cx) * -1),calc(var(--glass-cy) * -1)) scale(.6);opacity:0}to{transform:none;opacity:1}}`;
+
 interface AuthLayoutProps {
   children: React.ReactNode;
 }
@@ -114,8 +116,26 @@ export default function AuthLayout({ children }: AuthLayoutProps) {
 
         {/* Form Card Container (Exact 440px width, stable top-anchored positioning to prevent vertical shifts) */}
         <div className="flex-1 flex justify-center items-start w-full pt-4 sm:pt-8 lg:pt-12 pb-4">
-          <div className="w-full max-w-[440px] bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-[0_4px_24px_rgba(0,0,0,0.05)] dark:shadow-none p-5 sm:p-6">
-            {children}
+          {/* Glass card: frosted panel, soft blue edge, blue corner accents */}
+          <div data-glass-card className="relative w-full max-w-[440px] rounded-2xl border-[3px] border-blue-500 dark:border-blue-400 bg-white/80 dark:bg-[#16264A]/60 backdrop-blur-xl shadow-[0_8px_32px_rgba(15,23,42,0.10)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.45)] p-5 pt-7 sm:p-6 sm:pt-8 transition-all duration-300">
+            <style>{glassCardCss}</style>
+            <svg aria-hidden="true" className="glass-corner-a pointer-events-none absolute -top-[3px] -left-[3px] h-[64px] w-[64px]" viewBox="0 0 64 64">
+              <defs>
+                <linearGradient id="glassWedge" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#7DD3FC" />
+                  <stop offset="0.5" stopColor="#3B82F6" />
+                  <stop offset="1" stopColor="#1D4ED8" />
+                </linearGradient>
+              </defs>
+              {/* top-left wedge, slope top-right to bottom-left, slightly curved */}
+              <path d="M0 0 H64 Q26 26 0 64 Z" fill="url(#glassWedge)" />
+            </svg>
+            <svg aria-hidden="true" className="glass-corner-b pointer-events-none absolute -bottom-[3px] -right-[3px] h-[64px] w-[64px]" viewBox="0 0 64 64">
+              {/* bottom-right wedge, mirror of the top-left one */}
+              <path d="M64 0 V64 H0 Q38 38 64 0 Z" fill="url(#glassWedge)" />
+            </svg>
+            <span aria-hidden="true" className="glass-chip" data-glass-chip />
+            <div data-glass-content>{children}</div>
           </div>
         </div>
 
