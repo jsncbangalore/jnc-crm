@@ -27,7 +27,7 @@ import { LAYERS } from '../../constants/layers';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
 import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
-import { leadsApi, quotationsApi, invoicesApi, ordersApi, companiesApi } from '../../services/api';
+import { leadsApi, quotationsApi, invoicesApi, ordersApi, companiesApi, activitiesApi } from '../../services/api';
 
 interface TabDefinition {
   key: string;
@@ -107,6 +107,7 @@ export default function Navbar() {
       { key: 'orders', name: 'Orders' },
       { key: 'invoices', name: 'Invoices' },
       { key: 'inventory', name: 'Items' },
+      { key: 'daily_activities', name: 'Projects' },
     ];
 
     const grantedNames: string[] = [];
@@ -322,6 +323,30 @@ export default function Navbar() {
           category: 'Customer',
         }))));
       }
+      if (hasPage('daily_activities')) {
+        // Daily Activities: match project names and assigned team members (the list endpoint is small, filter here)
+        const needle = q.toLowerCase();
+        jobs.push(activitiesApi.listProjects().then((r) => {
+          const projects: any[] = Array.isArray(r?.data) ? r.data : pick(r);
+          const out: Array<{ title: string; to: string; category: string }> = [];
+          const seenMembers = new Set<string>();
+          for (const p of projects) {
+            if (String(p?.name || '').toLowerCase().includes(needle)) {
+              out.push({ title: p.name, to: '/daily-activities', category: 'Project' });
+            }
+            for (const a of p?.assignments || []) {
+              const u = a?.user;
+              if (!u || seenMembers.has(u.id)) continue;
+              const hay = `${u.name || ''} ${u.email || ''} ${u.employeeCode || ''}`.toLowerCase();
+              if (hay.includes(needle)) {
+                seenMembers.add(u.id);
+                out.push({ title: `${u.name || u.email}${u.employeeCode ? ` · ${u.employeeCode}` : ''}`, to: '/daily-activities', category: 'Team member' });
+              }
+            }
+          }
+          return out.slice(0, 8);
+        }));
+      }
       const settled = await Promise.allSettled(jobs);
       if (!alive) return;
       setRecordResults(settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : [])));
@@ -336,6 +361,21 @@ export default function Navbar() {
   }, [searchQuery]);
 
   const combinedResults = useMemo(() => [...searchResults, ...recordResults], [searchResults, recordResults]);
+
+  // What this role's search actually covers — shown when nothing matches, so a restricted user
+  // knows the search only looks inside pages they have access to.
+  const searchScopeLabel = useMemo(() => {
+    const areas: string[] = [];
+    if (hasPage('leads')) areas.push('Leads');
+    if (hasPage('quotations')) areas.push('Quotations');
+    if (hasPage('orders')) areas.push('Orders');
+    if (hasPage('invoices')) areas.push('Invoices');
+    if (hasAnyPage(['ledger', 'leads'])) areas.push('Customers');
+    if (hasPage('daily_activities')) areas.push('Projects & team members');
+    areas.push('page names');
+    return areas.join(', ');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
   // Generic key listener for trigger buttons to open dropdowns on Enter / Space / ArrowDown
   const makeTriggerKeyDown = (
@@ -435,6 +475,9 @@ export default function Navbar() {
                     {combinedResults.length === 0 && !recordSearching && (
                       <div className="p-4 text-center text-xs text-slate-400">
                         No matching records found.
+                        <div className="mt-1 text-[10px] text-slate-400/80">
+                          Your access lets you search: {searchScopeLabel}.
+                        </div>
                       </div>
                     )}
                   </div>
