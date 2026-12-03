@@ -2155,14 +2155,15 @@ export class InventoryService {
     const expectedDirect = `WIPE-INVENTORY${companyCode}`;
     const expectedSpace = `WIPE-INVENTORY ${companyCode}`;
     const normalizedConfirm = confirmPhrase ? confirmPhrase.trim().toUpperCase() : '';
+    // The phrase must name this company — the bare "WIPE-INVENTORY" (which the UI sent by default) is no longer accepted
     const isWipeConfirm =
-      normalizedConfirm === expectedHyphen ||
-      normalizedConfirm === expectedDirect ||
-      normalizedConfirm === expectedSpace ||
-      normalizedConfirm === 'WIPE-INVENTORY';
+      Boolean(companyCode) &&
+      (normalizedConfirm === expectedHyphen ||
+        normalizedConfirm === expectedDirect ||
+        normalizedConfirm === expectedSpace);
 
     if (!isWipeConfirm) {
-      throw new BadRequestException(`Confirmation phrase invalid. Expected "${expectedHyphen}" or "WIPE-INVENTORY".`);
+      throw new BadRequestException(`Confirmation phrase invalid. Type exactly "${expectedHyphen}".`);
     }
 
     // Enforce 1-hour rate limit per company via persistent AuditLog query

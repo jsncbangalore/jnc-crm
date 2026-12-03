@@ -1711,7 +1711,8 @@ export const inventoryApi = {
   recordProjectStockPurchase: (id: string, data: any) =>
     api.post(`/inventory/project-stock/${id}/purchase`, data),
   bulkImportProjectStock: (rows: any[]) => api.post('/inventory/project-stock/bulk', { rows }),
-  clearAll: (confirmPhrase = 'WIPE-INVENTORY', password = '') =>
+  // No defaults: the caller must pass the typed company phrase and the user's current password
+  clearAll: (confirmPhrase: string, password: string) =>
     api.post('/inventory/clear-all', { confirmPhrase, password }),
   getProducts: () => api.get('/inventory/products'),
   seedProducts: () => api.post('/inventory/seed-products'),

@@ -8,7 +8,7 @@
 const PDFDocument = require('pdfkit');
 import * as fs from 'fs';
 import * as path from 'path';
-import { numberToIndianWords } from './invoice-config';
+import { numberToIndianWords, deriveInvoiceRoundOff, groupInvoiceTaxByRate } from './invoice-config';
 import { BRAND_CONFIG } from '../common/brand';
 
 export interface PdfDocumentOptions {
@@ -127,6 +127,25 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
   return new Promise((resolve, reject) => {
     try {
       const isA5 = options?.paperSize === 'A5';
+
+      // Round-off is derived from the stored figures (total is rounded to the rupee)
+      if (invoice && (invoice.roundOff === undefined || invoice.roundOff === null)) {
+        invoice.roundOff = deriveInvoiceRoundOff(invoice);
+      }
+      // BUG-11: GST rows per rate (falls back to one row when lines don't add up to the saved tax)
+      const pdfTaxGroups = groupInvoiceTaxByRate(invoice?.lines || []);
+      const pdfInvTax = Number(invoice?.igstAmount || 0) + Number(invoice?.cgstAmount || 0) + Number(invoice?.sgstAmount || 0);
+      const pdfGroupTax = pdfTaxGroups.reduce((s, [, g]) => s + g.igst + g.cgst + g.sgst, 0);
+      const pdfUseGroups = pdfTaxGroups.length > 0 && Math.abs(pdfGroupTax - pdfInvTax) <= 1;
+      const pdfSingleRate = pdfTaxGroups.length === 1 ? pdfTaxGroups[0][0] : null;
+      const pdfRateGroups: Array<[number | null, { igst: number; cgst: number; sgst: number }]> = pdfUseGroups
+        ? pdfTaxGroups
+        : [[pdfSingleRate, {
+            igst: Number(invoice?.igstAmount || 0),
+            cgst: Number(invoice?.cgstAmount || 0),
+            sgst: Number(invoice?.sgstAmount || 0),
+          }]];
+      const pct = (r: number | null) => (r === null ? '' : ` ${Number(r.toFixed(2))}%`);
 
       // Page dimensions in points (72 points = 1 inch, 28.3465 pt = 10 mm)
       // A4 = 595.28 x 841.89 pt; A5 = 419.53 x 595.28 pt
@@ -691,9 +710,9 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
           if (isSez) {
             totalsBlockH += 15; // SEZ tax line
           } else if (isInterState) {
-            totalsBlockH += 15; // IGST line
+            totalsBlockH += 15 * pdfRateGroups.length; // IGST line per rate
           } else {
-            totalsBlockH += 28; // CGST + SGST lines
+            totalsBlockH += 28 * pdfRateGroups.length; // CGST + SGST lines per rate
           }
           if (Math.abs(Number(invoice.roundOff || 0)) > 0.001) {
             totalsBlockH += 14; // Round off
@@ -926,67 +945,61 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
             currentY += taxRowH;
           } else if (isInterState || isSezWithIgst) {
             const taxRowH = 15;
-            doc.rect(startX, currentY, pageWidth, taxRowH).stroke('#000000');
-            doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + taxRowH).stroke('#000000');
+            // SEZ-with-IGST keeps a single row; normal inter-state prints one IGST row per rate
+            const igstRows: Array<[number | null, number]> = isSezWithIgst
+              ? [[pdfSingleRate, Number(invoice.igstAmount || 0)]]
+              : pdfRateGroups.map(([r, g]) => [r, g.igst] as [number | null, number]);
+            for (const [rate, amount] of igstRows) {
+              doc.rect(startX, currentY, pageWidth, taxRowH).stroke('#000000');
+              doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + taxRowH).stroke('#000000');
 
-            const igstRateLabel = isSezWithIgst ? 'Integrated Tax (IGST 18%) :' : 'IGST (18%) :';
-            doc
-              .font(fontBold)
-              .fontSize(7)
-              .text(igstRateLabel, startX + 6, currentY + 3.5, {
-                width: totalLabelsW,
-                align: 'right',
-              });
-            doc
-              .font(fontBold)
-              .fontSize(7.5)
-              .text(formatIndianCurrency(invoice.igstAmount), totalValX + 4, currentY + 3.5, {
-                width: lastColW - 8,
-                align: 'right',
-              });
+              const igstRateLabel = isSezWithIgst ? `Integrated Tax (IGST${pct(rate)}) :` : `IGST${rate === null ? '' : ` (${Number(rate.toFixed(2))}%)`} :`;
+              doc
+                .font(fontBold)
+                .fontSize(7)
+                .text(igstRateLabel, startX + 6, currentY + 3.5, {
+                  width: totalLabelsW,
+                  align: 'right',
+                });
+              doc
+                .font(fontBold)
+                .fontSize(7.5)
+                .text(formatIndianCurrency(amount), totalValX + 4, currentY + 3.5, {
+                  width: lastColW - 8,
+                  align: 'right',
+                });
 
-            currentY += taxRowH;
+              currentY += taxRowH;
+            }
           } else {
-            // Intra-State: CGST (9%) + SGST (9%)
+            // Intra-State: CGST + SGST, one pair per GST rate
             const taxRowH = 14;
 
-            // CGST
-            doc.rect(startX, currentY, pageWidth, taxRowH).stroke('#000000');
-            doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + taxRowH).stroke('#000000');
-            doc
-              .font(fontBold)
-              .fontSize(7)
-              .text('Central Tax (CGST 9%) :', startX + 6, currentY + 3.5, {
-                width: totalLabelsW,
-                align: 'right',
-              });
-            doc
-              .font(fontBold)
-              .fontSize(7.5)
-              .text(formatIndianCurrency(invoice.cgstAmount), totalValX + 4, currentY + 3.5, {
-                width: lastColW - 8,
-                align: 'right',
-              });
-            currentY += taxRowH;
-
-            // SGST
-            doc.rect(startX, currentY, pageWidth, taxRowH).stroke('#000000');
-            doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + taxRowH).stroke('#000000');
-            doc
-              .font(fontBold)
-              .fontSize(7)
-              .text('State Tax (SGST 9%) :', startX + 6, currentY + 3.5, {
-                width: totalLabelsW,
-                align: 'right',
-              });
-            doc
-              .font(fontBold)
-              .fontSize(7.5)
-              .text(formatIndianCurrency(invoice.sgstAmount), totalValX + 4, currentY + 3.5, {
-                width: lastColW - 8,
-                align: 'right',
-              });
-            currentY += taxRowH;
+            for (const [rate, g] of pdfRateGroups) {
+              const half = rate === null ? null : rate / 2;
+              for (const [label, amount] of [
+                [`Central Tax (CGST${pct(half)}) :`, g.cgst],
+                [`State Tax (SGST${pct(half)}) :`, g.sgst],
+              ] as Array<[string, number]>) {
+                doc.rect(startX, currentY, pageWidth, taxRowH).stroke('#000000');
+                doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + taxRowH).stroke('#000000');
+                doc
+                  .font(fontBold)
+                  .fontSize(7)
+                  .text(label, startX + 6, currentY + 3.5, {
+                    width: totalLabelsW,
+                    align: 'right',
+                  });
+                doc
+                  .font(fontBold)
+                  .fontSize(7.5)
+                  .text(formatIndianCurrency(amount), totalValX + 4, currentY + 3.5, {
+                    width: lastColW - 8,
+                    align: 'right',
+                  });
+                currentY += taxRowH;
+              }
+            }
           }
 
           // Round Off Row (only when non-zero)

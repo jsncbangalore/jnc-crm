@@ -207,6 +207,9 @@ export default function UnifiedRecordPaymentModal({
 
   const [allocations, setAllocations] = useState<AllocationRow[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  // BUG-07: a failed lookup must not look like "no open invoices"
+  const [docsError, setDocsError] = useState<string | null>(null);
+  const [docsReloadTick, setDocsReloadTick] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -461,6 +464,22 @@ export default function UnifiedRecordPaymentModal({
     }
   };
 
+  // BUG-20: opened from an invoice without a customer id → look the invoice up and preselect its customer
+  useEffect(() => {
+    if (!isOpen || selectedPartyId || !defaultInvoiceId || partyType !== 'customer') return;
+    let alive = true;
+    invoicesApi.get(defaultInvoiceId)
+      .then((res) => {
+        const inv: any = res.data;
+        const pid = inv?.companyId || inv?.customerId;
+        if (alive && pid) setSelectedPartyId(pid);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, selectedPartyId, defaultInvoiceId, partyType]);
+
   // Load open documents across all financial years and sort strictly by: date, dueDate, documentNumber
   useEffect(() => {
     if (!isOpen || !selectedPartyId) {
@@ -470,11 +489,36 @@ export default function UnifiedRecordPaymentModal({
 
     let mounted = true;
     setLoadingDocs(true);
+    setDocsError(null);
 
     ledgerApi.getOpenDocuments(partyType, selectedPartyId)
-      .then((res) => {
+      .then(async (res) => {
         if (!mounted) return;
         const openDocs: any[] = ensureArray(res.data);
+
+        // BUG-07: when opened from a specific invoice, make sure that invoice is offered for allocation
+        // even if the party match (name / GSTIN / company link) didn't pick it up.
+        if (partyType === 'customer' && defaultInvoiceId && !openDocs.some((d) => d.documentId === defaultInvoiceId)) {
+          try {
+            const invRes = await invoicesApi.get(defaultInvoiceId);
+            const inv: any = invRes.data;
+            const bal = Number(inv?.balanceDue ?? inv?.totalAmount ?? 0);
+            if (inv && !inv.isVoided && inv.paymentStatus !== 'paid' && bal > 0) {
+              openDocs.push({
+                documentId: inv.id,
+                documentNumber: inv.invoiceNumber,
+                documentType: inv.docType || 'tax_invoice',
+                date: inv.invoiceDate ? String(inv.invoiceDate).slice(0, 10) : '',
+                dueDate: inv.dueDate ? String(inv.dueDate).slice(0, 10) : undefined,
+                totalAmount: Number(inv.totalAmount || 0),
+                balanceDue: bal,
+              });
+            }
+          } catch {
+            /* fall through with what the ledger returned */
+          }
+          if (!mounted) return;
+        }
 
         // Strict auto-allocation sorting: date, then dueDate, then documentNumber
         openDocs.sort((a, b) => {
@@ -508,7 +552,10 @@ export default function UnifiedRecordPaymentModal({
         setAllocations(initialAllocations);
       })
       .catch((e) => {
-        if (mounted) console.error('Failed to load open ledger documents:', e);
+        if (mounted) {
+          console.error('Failed to load open ledger documents:', e);
+          setDocsError(e?.response?.status ? `HTTP ${e.response.status}` : (e?.message || 'network error'));
+        }
       })
       .finally(() => {
         if (mounted) setLoadingDocs(false);
@@ -517,7 +564,7 @@ export default function UnifiedRecordPaymentModal({
     return () => {
       mounted = false;
     };
-  }, [isOpen, selectedPartyId, partyType, defaultInvoiceId, defaultAmount]);
+  }, [isOpen, selectedPartyId, partyType, defaultInvoiceId, defaultAmount, docsReloadTick]);
 
   // Keyboard accessibility: Escape to close modal
   useEffect(() => {
@@ -559,6 +606,23 @@ export default function UnifiedRecordPaymentModal({
   const totalAllocated = fromPaise(totalAllocatedPaise);
   const surplusPaise = Math.max(0, totalSettlementPaise - totalAllocatedPaise);
   const surplusAmount = fromPaise(surplusPaise);
+
+  // BUG-19: when the received amount is lowered, shrink the invoice allocations to match
+  // (the summary previously still said "applied to invoices ₹4,130" while only ₹2,065 was received)
+  const capAllocationsTo = (settlementPaise: number) => {
+    setAllocations((prev) => {
+      const allocated = prev.filter((a) => a.selected).reduce((s, a) => s + toPaise(a.allocatedAmount), 0);
+      if (allocated <= settlementPaise) return prev;
+      let remaining = settlementPaise;
+      return prev.map((r) => {
+        if (!r.selected) return r;
+        const want = toPaise(r.allocatedAmount);
+        const give = Math.max(0, Math.min(want, remaining));
+        remaining -= give;
+        return { ...r, allocatedAmount: fromPaise(give), selected: give > 0 };
+      });
+    });
+  };
 
   // Derived isAdvance: true when order advance without invoice, no invoices selected, or surplus with allowAdvance
   const isAdvance = Boolean(
@@ -1047,11 +1111,21 @@ export default function UnifiedRecordPaymentModal({
                            ? amountInput
                           : (amountInput ? formatIndianCurrency(amountInput) : '')
                       }
-                      onFocus={() => setIsAmountFocused(true)}
-                      onBlur={() => setIsAmountFocused(false)}
+                      onFocus={(e) => {
+                        setIsAmountFocused(true);
+                        // BUG-19: select the whole amount so typing replaces it instead of mixing with "4,130.00"
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => el.select());
+                      }}
+                      onBlur={() => {
+                        setIsAmountFocused(false);
+                        capAllocationsTo(toPaise(amountInput) + totalDeductionsPaise);
+                      }}
                       onChange={(e) => {
+                        // Typing always means "editing": never re-format mid-entry (that turned 2065 into 2.02)
+                        setIsAmountFocused(true);
                         const raw = e.target.value.replace(/,/g, '');
-                        if (/^\d*\.?\d*$/.test(raw)) setAmountInput(raw);
+                        if (/^\d*\.?\d{0,2}$/.test(raw)) setAmountInput(raw);
                       }}
                       className="w-full px-3 py-2 pl-7 font-black text-base bg-white dark:bg-[#141722] border border-slate-300 dark:border-[#2A3042] rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono"
                     />
@@ -1423,6 +1497,13 @@ export default function UnifiedRecordPaymentModal({
 
               {loadingDocs ? (
                 <div className="py-4 text-center text-xs text-slate-400">Loading open documents...</div>
+              ) : docsError ? (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/30 rounded-xl text-xs text-rose-600 text-center border border-rose-200 dark:border-rose-900">
+                  Could not load open invoices ({docsError}).{' '}
+                  <button type="button" className="underline font-semibold" onClick={() => setDocsReloadTick((t) => t + 1)}>
+                    Retry
+                  </button>
+                </div>
               ) : allocations.length === 0 ? (
                 <div className="p-3 bg-slate-50 dark:bg-[#131620] rounded-xl text-xs text-slate-500 text-center border border-slate-200 dark:border-[#2A3042]">
                   No unpaid documents found for this party. Total will be posted as an advance credit.

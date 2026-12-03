@@ -163,4 +163,41 @@ export class DocumentSeriesService {
       return executeNumbering(innerTx);
     });
   }
+
+  /**
+   * BUG-12: read-only preview of the number the next document WILL get.
+   * Does not reserve or increment anything, so opening a form and cancelling it no longer leaves a gap.
+   * The real number is still allocated atomically inside the save transaction.
+   */
+  async peekNextDocumentNumber(
+    tenantId: string,
+    docType: DocumentSeriesType | string,
+    date: Date = new Date(),
+    customPrefix?: string
+  ): Promise<{ formattedNumber: string; number: number; prefix: string; financialYear: string }> {
+    const fy = getIndianFinancialYearCode(date);
+    let prefix = (customPrefix || '').trim().toUpperCase();
+    if (!prefix) {
+      if (docType === 'tax_invoice') {
+        const tenant = await this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+          select: { invoicePrefix: true },
+        });
+        prefix = tenant?.invoicePrefix?.trim().toUpperCase() || 'INV';
+      } else {
+        prefix = DEFAULT_SERIES_PREFIXES[docType as DocumentSeriesType] || 'DOC';
+      }
+    }
+    const series = await this.prisma.documentSeries.findUnique({
+      where: { tenantId_docType_financialYear: { tenantId, docType, financialYear: fy } },
+      select: { nextNumber: true },
+    });
+    const number = series?.nextNumber ?? 1;
+    return {
+      formattedNumber: `${prefix}/${fy}/${String(number).padStart(4, '0')}`,
+      number,
+      prefix,
+      financialYear: fy,
+    };
+  }
 }

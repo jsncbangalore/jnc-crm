@@ -283,19 +283,22 @@ export class QuotationsService {
       whId = defaultWh?.id;
     }
 
+    // BUG-09/21: service lines (installation, wiring, AMC, transport…) are not stock items and take a SAC code
+    const isService = /\b(install|installation|wiring|service|services|labou?r|commissioning|amc|maintenance|transport|freight|charges?)\b/i.test(text);
+
     const created = await this.prisma.sku.create({
       data: {
         tenantId,
         skuCode: autoSkuCode,
         name: text,
-        category: 'Communication / PA System',
-        hsnCode: '85184000',
+        category: isService ? 'Services' : 'Uncategorized',
+        hsnCode: (line as any).hsnCode || (isService ? '995461' : '85184000'),
         taxRate: 18.0,
-        packageType: 'Unit',
+        packageType: isService ? 'Service' : 'Unit',
         unitPrice: line.unitPrice || 0,
         costPrice: 0,
         reorderPoint: 10,
-        stockItems: whId
+        stockItems: whId && !isService
           ? {
               create: {
                 warehouseId: whId,
@@ -349,7 +352,25 @@ export class QuotationsService {
       });
     }
 
-    const customerState = dto.customerState || 'Karnataka';
+    // BUG-04: don't silently default to Karnataka — fall back to the linked lead's / customer's state first
+    let fallbackState: string | null = null;
+    if (!dto.customerState) {
+      if ((dto as any).leadId) {
+        const lead = await this.prisma.lead.findFirst({
+          where: { id: (dto as any).leadId, tenantId },
+          select: { state: true },
+        });
+        fallbackState = lead?.state || null;
+      }
+      if (!fallbackState && dto.customerId) {
+        const comp = await this.prisma.company.findFirst({
+          where: { id: dto.customerId, tenantId },
+          select: { state: true },
+        });
+        fallbackState = comp?.state || null;
+      }
+    }
+    const customerState = dto.customerState || fallbackState || 'Karnataka';
     const totals = calculateDocumentTotals(resolvedLines, customerState);
 
     const amountLimitCheck = validateDocumentAmountLimits({
@@ -388,6 +409,9 @@ export class QuotationsService {
 
         if (existingCompany) {
           targetCompany = existingCompany;
+          if (!existingCompany.state && customerState) {
+            targetCompany = await tx.company.update({ where: { id: existingCompany.id }, data: { state: customerState } });
+          }
         } else if (dto.confirmCreateCustomer || (dto as any).createCustomer) {
           // Explicit confirmation: create customer record in same transaction
           targetCompany = await tx.company.create({

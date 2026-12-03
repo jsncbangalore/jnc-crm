@@ -224,7 +224,7 @@ export default function OrdersPage() {
     setGeneratingOrderId(orderId);
     try {
       const { data } = await invoicesApi.generateFromOrder(orderId, {
-        paymentTerms: 'Due on Receipt (Net 30 Days)',
+        paymentTerms: 'Net 30 Days', // BUG-22: matches the 30-day due date (was "Due on Receipt (Net 30 Days)")
       });
       setActiveInvoice(data);
       await fetchOrders();
@@ -372,7 +372,13 @@ export default function OrdersPage() {
             cell: (order) => (
               <div>
                 <div className="font-medium text-slate-800 dark:text-slate-200 text-xs">
-                  {order.lines?.length ?? 0} {order.lines?.length === 1 ? 'System' : 'Systems'}
+                  {/* Count line items and total quantity — "2 Systems" was wrong for 2 different items */}
+                  {order.lines?.length ?? 0} {order.lines?.length === 1 ? 'item' : 'items'}
+                  {(order.lines?.length ?? 0) > 0 && (
+                    <span className="text-slate-400 font-normal">
+                      {' '}· Qty {order.lines!.reduce((s: number, l: any) => s + (Number(l.quantity) || 0), 0)}
+                    </span>
+                  )}
                 </div>
                 {order.lines?.[0]?.sku?.name && (
                   <span className="block text-[10px] text-slate-500 truncate" title={order.lines[0].sku.name}>

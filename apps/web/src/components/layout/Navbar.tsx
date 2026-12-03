@@ -27,6 +27,7 @@ import { LAYERS } from '../../constants/layers';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
 import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
+import { leadsApi, quotationsApi, invoicesApi, ordersApi, companiesApi } from '../../services/api';
 
 interface TabDefinition {
   key: string;
@@ -263,6 +264,79 @@ export default function Navbar() {
       );
   }, [searchableModules, searchQuery]);
 
+  // BUG-08: search actual records (not just page names) — debounced, only in modules the user can open
+  const [recordResults, setRecordResults] = useState<Array<{ title: string; to: string; category: string }>>([]);
+  const [recordSearching, setRecordSearching] = useState(false);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setRecordResults([]);
+      setRecordSearching(false);
+      return;
+    }
+    let alive = true;
+    setRecordSearching(true);
+    const timer = setTimeout(async () => {
+      const pick = (res: any): any[] => {
+        const d = res?.data;
+        if (Array.isArray(d)) return d;
+        if (Array.isArray(d?.data)) return d.data;
+        if (Array.isArray(d?.items)) return d.items;
+        return [];
+      };
+      const link = (path: string, term: string) => `${path}?search=${encodeURIComponent(term)}`;
+      const jobs: Array<Promise<Array<{ title: string; to: string; category: string }>>> = [];
+      const params = { search: q, limit: 5, page: 1 };
+      if (hasPage('leads')) {
+        jobs.push(leadsApi.list(params).then((r) => pick(r).slice(0, 5).map((l: any) => ({
+          title: `${l.leadNumber || ''} ${l.customerName || ''}${l.companyName ? ` · ${l.companyName}` : ''}`.trim(),
+          to: link('/leads', l.leadNumber || l.customerName || q),
+          category: 'Lead',
+        }))));
+      }
+      if (hasPage('quotations')) {
+        jobs.push(quotationsApi.list(params).then((r) => pick(r).slice(0, 5).map((x: any) => ({
+          title: `${x.quoteNumber || ''} ${x.customerName || ''}`.trim(),
+          to: link('/quotations', x.quoteNumber || q),
+          category: 'Quotation',
+        }))));
+      }
+      if (hasPage('invoices')) {
+        jobs.push(invoicesApi.list(params).then((r) => pick(r).slice(0, 5).map((x: any) => ({
+          title: `${x.invoiceNumber || ''} ${x.customerName || ''}`.trim(),
+          to: link('/invoices', x.invoiceNumber || q),
+          category: 'Invoice',
+        }))));
+      }
+      if (hasPage('orders')) {
+        jobs.push(ordersApi.list(params).then((r) => pick(r).slice(0, 5).map((x: any) => ({
+          title: `${x.orderNumber || ''} ${x.customerName || ''}`.trim(),
+          to: link('/orders', x.orderNumber || q),
+          category: 'Order',
+        }))));
+      }
+      if (hasAnyPage(['ledger', 'leads'])) {
+        jobs.push(companiesApi.list({ search: q }).then((r) => pick(r).slice(0, 5).map((x: any) => ({
+          title: x.name,
+          to: '/customers',
+          category: 'Customer',
+        }))));
+      }
+      const settled = await Promise.allSettled(jobs);
+      if (!alive) return;
+      setRecordResults(settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : [])));
+      setRecordSearching(false);
+    }, 300);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // hasPage/hasAnyPage are recreated each render; only the query should re-trigger the search
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+
+  const combinedResults = useMemo(() => [...searchResults, ...recordResults], [searchResults, recordResults]);
+
   // Generic key listener for trigger buttons to open dropdowns on Enter / Space / ArrowDown
   const makeTriggerKeyDown = (
     isOpen: boolean,
@@ -338,7 +412,7 @@ export default function Navbar() {
                     {searchQuery ? `Matching Results for "${searchQuery}"` : 'Quick Jump / Navigation'}
                   </div>
                   <div className="space-y-0.5 mt-1 max-h-60 overflow-y-auto">
-                    {searchResults.map((res, idx) => (
+                    {combinedResults.map((res, idx) => (
                       <button
                         key={idx}
                         type="button"
@@ -355,9 +429,12 @@ export default function Navbar() {
                         <span className="text-[10px] text-slate-400 font-mono">{res.category}</span>
                       </button>
                     ))}
-                    {searchResults.length === 0 && (
+                    {recordSearching && (
+                      <div className="px-2.5 py-1.5 text-[11px] text-slate-400">Searching records…</div>
+                    )}
+                    {combinedResults.length === 0 && !recordSearching && (
                       <div className="p-4 text-center text-xs text-slate-400">
-                        No matching records found. Press Enter to search on page.
+                        No matching records found.
                       </div>
                     )}
                   </div>

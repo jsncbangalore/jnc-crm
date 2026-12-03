@@ -153,6 +153,37 @@ export function calculateGst(
   };
 }
 
+/** Invoice totals are rounded to the nearest rupee (as on the printed invoice). Round-off = total − (taxable + tax). */
+export function roundInvoiceTotal(rawTotal: number): number {
+  return Math.round(Number((Number(rawTotal) || 0).toFixed(2)));
+}
+
+/** Round-off of a saved invoice, derived from its stored figures (no DB column needed). */
+export function deriveInvoiceRoundOff(inv: {
+  totalAmount?: number | null; subtotal?: number | null; cgstAmount?: number | null;
+  sgstAmount?: number | null; igstAmount?: number | null; isSez?: boolean | null; docType?: string | null;
+}): number {
+  if (!inv || inv.docType === 'delivery_challan') return 0;
+  const tax = inv.isSez ? 0 : (Number(inv.cgstAmount) || 0) + (Number(inv.sgstAmount) || 0) + (Number(inv.igstAmount) || 0);
+  const diff = Number(((Number(inv.totalAmount) || 0) - ((Number(inv.subtotal) || 0) + tax)).toFixed(2));
+  return Math.abs(diff) < 0.995 ? diff : 0; // anything bigger isn't rounding
+}
+
+/** GST grouped by rate from an invoice's lines: [[rate, { igst, cgst, sgst }], …] highest rate first. */
+export function groupInvoiceTaxByRate(lines: any[]): Array<[number, { igst: number; cgst: number; sgst: number }]> {
+  const m = new Map<number, { igst: number; cgst: number; sgst: number }>();
+  for (const l of lines || []) {
+    const rate = Number(l.taxRate ?? (Number(l.igstRate) || Number(l.cgstRate) * 2 || 0)) || 0;
+    if (rate <= 0) continue;
+    const g = m.get(rate) || { igst: 0, cgst: 0, sgst: 0 };
+    g.igst += Number(l.igstAmount) || 0;
+    g.cgst += Number(l.cgstAmount) || 0;
+    g.sgst += Number(l.sgstAmount) || 0;
+    m.set(rate, g);
+  }
+  return [...m.entries()].sort((a, b) => b[0] - a[0]);
+}
+
 /**
  * Indian Currency Number to Words Converter (Lakhs, Crores, Thousands, Paise)
  */

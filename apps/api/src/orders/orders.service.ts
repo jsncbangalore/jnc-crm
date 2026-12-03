@@ -391,12 +391,18 @@ export class OrdersService {
   formatShipmentWithLiveTracking(shipment: any) {
     if (!shipment) return shipment;
     const { userNotes, liveTracking } = this.parseShipmentNotes(shipment.notes);
+    // BUG-26: the stored live-tracking snapshot can be stale — a delivered shipment always reads "Delivered"
+    const isDelivered = shipment.status === 'delivered' || Boolean(shipment.deliveredAt);
+    const effectiveTracking = liveTracking && isDelivered
+      ? { ...liveTracking, status: 'delivered', statusLabel: 'Delivered' }
+      : liveTracking;
 
     return {
       ...shipment,
+      status: isDelivered ? 'delivered' : shipment.status,
       notes: userNotes,
       userNotes,
-      liveTracking: liveTracking || null,
+      liveTracking: effectiveTracking || null,
       trackingUrl: shipment.trackingUrl || liveTracking?.sourceUrl || null,
     };
   }
@@ -466,7 +472,7 @@ export class OrdersService {
         data: {
           skuId: newSku.id,
           warehouseId: defaultWarehouse.id,
-          quantityOnHand: 1000, // initialize available stock for on-the-fly created item
+          quantityOnHand: 0, // BUG-09: on-the-fly items start with no stock (was a fake 1000)
           quantityReserved: 0,
         },
       });
@@ -851,6 +857,17 @@ export class OrdersService {
       where: { id, tenantId },
       data: { status: dto.status },
     });
+    // BUG-26: an order marked Delivered closes its open shipments too (they showed "In Transit")
+    if (dto.status === 'delivered') {
+      await this.prisma.shipment.updateMany({
+        where: { orderId: id, tenantId, status: { not: 'delivered' } },
+        data: { status: 'delivered' },
+      });
+      await this.prisma.shipment.updateMany({
+        where: { orderId: id, tenantId, deliveredAt: null },
+        data: { deliveredAt: new Date() },
+      });
+    }
     const updated = await this.findOne(id, user);
 
     await this.prisma.statusHistory.create({
@@ -1183,7 +1200,10 @@ export class OrdersService {
     const serializedNotes = this.serializeShipmentNotes(userNotes, liveResult);
 
     const oldStatus = shipment.status;
-    const newStatus = liveResult.status;
+    // BUG-26: the live tracker falls back to "in_transit" when it can't read the courier page —
+    // never let that downgrade a shipment already confirmed as delivered.
+    const alreadyDelivered = oldStatus === 'delivered' || Boolean(shipment.deliveredAt);
+    const newStatus = alreadyDelivered ? 'delivered' : liveResult.status;
 
     let updatedDeliveredAt = shipment.deliveredAt;
     if (newStatus === 'delivered' && !shipment.deliveredAt) {

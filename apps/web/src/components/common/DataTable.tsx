@@ -275,7 +275,7 @@ export function DataTable<T extends Record<string, any>>({
       <div className={`space-y-3 ${containerClassName}`}>
         {/* Mobile controls toolbar */}
         <div className="flex items-center justify-between px-1 py-1 text-xs text-slate-500">
-          <span>{sortedData.length} records</span>
+          <span>{loading ? 'Loading…' : `${sortedData.length} records`}</span>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-medium text-slate-400">Card View</span>
           </div>
@@ -321,7 +321,15 @@ export function DataTable<T extends Record<string, any>>({
       {/* Table Action Bar: Column Chooser, Density Toggle, Row Count */}
       <div className="flex items-center justify-between pb-2.5 px-0.5 text-xs">
         <div className="text-slate-500 dark:text-slate-400 font-medium">
-          Showing <span className="font-bold text-slate-900 dark:text-white font-mono">{sortedData.length}</span> {sortedData.length === 1 ? 'record' : 'records'}
+          {/* "0 records" while the request is still running looked like empty data */}
+          {loading ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full border-2 border-slate-300 border-t-crm-blue animate-spin" aria-hidden="true" />
+              Loading records…
+            </span>
+          ) : (
+            <>Showing <span className="font-bold text-slate-900 dark:text-white font-mono">{sortedData.length}</span> {sortedData.length === 1 ? 'record' : 'records'}</>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

@@ -402,7 +402,8 @@ export default function LeadsPage() {
       try {
         await leadsApi.updateStatus(lead.id, { status: targetStatus });
         showAlert('Proposal Initiated', `Lead moved to Quoted. Opening quotation builder...`);
-        navigate(`/quotations?action=create&leadId=${lead.id}&customerName=${encodeURIComponent(lead.customerName)}&phone=${encodeURIComponent(lead.customerPhone || '')}&email=${encodeURIComponent(lead.customerEmail || '')}`);
+        // Fix 2026-12-03: only the lead id goes in the URL (no name/phone/email); the quote form loads the lead
+        navigate(`/quotations?action=create&leadId=${lead.id}`);
       } catch (err: any) {
         revertOptimisticMove(lead.id, lead.status);
         showAlert('Error', 'Failed to update lead status: ' + (err?.response?.data?.message || err.message));
@@ -500,7 +501,7 @@ export default function LeadsPage() {
 
   // Quick action: create quote
   const handleCreateQuote = (lead: Lead) => {
-    navigate(`/quotations?action=create&leadId=${lead.id}&customerName=${encodeURIComponent(lead.customerName)}&phone=${encodeURIComponent(lead.customerPhone || '')}&email=${encodeURIComponent(lead.customerEmail || '')}`);
+    navigate(`/quotations?action=create&leadId=${lead.id}`);
   };
 
   // Drag and Drop handlers
@@ -1077,8 +1078,9 @@ export default function LeadsPage() {
         <CreateLeadModal
           isOpen={showCreateLeadModal}
           onClose={() => setShowCreateLeadModal(false)}
-          onSuccess={(newLead) => {
-            setShowCreateLeadModal(false);
+          onSuccess={(newLead, action) => {
+            // BUG-16: "Save & Add Another" keeps the (now cleared) form open
+            if (action !== 'add_another') setShowCreateLeadModal(false);
             showAlert('Lead Created', `Lead ${newLead.leadNumber} created successfully.`);
             fetchBoardData(false);
           }}

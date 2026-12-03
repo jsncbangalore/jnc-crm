@@ -347,6 +347,8 @@ export default function InventoryPage() {
       supplier: string;
       packageType: string;
       quantityOnHand: number;
+      /** BUG-25: stock reserved for confirmed orders */
+      quantityReserved?: number;
       plannedRequirement: number;
       shortage: number;
       unit: string;
@@ -431,7 +433,8 @@ export default function InventoryPage() {
           const taxRate = Number(sku.taxRate ?? 18);
           const gstAmount = Number(((baseRate * taxRate) / 100).toFixed(2));
           const totalWithGst = Number((baseRate + gstAmount).toFixed(2));
-          const onHand = Number(sku.totalOnHand || 20);
+          // BUG-09: 0 on-hand is real data — don't replace it with a fake 20
+          const onHand = Number(sku.totalOnHand ?? 0) || 0;
           const reorderPt = Number(sku.reorderPoint || 10);
 
           items.push({
@@ -443,6 +446,7 @@ export default function InventoryPage() {
             supplier: sku.preferredSupplier?.name || 'Authorized Supplier',
             packageType: sku.packageType || '0805',
             quantityOnHand: onHand,
+            quantityReserved: Number(sku.totalReserved ?? 0) || 0,
             plannedRequirement: Number(sku.reorderQty || 50),
             shortage: onHand < reorderPt ? reorderPt - onHand : 0,
             unit: sku.packageType || 'Nos',
@@ -1166,6 +1170,11 @@ export default function InventoryPage() {
                             <div className="font-mono font-bold text-slate-950 dark:text-white">
                               {item.quantityOnHand} {item.unit}
                             </div>
+                            {(item.quantityReserved || 0) > 0 && (
+                              <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-300" title="Reserved for confirmed orders">
+                                Reserved {item.quantityReserved} · Free {Math.max(0, item.quantityOnHand - (item.quantityReserved || 0))}
+                              </div>
+                            )}
                             {item.isLowStock && (
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300 border border-red-300 dark:border-red-500/30 font-bold">
                                 Deficit: {item.shortage}
@@ -1782,8 +1791,9 @@ export default function InventoryPage() {
                 <div>
                   <h3 className="text-base font-bold text-slate-950 dark:text-white">Wipe Data?</h3>
                   <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                    This will clear inventory records and project stock positions for your company.
-                    Database snapshots are managed canonically via server pg_dump.
+                    This permanently deletes all SKUs, stock, movements, transfers and project stock positions for
+                    your company. It <strong>cannot be undone</strong> from this screen. A backup is taken first; restoring
+                    it needs your server administrator. Invoices and orders are not deleted.
                   </p>
                 </div>
               </div>
@@ -1827,9 +1837,8 @@ export default function InventoryPage() {
                   disabled={
                     clearing ||
                     !wipePassword.trim() ||
-                    (wipeConfirmText.trim().toUpperCase() !== `WIPE-INVENTORY-${(user?.tenant?.code || 'TENANT').toUpperCase()}` &&
-                     wipeConfirmText.trim().toUpperCase() !== `WIPE-INVENTORY${(user?.tenant?.code || 'TENANT').toUpperCase()}` &&
-                     wipeConfirmText.trim().toUpperCase() !== 'WIPE-INVENTORY')
+                    !user?.tenant?.code ||
+                    wipeConfirmText.trim().toUpperCase() !== `WIPE-INVENTORY-${user.tenant.code.toUpperCase()}`
                   }
                   onClick={async () => {
                     setClearing(true);

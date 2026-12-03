@@ -17,7 +17,10 @@ import FullCalendarPicker from '../common/FullCalendarPicker';
 import FormFeedback from '../common/FormFeedback';
 import { PhoneField, QuantityField } from '../common/forms';
 
+import indiaStatesCities from '../../data/indiaStatesCities.json';
+
 const STANDARD_UNITS = ['Nos', 'Kg', 'Mtr', 'Set', 'Box', 'Ltr', 'Hrs', 'Sqft', 'Pair'];
+const INDIAN_STATES_FOR_GST: string[] = Object.keys(indiaStatesCities as Record<string, string[]>);
 
 const stripLeadingZeroes = (val: string | number): string => {
   if (typeof val === 'number') return String(val);
@@ -190,7 +193,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
       description: '',
       hsnCode: '',
       unit: '',
-      quantity: '',
+      quantity: 1, // Fix 2026-12-03: was '' (shown as 1 but counted as 0)
       unitPrice: '',
       taxRate: 18,
     },
@@ -277,7 +280,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
             description: '',
             hsnCode: '',
             unit: 'Nos',
-            quantity: '',
+            quantity: 1, // Fix 2026-12-03: was '' (shown as 1 but counted as 0)
             unitPrice: '',
             taxRate: 18,
           },
@@ -293,6 +296,24 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         .catch(() => {});
     }
   }, [isOpen]);
+
+  // BUG-22: a proforma prints an advance/balance split, so its default terms must say the same thing
+  // (it used to print "Due on Receipt" next to a 50/50 milestone). Only touches untouched default terms.
+  useEffect(() => {
+    if (editInvoice || isCustomPaymentTerms) return;
+    const DEFAULT_TERMS = 'Due on Receipt / Immediate';
+    const pct = Number(advancePercent) || 50;
+    const proformaTerms = pct >= 100 ? '100% Advance' : pct === 50 ? '50% Advance & 50% Against Dispatch' : null;
+    const autoTerms = ['100% Advance', '50% Advance & 50% Against Dispatch'];
+    if (docType === 'proforma_invoice') {
+      if (proformaTerms && (paymentTerms === DEFAULT_TERMS || autoTerms.includes(paymentTerms))) {
+        setPaymentTerms(proformaTerms);
+      }
+    } else if (autoTerms.includes(paymentTerms) && paymentTerms === (proformaTerms || '')) {
+      setPaymentTerms(DEFAULT_TERMS);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docType, advancePercent]);
 
   useEffect(() => {
     if (customerId) {
@@ -341,7 +362,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         description: '',
         hsnCode: '',
         unit: 'Nos',
-        quantity: '',
+        quantity: 1, // Fix 2026-12-03: was '' (shown as 1 but counted as 0)
         unitPrice: '',
         taxRate: docType === 'delivery_challan' ? 0 : 18,
       },
@@ -401,6 +422,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   let totalCgst = 0;
   let totalSgst = 0;
   let totalIgst = 0;
+  // Fix 2026-12-03: per-rate taxable amounts so mixed GST rates are shown separately (not one "18%" line)
+  const taxableByRate = new Map<number, number>();
 
   lines.forEach((l) => {
     const lineAmt = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
@@ -408,6 +431,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
 
     if (!isDC) {
       const rate = Number(l.taxRate) || 0;
+      taxableByRate.set(rate, (taxableByRate.get(rate) || 0) + lineAmt);
       if (isSEZ) {
         if (sezTaxTreatment === 'igst') {
           // SEZ with payment of IGST: always charge IGST directly, NEVER CGST+SGST
@@ -428,9 +452,18 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   totalSgst = Number(totalSgst.toFixed(2));
   totalIgst = Number(totalIgst.toFixed(2));
 
+  const taxRows = Array.from(taxableByRate.entries())
+    .filter(([rate, amt]) => rate > 0 && amt > 0)
+    .sort((a, b) => b[0] - a[0])
+    .map(([rate, amt]) => ({ rate, tax: Number(((amt * rate) / 100).toFixed(2)) }));
+  const fmtInr = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   const isZeroTax = isDC || (isSEZ && sezTaxTreatment === 'lut');
   const totalTax = isZeroTax ? 0 : Number((isInterState || isSEZ ? totalIgst : (totalCgst + totalSgst)).toFixed(2));
-  const grandTotal = isZeroTax ? subtotal : Number((subtotal + totalTax).toFixed(2));
+  // Matches the backend: document totals (except delivery challans) are rounded to the rupee
+  const rawGrandTotal = isZeroTax ? subtotal : Number((subtotal + totalTax).toFixed(2));
+  const grandTotal = isDC ? rawGrandTotal : Math.round(rawGrandTotal);
+  const roundOffAmount = Number((grandTotal - rawGrandTotal).toFixed(2));
   const highValueThreshold = Number(companyProfile?.highValueThreshold) || 10000000;
   const appliedAdvanceAmount = applyAdvance ? Math.min(customerAdvance, grandTotal) : 0;
   const payNowVal = recordPaymentNow ? (Number(payNowAmount) || 0) : 0;
@@ -1366,15 +1399,14 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   value={customerState}
                   onChange={(e) => setCustomerState(e.target.value)}
                 >
-                  <option value="Karnataka">Karnataka (Home State - CGST 9% + SGST 9%)</option>
-                  <option value="Andhra Pradesh">Andhra Pradesh (IGST 18%)</option>
-                  <option value="Tamil Nadu">Tamil Nadu (IGST 18%)</option>
-                  <option value="Maharashtra">Maharashtra (IGST 18%)</option>
-                  <option value="Telangana">Telangana (IGST 18%)</option>
-                  <option value="Kerala">Kerala (IGST 18%)</option>
-                  <option value="Delhi">Delhi (IGST 18%)</option>
-                  <option value="Gujarat">Gujarat (IGST 18%)</option>
-                  <option value="Other State">Other State (IGST 18%)</option>
+                  {/* Fix 2026-12-03: full list of states/UTs (was 9 + "Other State") so place of supply is correct */}
+                  <option value="Karnataka">Karnataka (Home State - CGST + SGST)</option>
+                  {INDIAN_STATES_FOR_GST.filter((s) => s !== 'Karnataka').map((s) => (
+                    <option key={s} value={s}>{s} (IGST)</option>
+                  ))}
+                  {customerState && customerState !== 'Karnataka' && !INDIAN_STATES_FOR_GST.includes(customerState) && (
+                    <option value={customerState}>{customerState} (IGST)</option>
+                  )}
                 </select>
               </div>
 
@@ -1514,7 +1546,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     <div className="sm:col-span-1">
                       <QuantityField
                         label="Qty"
-                        value={Number(line.quantity) || 1}
+                        value={Number(line.quantity) || 0}
                         onChange={(val) => handleUpdateLine(line.id, 'quantity', val)}
                       />
                       {fieldErrors[`line_${idx}_qty`] && (
@@ -1737,21 +1769,25 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     </div>
                   )
                 ) : isInterState ? (
-                  <div className="flex justify-between text-amber-700 dark:text-crm-amber font-bold">
-                    <span>IGST 18%:</span>
-                    <strong className="font-mono">₹{totalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-                  </div>
+                  taxRows.map((r) => (
+                    <div key={`igst-${r.rate}`} className="flex justify-between text-amber-700 dark:text-crm-amber font-bold">
+                      <span>IGST {r.rate}%:</span>
+                      <strong className="font-mono">₹{fmtInr(r.tax)}</strong>
+                    </div>
+                  ))
                 ) : (
-                  <>
-                    <div className="flex justify-between text-slate-800 dark:text-slate-300 font-medium">
-                      <span>CGST 9%:</span>
-                      <strong className="font-mono">₹{totalCgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-                    </div>
-                    <div className="flex justify-between text-slate-800 dark:text-slate-300 font-medium">
-                      <span>SGST 9%:</span>
-                      <strong className="font-mono">₹{totalSgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-                    </div>
-                  </>
+                  taxRows.map((r) => (
+                    <React.Fragment key={`gst-${r.rate}`}>
+                      <div className="flex justify-between text-slate-800 dark:text-slate-300 font-medium">
+                        <span>CGST {r.rate / 2}%:</span>
+                        <strong className="font-mono">₹{fmtInr(r.tax / 2)}</strong>
+                      </div>
+                      <div className="flex justify-between text-slate-800 dark:text-slate-300 font-medium">
+                        <span>SGST {r.rate / 2}%:</span>
+                        <strong className="font-mono">₹{fmtInr(r.tax / 2)}</strong>
+                      </div>
+                    </React.Fragment>
+                  ))
                 )
               )}
 
@@ -1773,6 +1809,13 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     <strong className="font-mono">₹{balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
                 </>
+              )}
+
+              {!isDC && roundOffAmount !== 0 && (
+                <div className="flex justify-between text-slate-500 dark:text-slate-400 pt-1">
+                  <span>Round off:</span>
+                  <span className="font-mono">{roundOffAmount > 0 ? '+' : '-'} ₹{fmtInr(Math.abs(roundOffAmount))}</span>
+                </div>
               )}
 
               <div className={`flex justify-between text-sm font-bold pt-2 border-t border-slate-200 dark:border-[#2A3042] ${fieldErrors.grandTotal ? 'p-1.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-400' : 'text-slate-950 dark:text-white'}`}>

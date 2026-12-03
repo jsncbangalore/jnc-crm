@@ -7,9 +7,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { FileText, Plus, Trash2, AlertCircle, AlertTriangle, Check, ShieldAlert } from 'lucide-react';
-import { quotationsApi, inventoryApi } from '../../services/api';
+import { quotationsApi, inventoryApi, leadsApi } from '../../services/api';
 import CustomerSelectWithModal, { CustomerData } from '../common/CustomerSelectWithModal';
-import { Sku, Quotation } from '../../types';
+import { Sku, Quotation, Lead } from '../../types';
 import { AccessibleModal } from '../common/AccessibleModal';
 import { FormField } from '../common/FormField';
 import {
@@ -35,6 +35,8 @@ export interface CreateQuotationModalProps {
   onClose: () => void;
   onSuccess?: (quotation: Quotation, action?: 'close' | 'add_another') => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
+  /** When opened from a lead: the form loads the lead and prefills customer details. */
+  leadId?: string;
 }
 
 export interface QuoteLineItem {
@@ -49,7 +51,12 @@ export interface QuoteLineItem {
   discount: number;
   taxRate?: number;
   isCustom?: boolean;
+  /** BUG-15: catalog price at selection — the rate is locked only when this is > 0 */
+  catalogPrice?: number;
 }
+
+/** Catalog items with a real price keep that price; ₹0 catalog items let the user enter a rate. */
+const isRateLocked = (l: QuoteLineItem) => Boolean(l.skuId) && (Number(l.catalogPrice) || 0) > 0;
 
 const DEFAULT_LINE: QuoteLineItem = {
   skuId: '',
@@ -70,8 +77,11 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
   onClose,
   onSuccess,
   triggerRef,
+  leadId,
 }) => {
   const { user } = useAuth();
+  // Fix 2026-12-03: bumping this key remounts all fields so their internal text (phone, product) is cleared too
+  const [formKey, setFormKey] = useState(0);
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -104,6 +114,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
     setLines([{ ...DEFAULT_LINE }]);
     setErrors({});
     setTouched({});
+    setFormKey((k) => k + 1);
   };
 
   useEffect(() => {
@@ -111,6 +122,33 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
       resetForm();
     }
   }, [isOpen]);
+
+  // Fix 2026-12-03: prefill from the lead (previously the lead's details were only put in the URL and never used)
+  useEffect(() => {
+    if (!isOpen || !leadId) return;
+    let cancelled = false;
+    leadsApi
+      .get(leadId)
+      .then((res) => {
+        if (cancelled) return;
+        const lead: Lead = res.data?.data || res.data;
+        if (!lead) return;
+        if (lead.companyId) setCustomerId(lead.companyId);
+        setCustomerName(lead.customerName || '');
+        setCustomerPhone(lead.customerPhone || '');
+        setCustomerEmail(lead.customerEmail || '');
+        setCompanyName(lead.companyName || lead.company?.name || '');
+        if (lead.state) setDeliveryState(lead.state);
+        if (lead.city) setDeliveryCity(lead.city);
+        setFormKey((k) => k + 1);
+      })
+      .catch(() => {
+        /* lead not found or no access: leave the form empty */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, leadId]);
 
   const isDirty = Boolean(
     customerName.trim() ||
@@ -143,6 +181,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
         hsnCode: payload.hsnCode,
         taxRate: payload.taxRate ?? taxRate,
         isCustom: payload.isCustom ?? false,
+        catalogPrice: payload.skuId ? Number(payload.unitPrice) || 0 : 0,
       };
       return copy;
     });
@@ -166,7 +205,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
 
   const handleLineRateChange = (index: number, rate: number) => {
     const line = lines[index];
-    if (line.skuId) {
+    if (isRateLocked(line)) {
       setErrors((prev) => ({
         ...prev,
         [`line_${index}_rate`]: 'Rate is locked to catalog price.',
@@ -233,7 +272,13 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
       if (l.quantity <= 0) {
         nextErrors[`line_${idx}_qty`] = 'Quantity must be > 0';
       }
+      if (l.name.trim() && !(Number(l.unitPrice) > 0)) {
+        nextErrors[`line_${idx}_rate`] = 'Enter a rate greater than ₹0 for this item.';
+      }
     });
+    if (Object.keys(nextErrors).length > 0) {
+      nextErrors.form = 'Please fix the fields marked in red below.';
+    }
 
     setErrors(nextErrors);
     setTouched({
@@ -257,6 +302,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
     try {
       setSubmitting(true);
       const payload: any = {
+        leadId: leadId || undefined,
         customerId: customerId || undefined,
         customerName: sanitizeText(customerName),
         customerPhone: customerPhone.trim(),
@@ -291,7 +337,30 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
         console.error('[CreateQuotationModal] Submit error:', err);
       }
       const data = err?.response?.data;
-      if (Array.isArray(data?.message)) {
+      // BUG-15: map the backend's per-field errors onto the form so the fields really get highlighted
+      const fe: Array<{ field: string; message: string }> = Array.isArray(data?.fieldErrors)
+        ? data.fieldErrors
+        : data?.fieldErrors && typeof data.fieldErrors === 'object'
+          ? Object.entries(data.fieldErrors).map(([field, message]) => ({ field, message: String(message) }))
+          : [];
+      if (fe.length > 0) {
+        const mapped: Record<string, string> = {};
+        fe.forEach(({ field, message }) => {
+          const m = /^lines\.(\d+)\.(\w+)/.exec(field || '');
+          if (m) {
+            const key = m[2] === 'unitPrice' ? 'rate' : m[2] === 'quantity' ? 'qty' : 'name';
+            mapped[`line_${m[1]}_${key}`] = message;
+          } else if (field) {
+            mapped[field] = message;
+          }
+        });
+        setTouched((prev) => ({ ...prev, customerId: true, customerName: true, customerPhone: true, customerEmail: true }));
+        setErrors((prev) => ({
+          ...prev,
+          ...mapped,
+          form: `${toPlainText(typeof data?.message === 'string' ? data.message : 'Please correct the highlighted fields.')} ${fe.map((f) => f.message).join(' ')}`.trim(),
+        }));
+      } else if (Array.isArray(data?.message)) {
         setErrors((prev) => ({ ...prev, form: data.message.join(', ') }));
       } else if (data?.message) {
         setErrors((prev) => ({ ...prev, form: toPlainText(data.message) }));
@@ -317,7 +386,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
       triggerRef={triggerRef}
       maxWidth="max-w-4xl"
     >
-      <form onSubmit={(e) => handleSubmit(e, 'close')} className="p-4 sm:p-6 space-y-4 text-left" noValidate autoComplete="off" data-lpignore="true">
+      <form key={formKey} onSubmit={(e) => handleSubmit(e, 'close')} className="p-4 sm:p-6 space-y-4 text-left" noValidate autoComplete="off" data-lpignore="true">
         {errors.form && (
           <div data-testid="quotation-error-banner" className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-600 dark:text-red-400 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -339,13 +408,19 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
         <CustomerSelectWithModal
           selectedCustomerId={customerId}
           onSelectCustomer={(c: CustomerData) => {
+            // Fix 2026-12-03: contact name = account's contact person (not the company name);
+            // a name typed by the user or filled from the lead is kept. Phone/email from a
+            // previously selected account are not carried over.
+            const keptName = customerName.trim() && customerName.trim() !== companyName.trim() ? customerName : '';
+            const hadAccount = Boolean(customerId);
             setCustomerId(c.id);
-            setCustomerName(c.name);
-            if (c.phone) setCustomerPhone(c.phone);
-            if (c.email) setCustomerEmail(c.email);
+            setCustomerName(c.contactPerson?.trim() || keptName || c.name);
+            setCustomerPhone(c.phone || (hadAccount ? '' : customerPhone));
+            setCustomerEmail(c.email || (hadAccount ? '' : customerEmail));
             if (c.state) setDeliveryState(c.state);
             if (c.city) setDeliveryCity(c.city);
             setCompanyName(c.name);
+            setFormKey((k) => k + 1);
             setErrors((prev) => {
               const next = { ...prev };
               delete next.customerId;
@@ -447,7 +522,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
 
           <div className="flex items-end pb-1.5">
             <span className="text-xs text-slate-500 font-medium">
-              Tax Region: {deliveryState === 'Karnataka' ? 'Intra-State (CGST 9% + SGST 9%)' : 'Inter-State (IGST 18%)'}
+              Tax Region: {deliveryState === 'Karnataka' ? `Intra-State (CGST ${taxRate / 2}% + SGST ${taxRate / 2}%)` : `Inter-State (IGST ${taxRate}%)`}
             </span>
           </div>
         </div>
@@ -519,8 +594,8 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                       label={`Rate (${line.unit || 'NOS'})`}
                       value={line.unitPrice}
                       onChange={(r) => handleLineRateChange(idx, r)}
-                      disabled={Boolean(line.skuId)}
-                      helperText={line.skuId ? 'Catalog price' : undefined}
+                      disabled={isRateLocked(line)}
+                      helperText={isRateLocked(line) ? 'Catalog price' : line.skuId ? 'No catalog price — enter rate' : undefined}
                       error={errors[`line_${idx}_rate`]}
                     />
                   </div>

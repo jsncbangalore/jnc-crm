@@ -995,7 +995,14 @@ export default function LedgerPage() {
 
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-0.5">
               <span>
-                Showing {filteredParties.length} {partyType === 'customer' ? 'customers' : 'suppliers'}
+                {loadingParties ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full border-2 border-slate-300 border-t-indigo-500 animate-spin" aria-hidden="true" />
+                    Loading {partyType === 'customer' ? 'customers' : 'suppliers'}…
+                  </span>
+                ) : (
+                  <>Showing {filteredParties.length} {partyType === 'customer' ? 'customers' : 'suppliers'}</>
+                )}
               </span>
               <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 dark:text-slate-300 select-none">
                 <input

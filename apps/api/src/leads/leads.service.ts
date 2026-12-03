@@ -17,7 +17,7 @@ import { sanitizeHtml, stripAllHtml } from '../common/html-sanitize.util';
 import { getEffectivePagesForUser } from '../auth/effective-page-access';
 import { isPlatformOwner } from '../auth/roles';
 import { normalizeToE164, comparePhoneNumbers } from '../common/shared-validation';
-import { DocumentSeriesService } from '../common/document-series.service';
+import { DocumentSeriesService, getIndianFinancialYearCode } from '../common/document-series.service';
 import { ROLE_CANONICAL_MAP } from '../auth/data-visibility';
 
 @Injectable()
@@ -227,29 +227,20 @@ export class LeadsService {
             city: dto.city,
           },
         });
+      } else if ((dto.state && !company.state) || (dto.city && !company.city)) {
+        // BUG-04: matched an existing company with no location — backfill it from the lead
+        company = await this.prisma.company.update({
+          where: { id: company.id },
+          data: {
+            ...(dto.state && !company.state ? { state: dto.state } : {}),
+            ...(dto.city && !company.city ? { city: dto.city } : {}),
+          },
+        });
       }
       companyId = company.id;
     }
 
-    let leadNumber: string;
-    try {
-      const nextDoc = await this.documentSeriesService.getNextDocumentNumber(tenantId, 'lead');
-      leadNumber = nextDoc.formattedNumber;
-    } catch (err: any) {
-      this.logger.warn(`DocumentSeries allocation fallback: ${err.message}`);
-      const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { code: true } });
-      const prefix = tenant?.code ? `${tenant.code}-LD` : 'LD';
-      const count = await this.prisma.lead.count({ where: { tenantId } });
-      leadNumber = `${prefix}-${String(count + 1).padStart(5, '0')}`;
-    }
-
-    // Ensure leadNumber is strictly unique for tenant
-    const baseNumber = leadNumber;
-    let attempt = 0;
-    while (await this.prisma.lead.findFirst({ where: { tenantId, leadNumber } })) {
-      attempt++;
-      leadNumber = `${baseNumber}-${attempt}`;
-    }
+    const leadNumber = await this.allocateLeadNumber(tenantId);
 
     let ownerDisplayName = 'Unassigned';
     if (assignedToId) {
@@ -614,6 +605,8 @@ export class LeadsService {
               tenantId,
               name: trimmedCompany,
               city: dto.city ?? existing.city ?? undefined,
+              // BUG-04: carry the lead's state so GST place-of-supply is right
+              ...((dto.state ?? existing.state) ? { state: (dto.state ?? existing.state) as string } : {}),
             },
           });
         }
@@ -829,6 +822,32 @@ export class LeadsService {
     return activity;
   }
 
+  /**
+   * One numbering scheme for every lead source (manual, import, website form): LD/26-27/0001.
+   * Previously import and the website form wrote "JSN-LD-00010", so two formats were mixed.
+   * Falls back to the same format (count-based) if the series table is unavailable, and guarantees uniqueness.
+   */
+  async allocateLeadNumber(tenantId: string): Promise<string> {
+    let leadNumber: string;
+    try {
+      const nextDoc = await this.documentSeriesService.getNextDocumentNumber(tenantId, 'lead');
+      leadNumber = nextDoc.formattedNumber;
+    } catch (err: any) {
+      this.logger.warn(`DocumentSeries allocation fallback: ${err.message}`);
+      const fy = getIndianFinancialYearCode(new Date());
+      const count = await this.prisma.lead.count({ where: { tenantId, leadNumber: { startsWith: `LD/${fy}/` } } });
+      leadNumber = `LD/${fy}/${String(count + 1).padStart(4, '0')}`;
+    }
+
+    const baseNumber = leadNumber;
+    let attempt = 0;
+    while (await this.prisma.lead.findFirst({ where: { tenantId, leadNumber } })) {
+      attempt++;
+      leadNumber = `${baseNumber}-${attempt}`;
+    }
+    return leadNumber;
+  }
+
   async commitImport(records: any[], user: ScopedUser) {
     const tenantId = requireTenantId(user);
     const results = {
@@ -837,9 +856,6 @@ export class LeadsService {
       errors: [] as string[],
       createdLeadNumbers: [] as string[],
     };
-
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { code: true } });
-    const prefix = tenant?.code ? `${tenant.code}-LD` : 'LD';
 
     for (let i = 0; i < records.length; i++) {
       const r = records[i];
@@ -906,8 +922,7 @@ export class LeadsService {
           assignedToId = await this.getNextAssigneeId(tenantId);
         }
 
-        const count = await this.prisma.lead.count({ where: { tenantId } });
-        const leadNumber = `${prefix}-${String(count + 1).padStart(5, '0')}`;
+        const leadNumber = await this.allocateLeadNumber(tenantId);
 
         const lead = await this.prisma.lead.create({
           data: {

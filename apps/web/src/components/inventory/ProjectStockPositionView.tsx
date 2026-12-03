@@ -25,6 +25,11 @@ export default function ProjectStockPositionView() {
   const { canCreateEdit, canDelete: canDeletePerm } = useAllowedPages();
   const canManage = canCreateEdit('inventory');
   const canDelete = canDeletePerm('inventory');
+  // Wiping ALL inventory is tenant-admin only (matches the backend @Roles on /inventory/clear-all)
+  const canWipeAll = ['administrator', 'tenant_admin', 'admin'].includes(user?.role || '');
+  const wipePhrase = `WIPE-INVENTORY-${(user?.tenant?.code || '').toUpperCase()}`;
+  const [wipeText, setWipeText] = useState('');
+  const [wipePwd, setWipePwd] = useState('');
 
   const [positions, setPositions] = useState<ProjectStockPosition[]>([]);
   const [projectsList, setProjectsList] = useState<string[]>([]);
@@ -430,9 +435,13 @@ export default function ProjectStockPositionView() {
             <Printer size={14} /> Print Slip
           </button>
 
-          {canDelete && (
+          {canWipeAll && (
             <button type="button"
-              onClick={() => setShowClearModal(true)}
+              onClick={() => {
+                setWipeText('');
+                setWipePwd('');
+                setShowClearModal(true);
+              }}
               className="btn bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-crm-coral text-xs gap-1.5"
               title="Wipe test data and start completely fresh"
             >
@@ -1228,7 +1237,29 @@ export default function ProjectStockPositionView() {
 
               <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-[11px] text-red-300 flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0 text-red-400" />
-                <span>Existing invoices and confirmed orders will keep their historical records intact.</span>
+                <span>This cannot be undone from this screen. Existing invoices and confirmed orders keep their records.</span>
+              </div>
+
+              <div className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <label className="block">
+                  Type <strong className="font-mono">{wipePhrase}</strong> to confirm:
+                  <input
+                    type="text"
+                    value={wipeText}
+                    onChange={(e) => setWipeText(e.target.value)}
+                    placeholder={wipePhrase}
+                    className="input mt-1 w-full font-mono text-center font-bold tracking-wider"
+                  />
+                </label>
+                <label className="block">
+                  Current password:
+                  <input
+                    type="password"
+                    value={wipePwd}
+                    onChange={(e) => setWipePwd(e.target.value)}
+                    className="input mt-1 w-full text-xs"
+                  />
+                </label>
               </div>
 
               <div className="flex justify-end gap-2.5 pt-2">
@@ -1242,13 +1273,20 @@ export default function ProjectStockPositionView() {
                 </button>
                 <button
                   type="button"
-                  disabled={clearing}
+                  disabled={
+                    clearing ||
+                    !user?.tenant?.code ||
+                    !wipePwd.trim() ||
+                    wipeText.trim().toUpperCase() !== wipePhrase
+                  }
                   onClick={async () => {
                     setClearing(true);
                     try {
-                      await inventoryApi.clearAll();
+                      await inventoryApi.clearAll(wipeText.trim().toUpperCase(), wipePwd);
                       await fetchData();
                       setShowClearModal(false);
+                      setWipeText('');
+                      setWipePwd('');
                     } catch (err: any) {
                       alert('Failed to clear inventory: ' + (err?.response?.data?.message || err.message));
                     } finally {

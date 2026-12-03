@@ -63,8 +63,9 @@ export class InvoicingController {
     @Query('docType') docType?: string,
     @Query('prefix') prefix?: string,
   ) {
-    const number = await this.invoicingService.getNextDocumentNumber(docType || 'tax_invoice', prefix, user);
-    return { number };
+    // BUG-12: preview only — does not consume a number (consuming here caused gaps in the invoice series)
+    const number = await this.invoicingService.previewNextDocumentNumber(docType || 'tax_invoice', prefix, user);
+    return { number, isPreview: true };
   }
 
   @Post('create-direct')

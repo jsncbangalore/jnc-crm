@@ -17,7 +17,7 @@ import { DocumentSeriesService } from '../common/document-series.service';
 import { getIndianFinancialYear, getFinancialYearDateBounds } from '../ledger/ledger.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
-import { calculateGst, numberToIndianWords } from './invoice-config';
+import { calculateGst, numberToIndianWords, roundInvoiceTotal, deriveInvoiceRoundOff } from './invoice-config';
 import { generateInvoicePdfBuffer } from './pdf-generator';
 import { validateLutStatus } from './lut-validator';
 import { sanitizeHtml } from '../common/html-sanitize.util';
@@ -167,14 +167,16 @@ export class InvoicingService {
       });
       const autoAllocateEnabled = tenantSetting?.autoAllocateAdvance !== false;
 
-      const totalAmount = subtotal + totalCgst + totalSgst + totalIgst;
+      // Round the invoice total to the rupee; the difference prints as "Round off"
+      const totalAmount = roundInvoiceTotal(subtotal + totalCgst + totalSgst + totalIgst);
       const advanceAdjusted = autoAllocateEnabled
         ? ((order.paidAmount && order.paidAmount > 0) ? order.paidAmount : (order.advanceAmount || 0))
         : 0;
-      const balanceDue = Math.max(0, Number((totalAmount - advanceAdjusted).toFixed(2)));
+      let balanceDue = Math.max(0, Number((totalAmount - advanceAdjusted).toFixed(2)));
       let initialPaymentStatus = 'unpaid';
       if (advanceAdjusted >= totalAmount - 0.5) {
         initialPaymentStatus = 'paid';
+        balanceDue = 0; // only a rounding difference is left
       } else if (advanceAdjusted > 0) {
         initialPaymentStatus = 'partial';
       }
@@ -203,7 +205,7 @@ export class InvoicingService {
           balanceDue,
           paymentStatus: initialPaymentStatus,
           transactionRef: order.paymentRef,
-          paymentTerms: options?.paymentTerms || (advanceAdjusted > 0 ? `Advance Adjusted (Bal: Rs. ${balanceDue.toLocaleString('en-IN')})` : 'Due on Receipt (Net 30 Days)'),
+          paymentTerms: options?.paymentTerms || (advanceAdjusted > 0 ? `Advance Adjusted (Bal: Rs. ${balanceDue.toLocaleString('en-IN')})` : 'Net 30 Days'),
           dueDate: options?.dueDate ? new Date(options?.dueDate) : new Date(Date.now() + 30 * 86_400_000), // Net 30 days
           notes: sanitizeHtml(options?.notes || order.notes),
 
@@ -311,6 +313,13 @@ export class InvoicingService {
       customTx,
       customPrefix
     );
+    return series.formattedNumber;
+  }
+
+  /** Read-only preview of the next document number (nothing is reserved). */
+  async previewNextDocumentNumber(docType: string = 'tax_invoice', customPrefix?: string, user?: ScopedUser): Promise<string> {
+    const tenantId = requireTenantId(user);
+    const series = await this.documentSeriesService.peekNextDocumentNumber(tenantId, docType, new Date(), customPrefix);
     return series.formattedNumber;
   }
 
@@ -490,9 +499,14 @@ export class InvoicingService {
       });
       if (latestDoc) {
         const latestDate = new Date(latestDoc.invoiceDate);
-        if (invoiceDateObj < latestDate && !(dto as any).adminConfirmBackdate && !(dto as any).adminConfirmed) {
+        // Fix (2026-12-03): compare calendar days in IST, not full timestamps. A document dated
+        // "today" (midnight) was wrongly blocked when an earlier document of the same day had a later time.
+        const toIstDay = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+        const newDay = toIstDay(invoiceDateObj);
+        const latestDay = toIstDay(latestDate);
+        if (newDay < latestDay && !(dto as any).adminConfirmBackdate && !(dto as any).adminConfirmed) {
           throw new BadRequestException(
-            `Document date (${invoiceDateObj.toISOString().slice(0, 10)}) cannot be earlier than the latest issued document in this series (${latestDoc.invoiceNumber} dated ${latestDate.toISOString().slice(0, 10)}). Admin confirmation required to backdate.`
+            `Document date (${newDay}) cannot be earlier than the latest issued document in this series (${latestDoc.invoiceNumber} dated ${latestDay}). Admin confirmation required to backdate.`
           );
         }
       }
@@ -600,9 +614,9 @@ export class InvoicingService {
         };
       });
 
-      const totalAmount = docType === 'delivery_challan'
+      let totalAmount = docType === 'delivery_challan'
         ? subtotal
-        : (isSez ? subtotal : Number((subtotal + totalCgst + totalSgst + totalIgst).toFixed(2)));
+        : roundInvoiceTotal(isSez ? subtotal : subtotal + totalCgst + totalSgst + totalIgst);
 
       // High-Value Threshold check (default 1 Crore, configurable per company)
       let highValueThreshold = 10_000_000;
@@ -670,6 +684,10 @@ export class InvoicingService {
         const invTotal = Number(referencedInvoice.totalAmount || 0);
         const maxAllowed = Math.max(0, Number((invTotal - earlierCnTotal).toFixed(2)));
 
+        // A full credit against an older (unrounded) invoice can exceed it only by the rounding — cap it instead
+        if (totalAmount > maxAllowed && totalAmount - maxAllowed < 1) {
+          totalAmount = maxAllowed;
+        }
         if (totalAmount > maxAllowed) {
           throw new BadRequestException(
             `Credit note amount (₹${totalAmount}) cannot exceed invoice total minus earlier credit notes (₹${maxAllowed}). Total invoice: ₹${invTotal}, earlier credit notes: ₹${earlierCnTotal}.`
@@ -1118,7 +1136,7 @@ export class InvoicingService {
 
     const totalAmount = docType === 'delivery_challan'
       ? subtotal
-      : (isSez ? subtotal : Number((subtotal + totalCgst + totalSgst + totalIgst).toFixed(2)));
+      : roundInvoiceTotal(isSez ? subtotal : subtotal + totalCgst + totalSgst + totalIgst);
 
     const advancePercent = dto.advancePercent !== undefined ? dto.advancePercent : existing.advancePercent;
     const advanceAmount = advancePercent ? Number(((totalAmount * advancePercent) / 100).toFixed(2)) : undefined;

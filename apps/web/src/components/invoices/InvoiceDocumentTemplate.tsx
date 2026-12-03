@@ -204,16 +204,61 @@ export default function InvoiceDocumentTemplate({
         ? invoice.totalAmount
         : (effectiveSubtotal + (invoice.igstAmount || 0) + (invoice.cgstAmount || 0) + (invoice.sgstAmount || 0)));
 
-  const amountInWords = numberToIndianWords(effectiveTotal);
+  // BUG-10: the printed Total is rounded to the rupee, so show an explicit Round-off line and
+  // write the amount in words for that same rounded figure.
+  // Saved totals are now rounded by the backend: derive the round-off from total − (taxable + tax)
+  const derivedRoundOff = !isDC && invoice.totalAmount
+    ? Number((Number(invoice.totalAmount) - (effectiveSubtotal + (isSEZ ? 0 : (invoice.igstAmount || 0) + (invoice.cgstAmount || 0) + (invoice.sgstAmount || 0)))).toFixed(2))
+    : 0;
+  const storedRoundOff = invoice.roundOff !== undefined && invoice.roundOff !== null && Number(invoice.roundOff) !== 0
+    ? Number(invoice.roundOff)
+    : (Math.abs(derivedRoundOff) >= 0.005 && Math.abs(derivedRoundOff) < 0.995 ? derivedRoundOff : 0);
+  const hasStoredRoundOff = storedRoundOff !== 0;
+  const roundedTotal = Math.round(effectiveTotal);
+  const roundOffValue = hasStoredRoundOff ? storedRoundOff : Number((roundedTotal - effectiveTotal).toFixed(2));
+  const showRoundOff = !isDC && roundOffValue !== 0;
+  const amountInWords = numberToIndianWords(isDC ? effectiveTotal : roundedTotal);
   const advancePercent = invoice.advancePercent || 50;
   const advanceAmount = invoice.advanceAmount || Number(((effectiveTotal * advancePercent) / 100).toFixed(2));
 
   const hasAdvanceAdjusted = !isProforma && !isDC && !isCreditNote && Number(invoice.advanceAdjusted || 0) > 0;
-  const showRoundOff = invoice.roundOff !== undefined && invoice.roundOff !== null && Number(invoice.roundOff) !== 0;
-  const resolvedCompanyStateCode = profile?.stateCode || getIndianStateCode(profile?.state, profile?.gstin);
+  // BUG-06: the state name is the source of truth for the state code (Karnataka = 29). A stored code or the
+  // GSTIN prefix is only used when the state name is unknown.
+  const resolvedCompanyStateCode =
+    (profile?.state ? STATE_TO_CODE_MAP[profile.state.trim().toLowerCase()] : '') ||
+    profile?.stateCode ||
+    getIndianStateCode(profile?.state, profile?.gstin);
+
+  // BUG-11: break GST down per rate instead of one hard-coded "18%" line
+  const fmtAmt = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const taxGroups: Array<[number, { igst: number; cgst: number; sgst: number }]> = (() => {
+    const m = new Map<number, { igst: number; cgst: number; sgst: number }>();
+    for (const l of lines as any[]) {
+      const rate =
+        Number(l.taxRate ?? l.gstRate ?? (Number(l.igstRate) || Number(l.cgstRate) * 2 || 0)) || 0;
+      const taxable = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
+      const g = m.get(rate) || { igst: 0, cgst: 0, sgst: 0 };
+      g.igst += Number(l.igstAmount) || (isInterState ? (taxable * rate) / 100 : 0);
+      g.cgst += Number(l.cgstAmount) || (!isInterState ? (taxable * rate) / 200 : 0);
+      g.sgst += Number(l.sgstAmount) || (!isInterState ? (taxable * rate) / 200 : 0);
+      m.set(rate, g);
+    }
+    return [...m.entries()].filter(([r]) => r > 0).sort((a, b) => b[0] - a[0]);
+  })();
+  const invoiceTaxTotal = isInterState
+    ? Number(invoice.igstAmount || 0)
+    : Number(invoice.cgstAmount || 0) + Number(invoice.sgstAmount || 0);
+  const groupTaxTotal = taxGroups.reduce((s, [, g]) => s + (isInterState ? g.igst : g.cgst + g.sgst), 0);
+  // Only trust the per-line breakdown when it adds up to the saved invoice tax
+  const useTaxGroups = taxGroups.length > 0 && Math.abs(groupTaxTotal - invoiceTaxTotal) <= 1;
+  const fallbackRate = taxGroups.length === 1 ? taxGroups[0][0] : null;
 
   let totalsRowCount = 1; // Sub Total row
-  if (isSEZ || isInterState) {
+  if (isSEZ) {
+    totalsRowCount += 1;
+  } else if (useTaxGroups) {
+    totalsRowCount += taxGroups.length * (isInterState ? 1 : 2);
+  } else if (isInterState) {
     totalsRowCount += 1;
   } else {
     totalsRowCount += 2; // CGST + SGST
@@ -650,14 +695,14 @@ export default function InvoiceDocumentTemplate({
                     <td className="py-2 px-2 text-center border-r border-black text-black">{line.unit || (isDC ? 'No' : "No's")}</td>
                     {!isDC && (
                       <td className="py-2 px-2 text-right border-r border-black font-sans tabular-nums text-black">
-                        {Math.round(line.unitPrice || 0).toLocaleString('en-IN')}
+                        {fmtAmt(line.unitPrice || 0)}
                       </td>
                     )}
                     <td className="py-2 px-2 text-center border-r border-black font-semibold text-black">
                       {line.quantity || 0}
                     </td>
                     <td className="py-2 px-3 text-right font-sans tabular-nums font-semibold text-black">
-                      {lineTaxable.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                      {fmtAmt(lineTaxable)}
                     </td>
                   </tr>
                 );
@@ -719,10 +764,42 @@ export default function InvoiceDocumentTemplate({
                         -
                       </td>
                     </tr>
+                  ) : useTaxGroups ? (
+                    taxGroups.map(([rate, g]) =>
+                      isInterState ? (
+                        <tr key={`igst-${rate}`} className="bg-white">
+                          <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-black">
+                            IGST {rate}%
+                          </td>
+                          <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
+                            {fmtAmt(g.igst)}
+                          </td>
+                        </tr>
+                      ) : (
+                        <React.Fragment key={`gst-${rate}`}>
+                          <tr className="bg-white">
+                            <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
+                              CGST {rate / 2}%
+                            </td>
+                            <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
+                              {fmtAmt(g.cgst)}
+                            </td>
+                          </tr>
+                          <tr className="bg-white">
+                            <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
+                              SGST {rate / 2}%
+                            </td>
+                            <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
+                              {fmtAmt(g.sgst)}
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      )
+                    )
                   ) : isInterState ? (
                     <tr style={{ height: '1px' }} className="bg-white">
                       <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-black">
-                        IGST 18%
+                        IGST{fallbackRate ? ` ${fallbackRate}%` : ''}
                       </td>
                       <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                         {(invoice.igstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
@@ -732,7 +809,7 @@ export default function InvoiceDocumentTemplate({
                     <>
                       <tr style={{ height: '1px' }} className="bg-white">
                         <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
-                          CGST 9%
+                          CGST{fallbackRate ? ` ${fallbackRate / 2}%` : ''}
                         </td>
                         <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                           {(invoice.cgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
@@ -740,7 +817,7 @@ export default function InvoiceDocumentTemplate({
                       </tr>
                       <tr style={{ height: '1px' }} className="bg-white">
                         <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
-                          SGST 9%
+                          SGST{fallbackRate ? ` ${fallbackRate / 2}%` : ''}
                         </td>
                         <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                           {(invoice.sgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
@@ -778,7 +855,7 @@ export default function InvoiceDocumentTemplate({
                         Round off
                       </td>
                       <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
-                        {invoice.roundOff! > 0 ? `+${Number(invoice.roundOff).toFixed(2)}` : Number(invoice.roundOff).toFixed(2)}
+                        {roundOffValue > 0 ? `+${roundOffValue.toFixed(2)}` : roundOffValue.toFixed(2)}
                       </td>
                     </tr>
                   )}
@@ -792,7 +869,7 @@ export default function InvoiceDocumentTemplate({
                       {totalQty}
                     </td>
                     <td className="py-1.5 px-2 text-right font-sans tabular-nums font-black text-xs text-black border-t border-black">
-                      {Math.round(effectiveTotal).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                      {fmtAmt(hasStoredRoundOff ? effectiveTotal : roundedTotal)}
                     </td>
                   </tr>
 

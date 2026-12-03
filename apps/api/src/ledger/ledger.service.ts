@@ -14,6 +14,23 @@ import { promisify } from 'util';
 
 const execAsync = promisify(exec);
 
+/**
+ * Run an async mapper over items with at most `limit` running at once.
+ * Results keep the input order.
+ */
+async function mapWithConcurrency<T, R>(items: T[], limit: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      out[idx] = await mapper(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 export interface LedgerPartySummary {
   partyId: string;
   partyType: 'customer' | 'supplier';
@@ -476,7 +493,8 @@ export class LedgerService {
             })
           : 0;
 
-        const orConditions: any[] = [{ companyId: partyId }, { customerId: partyId }];
+        // BUG-07: also pick up invoices whose order belongs to this customer
+        const orConditions: any[] = [{ companyId: partyId }, { customerId: partyId }, { order: { customerId: partyId } }];
         if (company?.gstin?.trim()) {
           orConditions.push({
             companyId: null,
@@ -579,34 +597,37 @@ export class LedgerService {
         orderBy: { name: 'asc' },
       });
 
-      for (const comp of companies) {
-        const balance = await this.calculatePartyBalance(tenantId, 'customer', comp.id);
-        const ageing = await this.calculatePartyAgeing(tenantId, 'customer', comp.id);
+      // Performance fix (2026-12-03): the per-party lookups used to run one after another
+      // for every company (about 8 sequential queries each), which made this endpoint hang
+      // for 30s+ on the remote database. Lookups now run in parallel, 8 companies at a time.
+      const customerRows = await mapWithConcurrency(companies, 8, async (comp) => {
+        const [balance, ageing, postedInvoicesCount, custPayments] = await Promise.all([
+          this.calculatePartyBalance(tenantId, 'customer', comp.id),
+          this.calculatePartyAgeing(tenantId, 'customer', comp.id),
+          this.prisma.invoice.count({
+            where: {
+              tenantId,
+              OR: [{ companyId: comp.id }, { customerId: comp.id }],
+              docType: { in: ['tax_invoice', 'sez_invoice', 'credit_note', 'debit_note', 'bill_of_supply'] },
+              isVoided: false,
+            },
+          }),
+          // Compute unallocated advances for customer
+          this.prisma.paymentRecord.findMany({
+            where: { tenantId, customerId: comp.id, paymentType: { not: 'refund' }, reversalOfId: null, amount: { gt: 0 } },
+            include: { allocations: true },
+          }),
+        ]);
         const contact = comp.contacts?.[0];
         const phone = (comp as any).phone || contact?.phone || null;
         const email = comp.billingEmail || contact?.email || (comp as any).email || null;
         const hasOverdue = ageing.days30 > 0 || ageing.days60 > 0 || ageing.days90Plus > 0;
-
-        const postedInvoicesCount = await this.prisma.invoice.count({
-          where: {
-            tenantId,
-            OR: [{ companyId: comp.id }, { customerId: comp.id }],
-            docType: { in: ['tax_invoice', 'sez_invoice', 'credit_note', 'debit_note', 'bill_of_supply'] },
-            isVoided: false,
-          },
-        });
-
-        // Compute unallocated advances for customer
-        const custPayments = await this.prisma.paymentRecord.findMany({
-          where: { tenantId, customerId: comp.id, paymentType: { not: 'refund' }, reversalOfId: null, amount: { gt: 0 } },
-          include: { allocations: true },
-        });
         const unallocatedAdvance = custPayments.reduce((sum, p) => {
           const allocSum = (p.allocations || []).reduce((s: number, a: any) => s + Number(a.amount), 0);
           return sum + Math.max(0, p.amount - allocSum);
         }, 0);
 
-        results.push({
+        return {
           partyId: comp.id,
           partyType: 'customer',
           partyName: comp.name,
@@ -622,8 +643,9 @@ export class LedgerService {
           hasPostedInvoices: postedInvoicesCount > 0 || balance.amount > 0.01,
           advanceAmount: Number(unallocatedAdvance.toFixed(2)),
           ageing,
-        });
-      }
+        } as LedgerPartySummary;
+      });
+      results.push(...customerRows);
 
       // Check unlinked customer invoices (invoices without companyId)
       const unlinkedInvoices = await this.prisma.invoice.findMany({
@@ -725,30 +747,30 @@ export class LedgerService {
         orderBy: { name: 'asc' },
       });
 
-      for (const sup of suppliers) {
-        const balance = await this.calculatePartyBalance(tenantId, 'supplier', sup.id);
-        const ageing = await this.calculatePartyAgeing(tenantId, 'supplier', sup.id);
+      const supplierRows = await mapWithConcurrency(suppliers, 8, async (sup) => {
+        const [balance, ageing, postedBillsCount, supPayments] = await Promise.all([
+          this.calculatePartyBalance(tenantId, 'supplier', sup.id),
+          this.calculatePartyAgeing(tenantId, 'supplier', sup.id),
+          this.prisma.purchaseBill.count({
+            where: {
+              tenantId,
+              supplierId: sup.id,
+              deletedAt: null,
+            },
+          }),
+          // Compute unallocated advances for supplier
+          this.prisma.supplierPayment.findMany({
+            where: { tenantId, supplierId: sup.id, amount: { gt: 0 } },
+            include: { allocations: true },
+          }),
+        ]);
         const hasOverdue = ageing.days30 > 0 || ageing.days60 > 0 || ageing.days90Plus > 0;
-
-        const postedBillsCount = await this.prisma.purchaseBill.count({
-          where: {
-            tenantId,
-            supplierId: sup.id,
-            deletedAt: null,
-          },
-        });
-
-        // Compute unallocated advances for supplier
-        const supPayments = await this.prisma.supplierPayment.findMany({
-          where: { tenantId, supplierId: sup.id, amount: { gt: 0 } },
-          include: { allocations: true },
-        });
         const unallocatedAdvance = supPayments.reduce((sum, p) => {
           const allocSum = (p.allocations || []).reduce((s: number, a: any) => s + Number(a.amount), 0);
           return sum + Math.max(0, Number(p.amount) - allocSum);
         }, 0);
 
-        results.push({
+        return {
           partyId: sup.id,
           partyType: 'supplier',
           partyName: sup.name,
@@ -764,8 +786,9 @@ export class LedgerService {
           hasPostedInvoices: postedBillsCount > 0 || balance.amount > 0.01,
           advanceAmount: Number(unallocatedAdvance.toFixed(2)),
           ageing,
-        });
-      }
+        } as LedgerPartySummary;
+      });
+      results.push(...supplierRows);
     }
 
     // Sort by outstanding amount, largest first

@@ -40,7 +40,7 @@ export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ status?: number; message: string; isNetworkError: boolean; referenceId?: string; supportCode?: string } | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || ''); // BUG-08: global search deep link
   const [statusFilter, setStatusFilter] = useState(() => {
     return searchParams.get('filter') === 'pending' ? 'draft' : 'all';
   });
@@ -745,8 +745,14 @@ export default function QuotationsPage() {
             />
 
             {/* Related Documents Drawer/Panel */}
+            {/* BUG-24: fixed side panel (always in view, not at the bottom of a long list), and re-keyed on
+                status/updatedAt so it reloads after the quotation is approved/converted */}
             {expandedQuoteId && (
-              <div className="mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B26] shadow-sm">
+              <div
+                className="fixed right-4 top-24 z-40 w-[min(560px,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B26] shadow-2xl"
+                role="dialog"
+                aria-label="Related documents"
+              >
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-3">
                   <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                     Related Documents for {quotations.find((q) => q.id === expandedQuoteId)?.quoteNumber}
@@ -758,7 +764,16 @@ export default function QuotationsPage() {
                     <X size={13} /> Close
                   </button>
                 </div>
-                <RelatedDocumentsPanel type="quotation" id={expandedQuoteId} />
+                {(() => {
+                  const eq: any = quotations.find((q) => q.id === expandedQuoteId);
+                  return (
+                    <RelatedDocumentsPanel
+                      key={`${expandedQuoteId}-${eq?.status || ''}-${eq?.updatedAt || ''}`}
+                      type="quotation"
+                      id={expandedQuoteId}
+                    />
+                  );
+                })()}
               </div>
             )}
           </>
@@ -768,7 +783,17 @@ export default function QuotationsPage() {
       {/* ─── MODAL: Create Quotation (Shared component) ───────────────────── */}
       <CreateQuotationModal
         isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+        leadId={searchParams.get('leadId') || undefined}
+        onClose={() => {
+          setShowCreateModal(false);
+          // Fix 2026-12-03: drop lead prefill params once the form is closed
+          if (searchParams.has('leadId') || searchParams.has('name')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('leadId');
+            next.delete('name');
+            setSearchParams(next, { replace: true });
+          }
+        }}
         onSuccess={() => {
           fetchQuotations();
         }}

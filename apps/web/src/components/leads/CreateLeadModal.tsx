@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { UserPlus, Plus, ExternalLink, AlertCircle, AlertTriangle, Calculator, Edit3, Check } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { leadsApi } from '../../services/api';
@@ -48,6 +48,19 @@ const SKU_CATEGORIES = [
 ];
 
 const UNIT_OPTIONS = ['NOS', 'PCS', 'SET', 'MTR', 'PKG', 'BOX', 'KG', 'LTR'];
+
+/**
+ * Map a catalog unit onto the dropdown list. "Unit"/"Units"/"No"/"Nos" all mean NOS; anything else
+ * is kept as-is (upper-cased) and shown as an extra option instead of the select silently showing NOS.
+ */
+const normalizeUnit = (u?: string | null): string => {
+  const v = (u || '').trim().toUpperCase();
+  if (!v) return 'NOS';
+  if (['UNIT', 'UNITS', 'NO', "NO'S", 'NOS', 'NUMBER', 'NUMBERS', 'EA', 'EACH'].includes(v)) return 'NOS';
+  if (['PC', 'PIECE', 'PIECES'].includes(v)) return 'PCS';
+  if (['METER', 'METRE', 'METERS', 'METRES', 'M'].includes(v)) return 'MTR';
+  return v;
+};
 
 interface FormState {
   customerName: string;
@@ -134,7 +147,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
           productName: leadToEdit.productName || '',
           selectedSkuCode: '',
           quantity: leadToEdit.quantity || 1,
-          unit: leadToEdit.unit || 'NOS',
+          unit: normalizeUnit(leadToEdit.unit),
           unitPrice: 0,
           estimatedValue: leadToEdit.estimatedValue || 0,
           isAutoValue: false,
@@ -149,6 +162,28 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
       setDuplicateWarning(null);
     }
   }, [isOpen, leadToEdit]);
+
+  // BUG-17: the duplicate warning renders at the top of the form — bring it into view
+  const duplicateWarningRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (duplicateWarning) {
+      duplicateWarningRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [duplicateWarning]);
+
+  // BUG-18: clear a field's error as soon as the user edits that field
+  const prevFormRef = useRef<FormState>(form);
+  useEffect(() => {
+    const prev = prevFormRef.current;
+    prevFormRef.current = form;
+    setErrors((cur) => {
+      const keys = Object.keys(cur).filter((k) => (form as any)[k] !== (prev as any)[k]);
+      if (keys.length === 0) return cur;
+      const copy = { ...cur };
+      keys.forEach((k) => delete copy[k]);
+      return copy;
+    });
+  }, [form]);
 
   // Recalculate auto deal value when quantity or unit price changes
   const handleQuantityChange = (qty: number) => {
@@ -169,7 +204,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
         ...prev,
         productName: payload.name,
         selectedSkuCode: payload.skuCode || '',
-        unit: payload.unit || prev.unit,
+        unit: payload.unit ? normalizeUnit(payload.unit) : prev.unit,
         unitPrice,
         isAutoValue: hasCatalogPrice,
       };
@@ -338,7 +373,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
       <form onSubmit={(e) => handleSubmit(e, 'close')} className="p-4 sm:p-6 space-y-4 text-left" noValidate autoComplete="off" data-lpignore="true">
         {/* Soft Duplicate Warning Card */}
         {duplicateWarning && (
-          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/50 space-y-2">
+          <div ref={duplicateWarningRef} className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/50 space-y-2">
             <div className="flex items-start gap-2.5">
               <AlertTriangle size={16} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-800 dark:text-amber-200">
@@ -500,7 +535,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
               onChange={(e) => setForm((prev) => ({ ...prev, unit: e.target.value }))}
               className="w-full rounded-xl text-xs h-10 px-2.5 font-bold font-mono bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border border-slate-300 dark:border-[#2A3042] outline-none cursor-pointer focus:border-crm-blue"
             >
-              {UNIT_OPTIONS.map((u) => (
+              {(UNIT_OPTIONS.includes(form.unit) ? UNIT_OPTIONS : [...UNIT_OPTIONS, form.unit]).map((u) => (
                 <option key={u} value={u}>
                   {u}
                 </option>

@@ -24,6 +24,7 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/page-access.decorator';
 import { parseExactOrigin } from '../common/public-cors';
+import { LeadsService } from '../leads/leads.service';
 
 // In-memory rate limiting stores
 interface RateEntry {
@@ -65,7 +66,10 @@ export function getAllowedDemoOrigins(): string[] {
 export class DemoRequestController {
   private readonly logger = new Logger(DemoRequestController.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly leadsService: LeadsService,
+  ) {}
 
   @Options('demo-request')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -281,9 +285,8 @@ export class DemoRequestController {
     }
 
     // 9. Create Lead in target tenant
-    const prefix = tenant.code ? `${tenant.code}-LD` : 'LD';
-    const count = await this.prisma.lead.count({ where: { tenantId: tenant.id } });
-    const leadNumber = `${prefix}-${String(count + 1).padStart(5, '0')}`;
+    // Same numbering as leads created in the app (LD/26-27/0001), not the old "JSN-LD-00010"
+    const leadNumber = await this.leadsService.allocateLeadNumber(tenant.id);
 
     let lead;
     try {

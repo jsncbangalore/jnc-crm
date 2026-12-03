@@ -215,7 +215,8 @@ export class SuppliersService {
         gstin: dto.gstin,
         address: dto.address,
         city: dto.city,
-        leadTimeDays: dto.leadTimeDays ? Number(dto.leadTimeDays) : 7,
+        // 0 is a valid lead time (ex-stock); only a missing value defaults to 7
+        leadTimeDays: dto.leadTimeDays !== undefined && dto.leadTimeDays !== null ? Number(dto.leadTimeDays) : 7,
         notes: dto.notes,
         createdById: user?.id ?? null,
       },

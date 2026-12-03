@@ -39,6 +39,7 @@ export default function SuppliersPage() {
 
   // Add Supplier Modal state
   const [showAddModal, setShowAddModal] = useState(false);
+  const [leadTimeError, setLeadTimeError] = useState<string | null>(null);
   const [newSupplier, setNewSupplier] = useState({
     name: '',
     contactPerson: '',
@@ -580,12 +581,20 @@ export default function SuppliersPage() {
                   placeholder="7"
                   value={newSupplier.leadTimeDays}
                   onChange={(e) => {
+                    // "-5" used to be silently turned into 5 — reject it visibly instead
+                    if (e.target.value.trim().startsWith('-')) {
+                      setLeadTimeError('Lead time cannot be negative (0–365 days).');
+                      return;
+                    }
                     const clean = filterIntegerInput(e.target.value);
+                    const n = parseInt(clean, 10) || 0;
+                    setLeadTimeError(n > 365 ? 'Lead time must be 365 days or less.' : null);
                     setNewSupplier({
                       ...newSupplier,
-                      leadTimeDays: parseInt(clean, 10) || 0,
+                      leadTimeDays: Math.min(n, 365),
                     });
                   }}
+                  error={leadTimeError || undefined}
                   min={0}
                   max={365}
                 />
@@ -767,14 +776,21 @@ export default function SuppliersPage() {
                     label="Lead Time (Days)"
                     type="number"
                     inputMode="numeric"
-                    value={editingSupplier.leadTimeDays || 7}
+                    value={editingSupplier.leadTimeDays ?? 7}
                     onChange={(e) => {
+                      if (e.target.value.trim().startsWith('-')) {
+                        setLeadTimeError('Lead time cannot be negative (0–365 days).');
+                        return;
+                      }
                       const clean = filterIntegerInput(e.target.value);
+                      const n = parseInt(clean, 10) || 0;
+                      setLeadTimeError(n > 365 ? 'Lead time must be 365 days or less.' : null);
                       setEditingSupplier({
                         ...editingSupplier,
-                        leadTimeDays: parseInt(clean, 10) || 0,
+                        leadTimeDays: Math.min(n, 365),
                       });
                     }}
+                    error={leadTimeError || undefined}
                     min={0}
                     max={365}
                   />
