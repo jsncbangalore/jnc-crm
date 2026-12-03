@@ -20,6 +20,8 @@ export interface LeadsSummaryStripProps {
   summary: LeadsSummaryData;
   activeFilter: string | null;
   onSelectFilter: (filterKey: string | null) => void;
+  /** While the first load is running, show "…" instead of zeros */
+  loading?: boolean;
 }
 
 export function formatCompactCurrency(val: number): string {
@@ -33,6 +35,7 @@ export const LeadsSummaryStrip: React.FC<LeadsSummaryStripProps> = ({
   summary,
   activeFilter,
   onSelectFilter,
+  loading = false,
 }) => {
   const items = [
     {
@@ -109,8 +112,8 @@ export const LeadsSummaryStrip: React.FC<LeadsSummaryStripProps> = ({
             <span className="text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden xl:inline">
               {item.label}:
             </span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white">
-              {item.value}
+            <span className="text-xs font-bold text-slate-900 dark:text-white" aria-busy={loading || undefined}>
+              {loading ? '…' : item.value}
             </span>
           </button>
         );

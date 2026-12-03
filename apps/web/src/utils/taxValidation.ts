@@ -127,6 +127,37 @@ export const validateGstin = (
   return { valid: true, value };
 };
 
+// 6b. GSTIN ↔ State check: the first two digits of a GSTIN are the GST state code of the registration.
+// A mismatch (e.g. GSTIN 27… = Maharashtra with State = Karnataka) makes every invoice show the wrong
+// place of supply and the wrong CGST+SGST / IGST split.
+export const GST_STATE_CODE_BY_NAME: Record<string, string> = {
+  'jammu and kashmir': '01', 'himachal pradesh': '02', 'punjab': '03', 'chandigarh': '04',
+  'uttarakhand': '05', 'haryana': '06', 'delhi': '07', 'rajasthan': '08', 'uttar pradesh': '09',
+  'bihar': '10', 'sikkim': '11', 'arunachal pradesh': '12', 'nagaland': '13', 'manipur': '14',
+  'mizoram': '15', 'tripura': '16', 'meghalaya': '17', 'assam': '18', 'west bengal': '19',
+  'jharkhand': '20', 'odisha': '21', 'chhattisgarh': '22', 'madhya pradesh': '23', 'gujarat': '24',
+  'dadra and nagar haveli and daman and diu': '26', 'daman and diu': '26', 'dadra and nagar haveli': '26',
+  'maharashtra': '27', 'karnataka': '29', 'goa': '30', 'lakshadweep': '31', 'kerala': '32',
+  'tamil nadu': '33', 'puducherry': '34', 'andaman and nicobar islands': '35', 'telangana': '36',
+  'andhra pradesh': '37', 'ladakh': '38',
+};
+
+const titleCase = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bAnd\b/g, 'and');
+
+/** Returns an error message when the GSTIN's state code does not belong to the selected state, else null. */
+export const checkGstinMatchesState = (gstin?: string, stateName?: string): string | null => {
+  const value = (gstin || '').trim().toUpperCase();
+  const state = (stateName || '').trim().toLowerCase();
+  if (!/^\d{2}/.test(value) || !state) return null;
+  const expected = GST_STATE_CODE_BY_NAME[state];
+  if (!expected) return null; // state not in the list (e.g. "Other"): nothing to compare
+  const actual = value.slice(0, 2);
+  // 25 was Daman & Diu before the 2020 merger; still valid for that UT
+  if (actual === expected || (expected === '26' && actual === '25')) return null;
+  const gstinState = Object.entries(GST_STATE_CODE_BY_NAME).find(([, code]) => code === actual)?.[0];
+  return `GSTIN starts with ${actual}${gstinState ? ` (${titleCase(gstinState)})` : ''}, but State is ${titleCase(state)} (code ${expected}). Correct the GSTIN or the State.`;
+};
+
 // 7. IFSC Validation
 export const validateIfsc = (raw?: string, required = false): ValidationResult => {
   const value = (raw || '').trim().toUpperCase();

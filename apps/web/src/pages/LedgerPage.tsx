@@ -327,9 +327,12 @@ export default function LedgerPage() {
   };
 
 
-  // Load statement
+  // Load statement. Only the newest request may update the screen: when the user clicks party A and then
+  // party B, a slow answer for A must not overwrite B's statement.
+  const statementRequestRef = useRef(0);
   const loadStatement = useCallback(
     async (partyId: string, fy: string) => {
+      const requestId = ++statementRequestRef.current;
       setLoadingStatement(true);
       setStatementError(null);
       try {
@@ -338,28 +341,31 @@ export default function LedgerPage() {
           partyId,
           financialYear: fy,
         });
+        if (requestId !== statementRequestRef.current) return;
         setStatement(res.data);
         if (res.data.lockedUntil !== undefined) {
           setLockedUntil(res.data.lockedUntil);
         }
       } catch (err: any) {
+        if (requestId !== statementRequestRef.current) return;
         console.error('Failed to load statement', err);
         setStatementError(
           err?.response?.data?.message ||
             'Failed to load statement for the selected party and year.'
         );
       } finally {
-        setLoadingStatement(false);
+        if (requestId === statementRequestRef.current) setLoadingStatement(false);
       }
     },
     [partyType]
   );
 
   useEffect(() => {
+    // Clear the previous party's statement first, so its address and credit period never show
+    // under the newly selected party while the new statement loads.
+    setStatement(null);
     if (selectedPartyId) {
       loadStatement(selectedPartyId, selectedFY);
-    } else {
-      setStatement(null);
     }
   }, [selectedPartyId, selectedFY, loadStatement]);
 

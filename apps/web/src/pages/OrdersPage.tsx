@@ -269,7 +269,10 @@ export default function OrdersPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-950 dark:text-white">Orders & Tax Invoicing</h1>
           <p className="text-slate-400 text-sm mt-0.5">
-            {orders.length} {orders.length === 1 ? 'order' : 'orders'} ({orders.filter((o) => o.status === 'confirmed').length} confirmed) with automated stock reservation & {user?.tenant?.state ? `${user.tenant.state} ` : ''}GST invoices
+            {/* Fix 2026-12-03: say "Loading orders…" instead of "0 orders (0 confirmed)" until the list arrives */}
+            {loading && orders.length === 0
+              ? 'Loading orders…'
+              : `${orders.length} ${orders.length === 1 ? 'order' : 'orders'} (${orders.filter((o) => o.status === 'confirmed').length} confirmed)`}{' '}with automated stock reservation & {user?.tenant?.state ? `${user.tenant.state} ` : ''}GST invoices
           </p>
         </div>
         {canCreate && (

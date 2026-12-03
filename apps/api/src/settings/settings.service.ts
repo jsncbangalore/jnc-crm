@@ -32,6 +32,28 @@ import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import { validateLogoField, hasValidImageMagicSignature, normalizeHttpsUrl } from '../common/shared-validation';
 
+/** GST state codes by state name (lower case). Kept in step with apps/web/src/utils/taxValidation.ts */
+const GST_STATE_CODE_BY_NAME: Record<string, string> = {
+  'jammu and kashmir': '01', 'himachal pradesh': '02', 'punjab': '03', 'chandigarh': '04',
+  'uttarakhand': '05', 'haryana': '06', 'delhi': '07', 'rajasthan': '08', 'uttar pradesh': '09',
+  'bihar': '10', 'sikkim': '11', 'arunachal pradesh': '12', 'nagaland': '13', 'manipur': '14',
+  'mizoram': '15', 'tripura': '16', 'meghalaya': '17', 'assam': '18', 'west bengal': '19',
+  'jharkhand': '20', 'odisha': '21', 'chhattisgarh': '22', 'madhya pradesh': '23', 'gujarat': '24',
+  'dadra and nagar haveli and daman and diu': '26', 'daman and diu': '26', 'dadra and nagar haveli': '26',
+  'maharashtra': '27', 'karnataka': '29', 'goa': '30', 'lakshadweep': '31', 'kerala': '32',
+  'tamil nadu': '33', 'puducherry': '34', 'andaman and nicobar islands': '35', 'telangana': '36',
+  'andhra pradesh': '37', 'ladakh': '38',
+};
+
+/** Error text when the GSTIN's state code does not belong to the State, else null. */
+function gstinStateMismatch(gstin: string, stateName: string): string | null {
+  const expected = GST_STATE_CODE_BY_NAME[stateName.trim().toLowerCase()];
+  if (!expected || !/^\d{2}/.test(gstin)) return null;
+  const actual = gstin.slice(0, 2);
+  if (actual === expected || (expected === '26' && actual === '25')) return null;
+  return `GSTIN starts with ${actual}, but State ${stateName} has GST state code ${expected}. Correct the GSTIN or the State.`;
+}
+
 export interface CompanyBrandingConfig {
   companyDisplayName: string;
   companyPhone: string;
@@ -497,6 +519,15 @@ export class SettingsService {
     const perms = await getEffectivePermissionsForUser(this.prisma, user);
     if (!isAdminOrSubAdminRole(user.role) && !canAccessPage(perms, 'branding', 'create_edit')) {
       throw new ForbiddenException('Only Administrators can update Company Invoicing & Tax Profile.');
+    }
+
+    // Fix 2026-12-03: the GSTIN's first two digits are its GST state code and must match the State,
+    // otherwise invoices print the wrong state and split CGST+SGST / IGST wrongly.
+    const gstinToSave = dto.gstin !== undefined ? String(dto.gstin || '').trim().toUpperCase() : undefined;
+    const stateToSave = dto.state !== undefined ? String(dto.state || '').trim() : undefined;
+    if (gstinToSave && stateToSave) {
+      const mismatch = gstinStateMismatch(gstinToSave, stateToSave);
+      if (mismatch) throw new BadRequestException({ message: [mismatch], fieldErrors: { gstin: mismatch } });
     }
 
     const updateData: any = {

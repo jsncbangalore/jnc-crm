@@ -645,6 +645,7 @@ export default function LeadsPage() {
               summary={boardData.summary}
               activeFilter={summaryBoxFilter}
               onSelectFilter={handleSummaryFilterSelect}
+              loading={loading}
             />
           </div>
         </div>

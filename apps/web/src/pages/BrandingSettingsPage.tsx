@@ -10,7 +10,7 @@ import {
 import { brandingApi, resolveFileUrl } from '../services/api';
 import { FormFeedback } from '../components/common/FormFeedback';
 import { normalizeHttpsUrl, isValidHttpsUrl } from '@crm/shared-validation';
-import { validatePan, validateGstin } from '../utils/taxValidation';
+import { validatePan, validateGstin, checkGstinMatchesState } from '../utils/taxValidation';
 import {
   compressLogoImage,
   compressSignatoryImage,
@@ -478,6 +478,10 @@ export default function BrandingSettingsPage() {
       const gstinRes = validateGstin(gstin, false, pan.trim() || undefined);
       if (!gstinRes.valid && gstinRes.error) {
         errors.gstin = gstinRes.error;
+      } else {
+        // Fix 2026-12-03: the GSTIN's state code must match the selected State
+        const mismatch = checkGstinMatchesState(gstin, state);
+        if (mismatch) errors.gstin = mismatch;
       }
     }
 
