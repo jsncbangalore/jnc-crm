@@ -549,7 +549,10 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
           doc.fillColor('#000000');
         }
 
-        const termsVal = (invoice.paymentTerms || (isDC ? 'Immediately' : 'Advance')).trim();
+        let termsVal = (invoice.paymentTerms || (isDC ? 'Immediately' : 'Advance')).trim();
+        // Older order invoices stored "Due on Receipt (Net 30 Days)": print just the credit period
+        const contradictoryNet = /due on receipt/i.test(termsVal) ? termsVal.match(/\(\s*net\s*(\d+)\s*days?\s*\)/i) : null;
+        if (contradictoryNet) termsVal = `Net ${contradictoryNet[1]} Days`;
         doc
           .font(fontBold)
           .fontSize(7)

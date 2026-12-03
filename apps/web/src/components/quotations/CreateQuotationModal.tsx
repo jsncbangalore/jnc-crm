@@ -123,6 +123,50 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
     }
   }, [isOpen]);
 
+  /**
+   * Put the lead's requested product into the first line (only while that line is still empty).
+   * A catalog SKU with the same name brings its code, HSN, GST rate and price; otherwise the line is a
+   * custom item priced at the lead's estimated value divided by its quantity.
+   */
+  const prefillLineFromLead = async (lead: Lead, isCancelled: () => boolean) => {
+    const productName = (lead.productName || '').trim();
+    if (!productName) return;
+    const quantity = Number(lead.quantity) > 0 ? Number(lead.quantity) : 1;
+    const estimate = Number(lead.estimatedValue) || 0;
+    const estimatedRate = estimate > 0 ? Math.round((estimate / quantity) * 100) / 100 : 0;
+
+    let sku: Sku | undefined;
+    try {
+      const res = await inventoryApi.getSkus();
+      const list: Sku[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
+      const wanted = productName.toLowerCase();
+      sku = list.find((s) => (s.name || '').trim().toLowerCase() === wanted);
+    } catch {
+      /* catalog unavailable: fall back to a custom line */
+    }
+    if (isCancelled()) return;
+
+    const catalogPrice = sku ? Number(sku.unitPrice) || 0 : 0;
+    const line: QuoteLineItem = {
+      ...DEFAULT_LINE,
+      skuId: sku?.id || '',
+      skuCode: sku?.skuCode || '',
+      name: sku?.name || productName,
+      hsnCode: sku?.hsnCode || '',
+      unit: lead.unit || sku?.packageType || 'NOS',
+      quantity,
+      unitPrice: catalogPrice > 0 ? catalogPrice : estimatedRate,
+      taxRate: sku?.taxRate ?? 18,
+      isCustom: !sku,
+      catalogPrice,
+    };
+    setLines((prev) => {
+      const untouched = prev.length === 1 && !prev[0].name.trim() && !(Number(prev[0].unitPrice) > 0);
+      return untouched ? [line] : prev;
+    });
+    setFormKey((k) => k + 1);
+  };
+
   // Fix 2026-12-03: prefill from the lead (previously the lead's details were only put in the URL and never used)
   useEffect(() => {
     if (!isOpen || !leadId) return;
@@ -141,6 +185,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
         if (lead.state) setDeliveryState(lead.state);
         if (lead.city) setDeliveryCity(lead.city);
         setFormKey((k) => k + 1);
+        prefillLineFromLead(lead, () => cancelled);
       })
       .catch(() => {
         /* lead not found or no access: leave the form empty */

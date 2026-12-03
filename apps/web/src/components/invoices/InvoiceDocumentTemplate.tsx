@@ -219,7 +219,17 @@ export default function InvoiceDocumentTemplate({
   const showRoundOff = !isDC && roundOffValue !== 0;
   const amountInWords = numberToIndianWords(isDC ? effectiveTotal : roundedTotal);
   const advancePercent = invoice.advancePercent || 50;
-  const advanceAmount = invoice.advanceAmount || Number(((effectiveTotal * advancePercent) / 100).toFixed(2));
+  // The milestone split must add up to the printed (rounded) Total. Older proformas stored an advance
+  // worked out from the unrounded total (e.g. 20,124.88 + 20,124.87 = 40,249.75 under a 40,250 Total).
+  const printedTotal = isDC ? effectiveTotal : roundedTotal;
+  const advanceAmount = Number(((printedTotal * advancePercent) / 100).toFixed(2));
+  const balanceAfterAdvance = Number((printedTotal - advanceAmount).toFixed(2));
+
+  // Invoices made from orders before 2026-12-03 stored "Due on Receipt (Net 30 Days)", which contradicts
+  // itself. Print just the credit period in that case.
+  const rawTerms = (invoice.paymentTerms || '').trim();
+  const contradictoryNet = /due on receipt/i.test(rawTerms) ? rawTerms.match(/\(\s*net\s*(\d+)\s*days?\s*\)/i) : null;
+  const displayPaymentTerms = contradictoryNet ? `Net ${contradictoryNet[1]} Days` : rawTerms;
 
   const hasAdvanceAdjusted = !isProforma && !isDC && !isCreditNote && Number(invoice.advanceAdjusted || 0) > 0;
   // BUG-06: the state name is the source of truth for the state code (Karnataka = 29). A stored code or the
@@ -446,7 +456,7 @@ export default function InvoiceDocumentTemplate({
                 <p><strong className="font-bold">1. Delivery Address : </strong>{invoice.deliveryAddress || ''}</p>
                 <p><strong className="font-bold">2. Delivery schedule : </strong>{invoice.deliverySchedule || 'As agreed'}</p>
                 <p><strong className="font-bold">3. Billing Address : </strong>{invoice.billingAddress || effectiveCompanyName}</p>
-                <p><strong className="font-bold">4. Payment : </strong>{invoice.paymentTerms || 'Advance'}</p>
+                <p><strong className="font-bold">4. Payment : </strong>{displayPaymentTerms || 'Advance'}</p>
                 <p><strong className="font-bold">5. GST : </strong>{profile?.gstin || ''}</p>
                 <p><strong className="font-bold">6. Place of Supply : </strong>{invoice.placeOfSupply || invoice.customerState || profile?.state || 'Karnataka'}</p>
               </div>
@@ -580,7 +590,7 @@ export default function InvoiceDocumentTemplate({
                         </td>
                         <td className="p-1.5 w-1/2 text-black">
                           <p className="font-bold text-black">Mode/ Terms of Payment:</p>
-                          <p className="font-semibold text-black">{invoice.paymentTerms || (isDC ? 'Immediately' : 'Advance')}</p>
+                          <p className="font-semibold text-black">{displayPaymentTerms || (isDC ? 'Immediately' : 'Advance')}</p>
                         </td>
                       </tr>
 
@@ -842,7 +852,7 @@ export default function InvoiceDocumentTemplate({
                           Balance {100 - advancePercent}% on Dispatch / Delivery
                         </td>
                         <td className="py-0.5 px-2 text-right font-sans tabular-nums font-semibold border-t border-black text-slate-700">
-                          {(effectiveTotal - advanceAmount).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          {balanceAfterAdvance.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
                     </>

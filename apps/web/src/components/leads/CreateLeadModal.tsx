@@ -260,7 +260,28 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
       queryMessage: true,
     });
 
-    return Object.keys(nextErrors).length === 0;
+    const ok = Object.keys(nextErrors).length === 0;
+    if (!ok) scrollToFirstError(nextErrors);
+    return ok;
+  };
+
+  // BUG-17: bring the first field with an error into view (the form scrolls inside the modal)
+  const FIELD_IDS: Record<string, string> = {
+    customerName: 'lead-customer-name',
+    customerPhone: 'lead-customer-phone',
+    customerEmail: 'customerEmail',
+    queryMessage: 'queryMessage',
+  };
+  const scrollToFirstError = (errs: Record<string, string>) => {
+    const firstKey = ['customerName', 'customerPhone', 'customerEmail', 'queryMessage'].find((k) => errs[k]);
+    if (!firstKey) return;
+    // wait for the error text to render before measuring
+    requestAnimationFrame(() => {
+      const el = document.getElementById(FIELD_IDS[firstKey]) || document.querySelector<HTMLElement>(`[name="${firstKey}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof (el as HTMLInputElement).focus === 'function') (el as HTMLInputElement).focus({ preventScroll: true });
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent, action: 'close' | 'add_another', forceSave = false) => {

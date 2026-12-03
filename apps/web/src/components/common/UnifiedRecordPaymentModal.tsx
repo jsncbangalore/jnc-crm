@@ -166,6 +166,9 @@ export default function UnifiedRecordPaymentModal({
 
   const [amountInput, setAmountInput] = useState<string>(defaultAmount ? String(defaultAmount) : '');
   const [isAmountFocused, setIsAmountFocused] = useState(false);
+  // BUG-19: the field is auto-focused before the amount arrives, so the select-on-focus can miss.
+  // Until the user types, the first click into the field selects the whole amount.
+  const amountSelectPendingRef = useRef(true);
   const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const { user } = useAuth();
   const canAddBankAccount = Boolean(
@@ -1115,15 +1118,26 @@ export default function UnifiedRecordPaymentModal({
                         setIsAmountFocused(true);
                         // BUG-19: select the whole amount so typing replaces it instead of mixing with "4,130.00"
                         const el = e.currentTarget;
+                        amountSelectPendingRef.current = true;
                         requestAnimationFrame(() => el.select());
                       }}
+                      onMouseUp={(e) => {
+                        // A click on an already-focused field fires no focus event: select here instead
+                        if (amountSelectPendingRef.current) {
+                          e.preventDefault();
+                          e.currentTarget.select();
+                          amountSelectPendingRef.current = false;
+                        }
+                      }}
                       onBlur={() => {
+                        amountSelectPendingRef.current = true;
                         setIsAmountFocused(false);
                         capAllocationsTo(toPaise(amountInput) + totalDeductionsPaise);
                       }}
                       onChange={(e) => {
                         // Typing always means "editing": never re-format mid-entry (that turned 2065 into 2.02)
                         setIsAmountFocused(true);
+                        amountSelectPendingRef.current = false;
                         const raw = e.target.value.replace(/,/g, '');
                         if (/^\d*\.?\d{0,2}$/.test(raw)) setAmountInput(raw);
                       }}
