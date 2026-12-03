@@ -8,7 +8,7 @@
 import React, { useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
-import AuthLoginForm from '../components/auth/AuthLoginForm';
+import AuthLoginForm, { isSignInExitHeld } from '../components/auth/AuthLoginForm';
 import { useAuth } from '../contexts/AuthContext';
 import { isPlatformOwner, getRoleRedirectPath } from '../utils/roles';
 import { clearStaleTabKeys } from '../utils/sessionSync';
@@ -24,7 +24,8 @@ export default function LoginPage() {
   }, []);
 
   // If already authenticated, redirect directly to user workspace
-  if (!isLoading && isAuthenticated && user) {
+  // (not while the sign-in exit animation is playing — the form navigates itself when it ends)
+  if (!isLoading && isAuthenticated && user && !isSignInExitHeld()) {
     const hasConflictBanner =
       typeof window !== 'undefined' && sessionStorage.getItem('crm_session_conflict_banner') === 'true';
     if (!hasConflictBanner) {

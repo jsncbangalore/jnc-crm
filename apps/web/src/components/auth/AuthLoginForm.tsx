@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Mail,
@@ -26,6 +26,12 @@ import { checkApiCompatibility } from '../../utils/versionCheck';
 import TwoFactorChallenge from '../common/TwoFactorChallenge';
 
 const glassStepCss = `@keyframes glassStepIn{from{opacity:0;filter:blur(8px);transform:translateY(8px)}to{opacity:1;filter:none;transform:none}} .glass-step{animation:glassStepIn .8s .1s ease-out both}`;
+
+// While the after-sign-in animation plays, the login page must not jump to the app on its own
+// (it redirects as soon as the user is authenticated). The form sets this while a sign-in is in flight
+// and navigates itself when the animation ends.
+let signInExitHeld = false;
+export const isSignInExitHeld = () => signInExitHeld;
 
 export interface AuthLoginFormProps {
   portal: 'company' | 'platform';
@@ -56,19 +62,77 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
     return () => {
       glassTimersRef.current.forEach((id) => window.clearTimeout(id));
       glassTimersRef.current = [];
+      signInExitHeld = false;
     };
   }, []);
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // Measure the card so the corner wedges know where its centre is.
+  const prepGlassCard = (): { card: HTMLElement; chip: HTMLElement | null } | null => {
+    const card = document.querySelector<HTMLElement>('[data-glass-card]');
+    if (!card) return null;
+    card.style.setProperty('--glass-cx', (card.offsetWidth / 2 - 32) + 'px');
+    card.style.setProperty('--glass-cy', (card.offsetHeight / 2 - 32) + 'px');
+    return { card, chip: card.querySelector<HTMLElement>('[data-glass-chip]') };
+  };
+
+  // Page-load intro: card starts closed with the blue square pulsing in the middle, then opens.
+  useLayoutEffect(() => {
+    if (prefersReducedMotion()) return;
+    const g = prepGlassCard();
+    if (!g) return;
+    const { card, chip } = g;
+    card.classList.add('glass-intro');
+    chip?.classList.add('glass-chip-on');
+    const t = window.setTimeout(() => {
+      chip?.classList.remove('glass-chip-on');
+      card.classList.remove('glass-intro');
+      void card.offsetWidth;
+      card.classList.add('glass-opening');
+      // keep keyboard users in the email field once the form is visible
+      identifierRef.current?.focus();
+    }, 700);
+    glassTimersRef.current.push(t);
+    return () => {
+      window.clearTimeout(t);
+      card.classList.remove('glass-intro');
+      chip?.classList.remove('glass-chip-on');
+    };
+    // run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // After a successful sign-in: content blurs out, corners meet, blue square pulses, then the app opens.
+  const finishSignIn = (destination: string, options?: { replace?: boolean }) => {
+    glassTimersRef.current.forEach((id) => window.clearTimeout(id));
+    glassTimersRef.current = [];
+    const g = prefersReducedMotion() ? null : prepGlassCard();
+    if (!g) {
+      signInExitHeld = false;
+      navigate(destination, options);
+      return;
+    }
+    const { card, chip } = g;
+    card.classList.remove('glass-opening', 'glass-intro');
+    card.classList.add('glass-closing');
+    const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 600);
+    const t2 = window.setTimeout(() => {
+      signInExitHeld = false;
+      navigate(destination, options);
+    }, 1500);
+    glassTimersRef.current.push(t1, t2);
+  };
 
   // Glass transition: content blurs out, corners meet in the middle, blue square pulses, new step opens.
   const goStep = (next: Step) => {
     glassTimersRef.current.forEach((id) => window.clearTimeout(id));
     glassTimersRef.current = [];
     if (next === step) return setStepNow(next);
-    const card = document.querySelector<HTMLElement>('[data-glass-card]');
-    if (!card) return setStepNow(next);
-    const chip = card.querySelector<HTMLElement>('[data-glass-chip]');
-    card.style.setProperty('--glass-cx', (card.offsetWidth / 2 - 32) + 'px');
-    card.style.setProperty('--glass-cy', (card.offsetHeight / 2 - 32) + 'px');
+    const g = prefersReducedMotion() ? null : prepGlassCard();
+    if (!g) return setStepNow(next);
+    const { card, chip } = g;
     card.classList.remove('glass-opening');
     card.classList.add('glass-closing');
     const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 900);
@@ -319,6 +383,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
     }
 
     setLoading(true);
+    signInExitHeld = !prefersReducedMotion();
     try {
       let result: any;
       if (isPlatform) {
@@ -362,8 +427,9 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
 
       const user = result as any;
       const destination = user.redirectPath || (isPlatform ? '/platform/companies' : getRoleRedirectPath(user));
-      navigate(destination, { replace: true });
+      finishSignIn(destination, { replace: true });
     } catch (err: any) {
+      signInExitHeld = false;
       setPassword('');
       if (err?.response?.status === 429) {
         const retryHeader = err?.response?.headers?.['retry-after'];
@@ -402,6 +468,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
 
     setLoading(true);
     setError('');
+    signInExitHeld = !prefersReducedMotion();
     try {
       const result = await selectCompany(selectionToken, selectedCompanyCode);
 
@@ -426,8 +493,9 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
 
       const user = result as any;
       const destination = user.redirectPath || (isPlatform ? '/platform/companies' : getRoleRedirectPath(user));
-      navigate(destination, { replace: true });
+      finishSignIn(destination, { replace: true });
     } catch (err: any) {
+      signInExitHeld = false;
       setPassword('');
       if (err?.response?.status === 429) {
         const retryHeader = err?.response?.headers?.['retry-after'];
@@ -539,7 +607,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         allowedMethods={twoFactorData.methods}
         portal={portal}
         twoFactorGracePeriod={twoFactorData.twoFactorGracePeriod}
-        onSuccess={(destination) => navigate(destination)}
+        onSuccess={(destination) => finishSignIn(destination)}
         onBack={() => {
           goStep('login');
           setError('');
@@ -556,7 +624,7 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         portal={portal}
         forcedSetup={true}
         setupToken={setupToken}
-        onSuccess={(destination) => navigate(destination)}
+        onSuccess={(destination) => finishSignIn(destination)}
         onBack={() => {
           try {
             sessionStorage.removeItem('crm_pending_forced_setup');

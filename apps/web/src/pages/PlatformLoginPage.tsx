@@ -8,7 +8,7 @@
 import React, { useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
-import AuthLoginForm from '../components/auth/AuthLoginForm';
+import AuthLoginForm, { isSignInExitHeld } from '../components/auth/AuthLoginForm';
 import { useAuth } from '../contexts/AuthContext';
 import { isPlatformOwner } from '../utils/roles';
 import { clearStaleTabKeys } from '../utils/sessionSync';
@@ -22,7 +22,7 @@ export default function PlatformLoginPage() {
   }, []);
 
   // If already authenticated, redirect directly to platform portal
-  if (!isLoading && isAuthenticated && user) {
+  if (!isLoading && isAuthenticated && user && !isSignInExitHeld()) {
     const hasConflictBanner =
       typeof window !== 'undefined' && sessionStorage.getItem('crm_session_conflict_banner') === 'true';
     if (!hasConflictBanner) {
