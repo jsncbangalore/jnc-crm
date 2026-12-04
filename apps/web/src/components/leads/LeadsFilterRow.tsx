@@ -89,7 +89,7 @@ export const LeadsFilterRow: React.FC<LeadsFilterRowProps> = ({
   };
 
   return (
-    <div className="h-9 px-3 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#141722] flex items-center justify-between gap-2 shrink-0 select-none text-xs">
+    <div className="min-h-9 py-1 px-3 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#141722] flex flex-wrap items-center justify-between gap-2 shrink-0 select-none text-xs">
       {/* ─── LEFT: Search Box ─────────────────────────────────────────────── */}
       <div className="relative flex-1 max-w-xs min-w-[140px]">
         <Search
@@ -321,8 +321,8 @@ export const LeadsFilterRow: React.FC<LeadsFilterRowProps> = ({
           </button>
         </div>
 
-        {/* Density Toggle: Compact / Comfortable */}
-        <div className="flex items-center bg-slate-100 dark:bg-[#1E2230] p-0.5 rounded-md border border-slate-200 dark:border-[#2A3042]">
+        {/* Density Toggle: Compact / Comfortable (not on phones) */}
+        <div className="hidden md:flex items-center bg-slate-100 dark:bg-[#1E2230] p-0.5 rounded-md border border-slate-200 dark:border-[#2A3042]">
           <button
             type="button"
             onClick={() => onDensityChange('compact')}

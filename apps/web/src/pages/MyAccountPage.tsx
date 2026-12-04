@@ -39,7 +39,6 @@ import {
   Copy,
   Download,
   X,
-  ArrowLeft,
   ArrowRight,
   Cookie,
   Sliders,
@@ -856,27 +855,6 @@ export default function MyAccountPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {['administrator', 'tenant_admin', 'admin'].includes(user?.role || '') && (
-            <button
-              type="button"
-              onClick={() => navigate('/settings/branding')}
-              className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5 cursor-pointer font-bold"
-              title="Open Company Branding, GST & Bank Settlement Account"
-            >
-              <Building2 size={13} className="text-crm-teal" />
-              <span>Company Branding & GST</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="btn-ghost text-xs px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-1.5 cursor-pointer font-bold"
-          >
-            <ArrowLeft size={13} />
-            <span>Dashboard</span>
-          </button>
-        </div>
       </div>
 
       {/* Tabs Bar */}
@@ -1013,19 +991,6 @@ export default function MyAccountPage() {
                       {companyProfile?.bankName || (user?.tenant as any)?.bankName} {(companyProfile?.bankAccountNumber || (user?.tenant as any)?.bankAccountNumber) ? `••••${String(companyProfile?.bankAccountNumber || (user?.tenant as any)?.bankAccountNumber).slice(-4)}` : ''}
                     </p>
                   </div>
-                )}
-                {['administrator', 'tenant_admin', 'admin'].includes(user?.role || '') && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/settings/branding')}
-                    className="w-full mt-2 text-xs font-semibold py-1.5 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-crm-blue/10 hover:text-crm-blue transition-colors flex items-center justify-between cursor-pointer text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Building2 size={12} className="text-crm-teal" />
-                      <span>Company Settings</span>
-                    </span>
-                    <ArrowRight size={12} />
-                  </button>
                 )}
               </div>
             </div>

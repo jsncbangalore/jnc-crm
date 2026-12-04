@@ -82,7 +82,7 @@ export const LeadsSummaryStrip: React.FC<LeadsSummaryStripProps> = ({
 
   return (
     <div
-      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+      className="flex flex-wrap items-center gap-1.5 py-0.5"
       role="toolbar"
       aria-label="Leads summary filters"
     >

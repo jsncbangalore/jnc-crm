@@ -190,13 +190,21 @@ export default function LeadsPage() {
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const [setupModalView, setSetupModalView] = useState<'indiamart' | 'website' | 'whatsapp' | 'routing' | 'pipeline' | null>(null);
 
-  // Window width tracking for responsive column rendering (< 1280px merged closed, < 1024px tabs)
+  // Board layout follows the width the page really gets (the side menu and page padding take part of the window).
+  // The numbers below are window widths the board was designed for; page width = window width - 48px padding.
+  const pageRef = useRef<HTMLDivElement | null>(null);
   const [windowWidth, setWindowWidth] = useState<number>(() => (typeof window !== 'undefined' ? window.innerWidth : 1366));
 
   useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    const el = pageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      const handleResize = () => setWindowWidth(window.innerWidth);
+      window.addEventListener('resize', handleResize);
+      return () => window.removeEventListener('resize', handleResize);
+    }
+    const ro = new ResizeObserver(([entry]) => setWindowWidth(Math.round(entry.contentRect.width) + 48));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   // Handle Quick Menu action & filter query parameters
@@ -597,11 +605,11 @@ export default function LeadsPage() {
   };
 
   return (
-    <div className="h-[calc(100vh-theme(spacing.16))] max-h-[calc(100vh-theme(spacing.16))] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#0F1117] select-none text-slate-900 dark:text-white">
+    <div ref={pageRef} className="h-[calc(100vh-theme(spacing.16))] max-h-[calc(100vh-theme(spacing.16))] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#0F1117] select-none text-slate-900 dark:text-white">
       {/* ─── 1. TOP ROW (~40px, One Line) (Requirement 2) ────────────────── */}
-      <div className="h-10 px-3 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] flex items-center justify-between gap-3 shrink-0 select-none">
+      <div className="min-h-10 py-1.5 px-3 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0 select-none">
         {/* Title, Main Tabs & Summary Strip */}
-        <div className="flex items-center gap-3 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           <h1 className="text-sm font-bold text-slate-900 dark:text-white shrink-0 tracking-tight">
             Leads
           </h1>
@@ -640,7 +648,7 @@ export default function LeadsPage() {
           </div>
 
           {/* Strip of Compact Clickable Summary Boxes */}
-          <div className="hidden md:block overflow-hidden">
+          <div className="hidden md:block min-w-0">
             <LeadsSummaryStrip
               summary={boardData.summary}
               activeFilter={summaryBoxFilter}
@@ -738,7 +746,7 @@ export default function LeadsPage() {
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2">
             {/* Tablet/Mobile Stages Tabs (< 1024px) (Requirement 4) */}
             {windowWidth < 1024 && (
-              <div className="flex items-center gap-1 overflow-x-auto pb-2 shrink-0 no-scrollbar">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 pb-2 shrink-0">
                 {STAGES_CONFIG.map((st) => {
                   const isSel = activeStageTab === st.id;
                   const stData = filteredBoardStages[st.id] || { count: 0, totalValue: 0 };
@@ -747,14 +755,14 @@ export default function LeadsPage() {
                       key={st.id}
                       type="button"
                       onClick={() => setActiveStageTab(st.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 flex items-center gap-1.5 border transition-all ${
+                      className={`min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-1.5 border transition-all ${
                         isSel
                           ? `${st.badgeBg} border-current shadow-xs`
                           : 'border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] text-slate-600 dark:text-slate-400'
                       }`}
                     >
-                      <span>{st.label}</span>
-                      <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-black/10">
+                      <span className="text-left leading-tight">{st.label}</span>
+                      <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-black/10">
                         {stData.count}
                       </span>
                     </button>
@@ -977,7 +985,7 @@ export default function LeadsPage() {
                         className="w-11 min-w-[44px] h-full rounded-xl border border-dashed border-slate-300 dark:border-[#2A3042] bg-slate-100/50 dark:bg-[#141722]/50 hover:bg-slate-200/60 dark:hover:bg-slate-800/40 cursor-pointer flex flex-col items-center justify-between py-3 transition-all shrink-0 select-none"
                       >
                         <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: stage.color }} />
-                        <span className="text-[11px] font-bold text-slate-500 [writing-mode:vertical-rl] rotate-180 tracking-wide uppercase">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 [writing-mode:vertical-rl] rotate-180 tracking-wide uppercase">
                           {stage.label}
                         </span>
                         <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-[10px] font-bold flex items-center justify-center text-slate-600 dark:text-slate-400">
