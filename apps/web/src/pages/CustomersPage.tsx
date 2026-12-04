@@ -59,6 +59,11 @@ export default function CustomersPage() {
   const [error, setError] = useState<any>(null);
 
   const [search, setSearch] = useState('');
+  // Opened from the top search bar (?search=...): show that word in this page's search box
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term !== null) setSearch(term);
+  }, [searchParams]);
   const [filterType, setFilterType] = useState<'all' | 'registered' | 'unregistered' | 'archived'>('all');
   const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
 

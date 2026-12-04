@@ -91,12 +91,14 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
       card.classList.remove('glass-intro');
       void card.offsetWidth;
       card.classList.add('glass-opening');
-      // keep keyboard users in the email field once the form is visible
-      identifierRef.current?.focus();
-    }, 700);
-    glassTimersRef.current.push(t);
+    }, 650);
+    // keep keyboard users in the email field once the card has finished opening
+    // (focusing mid-animation can scroll/jump the page and make the opening stutter)
+    const tFocus = window.setTimeout(() => identifierRef.current?.focus({ preventScroll: true }), 1450);
+    glassTimersRef.current.push(t, tFocus);
     return () => {
       window.clearTimeout(t);
+      window.clearTimeout(tFocus);
       card.classList.remove('glass-intro');
       chip?.classList.remove('glass-chip-on');
     };
@@ -116,6 +118,8 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
     }
     const { card, chip } = g;
     card.classList.remove('glass-opening', 'glass-intro');
+    // commit the "open" state first, otherwise the corners jump to the middle instead of sliding
+    void card.offsetWidth;
     card.classList.add('glass-closing');
     const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 600);
     const t2 = window.setTimeout(() => {
@@ -134,8 +138,9 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
     if (!g) return setStepNow(next);
     const { card, chip } = g;
     card.classList.remove('glass-opening');
+    void card.offsetWidth; // commit the open state so the corners slide instead of jumping
     card.classList.add('glass-closing');
-    const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 900);
+    const t1 = window.setTimeout(() => chip?.classList.add('glass-chip-on'), 600);
     const t2 = window.setTimeout(() => {
       setStepNow(next);
       chip?.classList.remove('glass-chip-on');
@@ -278,10 +283,8 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
         (typeof document !== 'undefined' && (document.cookie.includes('crm_session_active') || document.cookie.includes('crm_platform_session_active')))
       );
 
-      if (hadSession && (expiredParam || storedExpired)) {
-        setError(storedExpired || 'Your session expired, please sign in');
-      } else if (expiredParam && !hadSession) {
-        // First visit or direct link without prior session: clean URL and show plain login page
+      // Session-ended messages are no longer shown: just clean the URL and show the plain login page
+      if (expiredParam || (hadSession && storedExpired)) {
         params.delete('expired');
         const cleanQuery = params.toString();
         const cleanUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '');

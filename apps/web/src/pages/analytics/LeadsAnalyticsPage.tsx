@@ -23,6 +23,7 @@ import {
   Tooltip,
 } from 'recharts';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 const SOURCE_COLORS: Record<string, string> = {
@@ -45,6 +46,8 @@ export default function LeadsAnalyticsPage() {
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'month'>('7d');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qSources, setQSources] = useState('');
+  const [qRecentLeads, setQRecentLeads] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchAnalytics = useCallback(async (isManual = false) => {
@@ -244,6 +247,10 @@ export default function LeadsAnalyticsPage() {
                 <span className="text-xs font-bold text-slate-500">{sources.length} Channels</span>
               </div>
 
+              <div className="flex items-center gap-2">
+                <TableSearch value={qSources} onChange={setQSources} placeholder="Search sources…" />
+                {qSources && <span className="text-[11px] text-slate-500">{sources.filter((r: any) => matchesSearch(r, qSources)).length} found</span>}
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
@@ -255,7 +262,7 @@ export default function LeadsAnalyticsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                    {sources.map((src: any) => (
+                    {sources.filter((r: any) => matchesSearch(r, qSources)).map((src: any) => (
                       <tr key={src.source} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-2.5 px-3 flex items-center gap-2">
                           <span
@@ -326,6 +333,10 @@ export default function LeadsAnalyticsPage() {
               </Link>
             </div>
 
+            <div className="flex items-center gap-2">
+              <TableSearch value={qRecentLeads} onChange={setQRecentLeads} placeholder="Search leads…" />
+              {qRecentLeads && <span className="text-[11px] text-slate-500">{recentLeads.filter((r: any) => matchesSearch(r, qRecentLeads)).length} found</span>}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -339,7 +350,7 @@ export default function LeadsAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {recentLeads.map((ld: any) => (
+                  {recentLeads.filter((r: any) => matchesSearch(r, qRecentLeads)).map((ld: any) => (
                     <tr key={ld.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 font-mono font-bold text-blue-600 dark:text-blue-400">
                         {ld.leadNumber}

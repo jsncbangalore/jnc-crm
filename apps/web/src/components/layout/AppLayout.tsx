@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Outlet, useNavigate, Link } from 'react-router-dom';
 import Navbar from './Navbar';
 import MobileDock from './MobileDock';
+import SideNav from './SideNav';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
@@ -128,7 +129,11 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0F1117] text-slate-900 dark:text-slate-100 overflow-x-hidden pb-16 lg:pb-0">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-[#0F1117] text-slate-900 dark:text-slate-100">
+      {/* ─── SIDE MENU (tablet: icons, desktop: full) ───── */}
+      <SideNav />
+
+      <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden pb-16 md:pb-0">
       {/* ─── SESSION EXPIRED BANNER ───── */}
       {sessionExpired && <SessionExpiredBanner />}
 
@@ -164,25 +169,18 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
         </div>
       )}
 
-      {/* Mobile-only slim top bar — permanent brand */}
-      <div className="lg:hidden flex items-center justify-between px-4 py-2.5 bg-white/95 dark:bg-[#181B26]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#2A3042] sticky top-0 z-40 shrink-0">
-        <div className="flex items-center gap-2">
-          <BrandLogo size={28} variant="icon" />
-          <span className="text-xs font-bold text-slate-900 dark:text-white tracking-tight">
-            {PRODUCT_NAME}
-          </span>
-        </div>
-      </div>
-
       <Navbar />
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
-        <div className="p-3 sm:p-5 lg:p-6 max-w-[1700px] mx-auto w-full min-w-0 overflow-x-hidden">
+        <div className="p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto w-full min-w-0 overflow-x-hidden">
           {children || <Outlet />}
         </div>
       </main>
 
-      {/* ─── GLOBAL SHARED FOOTER (Signed-in: clean copyright only, no cookie links) ── */}
-      <Footer mobileDockOffset={true} showCookieLinks={false} />
+      {/* ─── FOOTER (tablet/desktop; on phones it is inside the More sheet) ── */}
+      <div className="hidden md:block">
+        <Footer showCookieLinks={false} />
+      </div>
+      </div>
 
       {/* ─── NATIVE SMARTPHONE BOTTOM NAVIGATION DOCK ─────────────────────── */}
       <MobileDock />

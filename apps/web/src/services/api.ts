@@ -681,18 +681,14 @@ export const handleSessionExpired = (isPlatform: boolean = false) => {
     }
   }
 
-  // Dispatch session-expired event so the banner can show a countdown before redirect
+  // Session ended: let the auth context sign out and redirect quietly (no message shown)
   if (typeof window !== 'undefined' && hadSession && !isPublicRoute(window.location.pathname)) {
-    try {
-      sessionStorage.setItem('crm_session_expired', 'Your session ended. Please sign in again');
-      sessionStorage.setItem('crm_session_notice', 'Your session ended. Please sign in again');
-    } catch {}
     window.dispatchEvent(new CustomEvent('crm:session-expired', { detail: { isPlatform } }));
-    return; // Let the banner handle the redirect after countdown
+    return;
   }
 
   if (typeof window !== 'undefined' && !isPublicRoute(window.location.pathname)) {
-    window.location.href = '/?notice=' + encodeURIComponent('Your session ended. Please sign in again');
+    window.location.href = '/';
   }
 };
 
@@ -1964,19 +1960,24 @@ export const activitiesApi = {
   assignMembers: (projectId: string, memberIds: string[]) =>
     api.post(`/activities/projects/${projectId}/assign`, { memberIds }),
 
-  listLogs: (projectId: string) => api.get(`/activities/projects/${projectId}/logs`),
-  uploadLog: (projectId: string, formData: FormData) =>
-    api.post(`/activities/projects/${projectId}/logs/upload`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+  // Typed daily work rows. The server sets the person (you) and the date (today, India time).
+  listEntries: (params: { projectId?: string; from?: string; to?: string; userId?: string; mine?: boolean }) =>
+    api.get('/activities/entries', {
+      params: { ...params, mine: params.mine === undefined ? undefined : String(params.mine) },
     }),
+  createEntry: (projectId: string, data: { workDone: string; hours: number; status?: string; remarks?: string }) =>
+    api.post(`/activities/projects/${projectId}/entries`, data),
+  /** Your own row for today in your own folder; the project is optional. */
+  createMyEntry: (data: { workDone: string; hours: number; status?: string; remarks?: string; projectId?: string }) =>
+    api.post('/activities/entries', data),
+  updateEntry: (id: string, data: { workDone?: string; hours?: number; status?: string; remarks?: string }) =>
+    api.put(`/activities/entries/${id}`, data),
+  deleteEntry: (id: string) => api.delete(`/activities/entries/${id}`),
+
+  // Earlier Excel uploads: read-only now
+  listLogs: (projectId: string) => api.get(`/activities/projects/${projectId}/logs`),
   deleteLog: (projectId: string, logId: string) =>
     api.delete(`/activities/projects/${projectId}/logs/${logId}`),
-
-  getTodayTemplate: () => api.get('/activities/daily-activities/template'),
-  uploadTodayTemplate: (formData: FormData) =>
-    api.post('/activities/daily-activities/template/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
 };
 
 // ─── Webhooks & Ingestion Configuration ─────────────────────────────────────

@@ -6,10 +6,8 @@ import {
   Delete,
   Param,
   Body,
+  Query,
   UseGuards,
-  UseInterceptors,
-  UploadedFile,
-  BadRequestException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
@@ -18,10 +16,14 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { ScopedUser } from '../auth/scoping.service';
 import { ActivitiesService } from './activities.service';
 import { PageAccess } from '../auth/page-access.decorator';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { CreateProjectDto, UpdateProjectDto, AssignMembersDto, UploadLogDto } from './dto/project.dto';
-import { validateUploadedFile } from '../common/file-validator';
-import { parseExcelSafely } from '../common/safe-excel-parser';
+import {
+  CreateProjectDto,
+  UpdateProjectDto,
+  AssignMembersDto,
+  CreateWorkEntryDto,
+  UpdateWorkEntryDto,
+  ListWorkEntriesQueryDto,
+} from './dto/project.dto';
 
 @Controller('activities')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -48,21 +50,6 @@ import { parseExcelSafely } from '../common/safe-excel-parser';
 export class ActivitiesController {
   constructor(private readonly activitiesService: ActivitiesService) {}
 
-  @Get('daily-activities/template')
-  async getTodayTemplate(@CurrentUser() user: ScopedUser) {
-    return this.activitiesService.getTodayTemplate(user);
-  }
-
-  @Post('daily-activities/template/upload')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
-  async uploadTodayTemplate(
-    @UploadedFile() file: Express.Multer.File | undefined,
-    @Body() body: any,
-    @CurrentUser() user: ScopedUser,
-  ) {
-    return this.activitiesService.uploadTodayTemplate(user, file, body);
-  }
-
   // ─── Projects ────────────────────────────────────────────────────────────────
 
   @Get('projects')
@@ -71,10 +58,7 @@ export class ActivitiesController {
   }
 
   @Post('projects')
-  async createProject(
-    @Body() body: CreateProjectDto,
-    @CurrentUser() user: ScopedUser,
-  ) {
+  async createProject(@Body() body: CreateProjectDto, @CurrentUser() user: ScopedUser) {
     return this.activitiesService.createProject(user, body);
   }
 
@@ -92,7 +76,7 @@ export class ActivitiesController {
     return this.activitiesService.deleteProject(user, id);
   }
 
-  // ─── Developer & Lead Assignment ─────────────────────────────────────────────
+  // ─── Member Assignment ───────────────────────────────────────────────────────
 
   @Get('assignable-users')
   async getAssignableUsers(@CurrentUser() user: ScopedUser) {
@@ -108,56 +92,47 @@ export class ActivitiesController {
     return this.activitiesService.assignMembers(user, projectId, body.memberIds || []);
   }
 
-  // ─── Daily Logs ───────────────────────────────────────────────────────────────
+  // ─── Daily Work Entries (typed rows; your own, today only) ────────────────────
+
+  @Get('entries')
+  async listEntries(@Query() query: ListWorkEntriesQueryDto, @CurrentUser() user: ScopedUser) {
+    return this.activitiesService.listEntries(user, query);
+  }
+
+  /** Your own work row for today, in your own folder; the project is optional. */
+  @Post('entries')
+  async createMyEntry(@Body() body: CreateWorkEntryDto, @CurrentUser() user: ScopedUser) {
+    return this.activitiesService.createEntry(user, body.projectId || null, body);
+  }
+
+  @Post('projects/:projectId/entries')
+  async createEntry(
+    @Param('projectId') projectId: string,
+    @Body() body: CreateWorkEntryDto,
+    @CurrentUser() user: ScopedUser,
+  ) {
+    return this.activitiesService.createEntry(user, projectId, body);
+  }
+
+  @Put('entries/:id')
+  async updateEntry(
+    @Param('id') id: string,
+    @Body() body: UpdateWorkEntryDto,
+    @CurrentUser() user: ScopedUser,
+  ) {
+    return this.activitiesService.updateEntry(user, id, body);
+  }
+
+  @Delete('entries/:id')
+  async deleteEntry(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.activitiesService.deleteEntry(user, id);
+  }
+
+  // ─── Earlier Excel uploads (read-only; uploading is no longer possible) ───────
 
   @Get('projects/:projectId/logs')
   async listLogs(@Param('projectId') projectId: string, @CurrentUser() user: ScopedUser) {
     return this.activitiesService.listLogs(user, projectId);
-  }
-
-  @Post('projects/:projectId/logs')
-  async createDailyLog(
-    @Param('projectId') projectId: string,
-    @Body() body: UploadLogDto,
-    @CurrentUser() user: ScopedUser,
-  ) {
-    const taskSummary = body?.taskSummary || '';
-    if (!taskSummary.trim()) {
-      throw new BadRequestException('Please enter a task summary.');
-    }
-    return this.activitiesService.createLog(user, projectId, {
-      taskSummary,
-      records: [],
-    });
-  }
-
-  @Post('projects/:projectId/logs/upload')
-
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
-  async uploadLog(
-    @Param('projectId') projectId: string,
-    @UploadedFile() file: Express.Multer.File | undefined,
-    @Body() body: UploadLogDto,
-    @CurrentUser() user: ScopedUser,
-  ) {
-    const taskSummary = body?.taskSummary || '';
-    if (!file && (!taskSummary || !taskSummary.trim())) {
-      throw new BadRequestException('Please enter a summary or select a file to upload.');
-    }
-
-    let records: any[] = [];
-    let fileName: string | undefined = undefined;
-
-    if (file) {
-      records = parseExcelSafely(file, { maxSizeBytes: 20 * 1024 * 1024, maxRows: 5000, maxColumns: 100 });
-      fileName = file.originalname;
-    }
-
-    return this.activitiesService.createLog(user, projectId, {
-      fileName,
-      taskSummary,
-      records,
-    });
   }
 
   @Delete('projects/:projectId/logs/:logId')

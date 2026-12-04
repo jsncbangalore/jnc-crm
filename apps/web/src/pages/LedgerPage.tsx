@@ -798,7 +798,7 @@ export default function LedgerPage() {
                 onClick={() => setShowMoreMenu((prev) => !prev)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold shadow-sm transition"
               >
-                <span>More</span>
+                <span>Actions</span>
                 {lockedUntil && (
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                 )}

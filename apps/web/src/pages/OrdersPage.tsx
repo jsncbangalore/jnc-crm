@@ -599,16 +599,6 @@ export default function OrdersPage() {
             onRetry={fetchOrders}
             emptyTitle="No orders found"
             emptySubtitle="No orders found matching the filter criteria. Confirm an order to generate GST invoices."
-            emptyAction={
-              canCreate ? (
-                <button type="button"
-                  onClick={() => setShowCreateModal(true)}
-                  className="btn-primary text-xs gap-1.5"
-                >
-                  <Plus size={14} /> New Order
-                </button>
-              ) : undefined
-            }
             cardRenderer={renderOrderCard}
             renderDetailRow={(order) =>
               expandedOrderId === order.id ? (

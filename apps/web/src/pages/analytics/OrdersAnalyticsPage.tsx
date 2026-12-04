@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 function formatRupees(val: number) {
@@ -23,6 +24,7 @@ export default function OrdersAnalyticsPage() {
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'month'>('7d');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qRecentOrders, setQRecentOrders] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchAnalytics = useCallback(async (isManual = false) => {
@@ -214,6 +216,10 @@ export default function OrdersAnalyticsPage() {
               </Link>
             </div>
 
+            <div className="flex items-center gap-2">
+              <TableSearch value={qRecentOrders} onChange={setQRecentOrders} placeholder="Search orders…" />
+              {qRecentOrders && <span className="text-[11px] text-slate-500">{recentOrders.filter((r: any) => matchesSearch(r, qRecentOrders)).length} found</span>}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -227,7 +233,7 @@ export default function OrdersAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {recentOrders.map((ord: any) => (
+                  {recentOrders.filter((r: any) => matchesSearch(r, qRecentOrders)).map((ord: any) => (
                     <tr key={ord.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">
                         {ord.orderNumber}

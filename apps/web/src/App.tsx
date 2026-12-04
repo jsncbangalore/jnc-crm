@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { useAllowedPages } from './hooks/useAllowedPages';
 import AppLayout from './components/layout/AppLayout';
 import StandaloneLayout from './components/layout/StandaloneLayout';
-import StandalonePageShell from './components/layout/StandalonePageShell';
+import SettingsLayout from './components/layout/SettingsLayout';
 import TeamPageGuard from './components/layout/TeamPageGuard';
 import ForcePasswordResetPage from './pages/ForcePasswordResetPage';
 import { isPlatformOwner, getRoleRedirectPath } from './utils/roles';
@@ -274,70 +274,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/users"
-        element={
-          <ProtectedRoute>
-            <TeamPageGuard pageKey={['users', 'teams']}>
-              <CrmRouteGuard>
-                <StandalonePageShell title="User Accounts & Access Teams">
-                  <UsersPage />
-                </StandalonePageShell>
-              </CrmRouteGuard>
-            </TeamPageGuard>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/teams"
-        element={<Navigate to="/users?tab=teams" replace />}
-      />
-      <Route
-        path="/audit-logs"
-        element={
-          <ProtectedRoute>
-            <TeamPageGuard pageKey="audit_logs">
-              <CrmRouteGuard>
-                <StandalonePageShell title="Security & Audit Logs">
-                  <AuditLogsPage />
-                </StandalonePageShell>
-              </CrmRouteGuard>
-            </TeamPageGuard>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/security-logs"
-        element={<Navigate to="/audit-logs" replace />}
-      />
-      <Route
-        path="/settings/branding"
-        element={
-          <ProtectedRoute>
-            <TeamPageGuard pageKey="branding">
-              <CrmRouteGuard>
-                <StandalonePageShell title="Company Branding, GST & Banking">
-                  <BrandingSettingsPage />
-                </StandalonePageShell>
-              </CrmRouteGuard>
-            </TeamPageGuard>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/settings/mail"
-        element={
-          <ProtectedRoute>
-            <TeamPageGuard pageKey="mail_settings">
-              <CrmRouteGuard>
-                <StandalonePageShell title="Mail Accounts">
-                  <MailAccountsPage />
-                </StandalonePageShell>
-              </CrmRouteGuard>
-            </TeamPageGuard>
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/teams" element={<Navigate to="/users?tab=teams" replace />} />
+      <Route path="/security-logs" element={<Navigate to="/audit-logs" replace />} />
       <Route
         path="/settings/mail-accounts"
         element={<Navigate to="/settings/mail" replace />}
@@ -393,7 +331,15 @@ function AppRoutes() {
 
 
         <Route path="/daily-activities" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><DailyActivitiesPage /></CrmRouteGuard></TeamPageGuard>} />
-        <Route path="/account" element={<MyAccountPage />} />
+        {/* Settings hub: one place, inside the normal app layout */}
+        <Route element={<SettingsLayout />}>
+          <Route path="/settings" element={null} />
+          <Route path="/account" element={<MyAccountPage />} />
+          <Route path="/users" element={<TeamPageGuard pageKey={["users", "teams"]}><CrmRouteGuard><UsersPage /></CrmRouteGuard></TeamPageGuard>} />
+          <Route path="/settings/branding" element={<TeamPageGuard pageKey="branding"><CrmRouteGuard><BrandingSettingsPage /></CrmRouteGuard></TeamPageGuard>} />
+          <Route path="/settings/mail" element={<TeamPageGuard pageKey="mail_settings"><CrmRouteGuard><MailAccountsPage /></CrmRouteGuard></TeamPageGuard>} />
+          <Route path="/audit-logs" element={<TeamPageGuard pageKey="audit_logs"><CrmRouteGuard><AuditLogsPage /></CrmRouteGuard></TeamPageGuard>} />
+        </Route>
         <Route path="/system-errors" element={<SystemErrorsPage />} />
         <Route path="/admin/system-errors" element={<SystemErrorsPage />} />
       </Route>

@@ -168,6 +168,11 @@ export default function InventoryPage() {
   // Modals & Navigation
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  // Opened from the top search bar (?search=...): show that word in this page's search box
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term !== null) setSearch(term);
+  }, [searchParams]);
   const [showAddComponentModal, setShowAddComponentModal] = useState(false);
 
   useEffect(() => {

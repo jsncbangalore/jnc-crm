@@ -241,9 +241,9 @@ export class InventoryService {
         tenantId,
         ...(search ? {
           OR: [
-            { skuCode: { contains: search } },
-            { name: { contains: search } },
-            { category: { contains: search } },
+            { skuCode: { contains: search, mode: 'insensitive' } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { category: { contains: search, mode: 'insensitive' } },
           ],
         } : {}),
       },

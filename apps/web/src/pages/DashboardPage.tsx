@@ -18,9 +18,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import {
-  Plus,
   FileText,
-  Package,
   RefreshCw,
   Table as TableIcon,
   BarChart2,
@@ -301,45 +299,6 @@ export default function DashboardPage() {
             </select>
             <ChevronDown size={14} className="absolute right-2.5 top-2.5 text-slate-400 pointer-events-none" />
           </div>
-
-          {/* New Lead (Filled Blue) */}
-          {hasPage('leads') && (
-            <button
-              ref={newLeadBtnRef}
-              type="button"
-              onClick={() => setLeadModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium text-sm flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            >
-              <Plus size={15} />
-              <span>New lead</span>
-            </button>
-          )}
-
-          {/* Create Quote (Outlined) */}
-          {hasPage('quotations') && (
-            <button
-              ref={createQuoteBtnRef}
-              type="button"
-              onClick={() => setQuoteModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium text-sm flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            >
-              <FileText size={15} className="text-slate-500" />
-              <span>Create quote</span>
-            </button>
-          )}
-
-          {/* Add Item (Outlined) */}
-          {hasPage('inventory') && (
-            <button
-              ref={addItemBtnRef}
-              type="button"
-              onClick={() => setItemModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium text-sm flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            >
-              <Package size={15} className="text-slate-500" />
-              <span>Add item</span>
-            </button>
-          )}
 
           {/* Refresh Icon Button with Time Text */}
           <button

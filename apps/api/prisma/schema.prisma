@@ -188,6 +188,7 @@ model User {
   createdProjects     Project[]       @relation("CreatedProjects")
   uploadedProjectLogs ProjectDailyLog[] @relation("UploadedProjectLogs")
   projectAssignments  ProjectAssignment[] @relation("AssignedProjectUser")
+  dailyWorkEntries    DailyWorkEntry[] @relation("UserDailyWorkEntries")
   createdProjectAssignments ProjectAssignment[] @relation("AssignedByProjectUser")
   createdCompanies  Company[]  @relation("CreatedCompanies")
   createdContacts   Contact[]  @relation("CreatedContacts")
@@ -1158,6 +1159,7 @@ model Project {
   createdBy   User?             @relation("CreatedProjects", fields: [createdById], references: [id])
   dailyLogs   ProjectDailyLog[]
   assignments ProjectAssignment[]
+  workEntries DailyWorkEntry[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -1178,6 +1180,29 @@ model ProjectDailyLog {
   uploadedBy   User?    @relation("UploadedProjectLogs", fields: [uploadedById], references: [id])
 
   @@index([projectId])
+}
+
+/// One typed row of a person's daily work on a project.
+/// workDate is the India (Asia/Kolkata) calendar day, set by the server; only today's own rows can change.
+model DailyWorkEntry {
+  id        String   @id @default(uuid())
+  tenantId  String
+  projectId String?  // optional: a person can enter general work that belongs to no project
+  userId    String
+  workDate  String   // YYYY-MM-DD, India time
+  workDone  String
+  hours     Float
+  status    String   @default("done") // done | in_progress | blocked
+  remarks   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation("UserDailyWorkEntries", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, workDate])
+  @@index([projectId, workDate])
+  @@index([userId, workDate])
 }
 
 model ProjectAssignment {

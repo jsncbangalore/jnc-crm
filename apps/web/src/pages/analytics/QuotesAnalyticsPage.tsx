@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 function formatRupees(val: number) {
@@ -22,6 +23,7 @@ export default function QuotesAnalyticsPage() {
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'month'>('7d');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qRecentQuotes, setQRecentQuotes] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchAnalytics = useCallback(async (isManual = false) => {
@@ -215,6 +217,10 @@ export default function QuotesAnalyticsPage() {
               </Link>
             </div>
 
+            <div className="flex items-center gap-2">
+              <TableSearch value={qRecentQuotes} onChange={setQRecentQuotes} placeholder="Search quotations…" />
+              {qRecentQuotes && <span className="text-[11px] text-slate-500">{recentQuotes.filter((r: any) => matchesSearch(r, qRecentQuotes)).length} found</span>}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -227,7 +233,7 @@ export default function QuotesAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {recentQuotes.map((q: any) => (
+                  {recentQuotes.filter((r: any) => matchesSearch(r, qRecentQuotes)).map((q: any) => (
                     <tr key={q.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 font-mono font-bold text-purple-600 dark:text-purple-400">
                         {q.quoteNumber}

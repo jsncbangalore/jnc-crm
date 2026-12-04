@@ -11,6 +11,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 function formatRupees(val: number) {
@@ -22,6 +23,7 @@ function formatRupees(val: number) {
 export default function ReceivablesAnalyticsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qTopDebtors, setQTopDebtors] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchAnalytics = useCallback(async (isManual = false) => {
@@ -198,6 +200,10 @@ export default function ReceivablesAnalyticsPage() {
                 </Link>
               </div>
 
+              <div className="flex items-center gap-2">
+                <TableSearch value={qTopDebtors} onChange={setQTopDebtors} placeholder="Search customers…" />
+                {qTopDebtors && <span className="text-[11px] text-slate-500">{topDebtors.filter((r: any) => matchesSearch(r, qTopDebtors)).length} found</span>}
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
@@ -209,7 +215,7 @@ export default function ReceivablesAnalyticsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                    {topDebtors.map((d: any) => (
+                    {topDebtors.filter((r: any) => matchesSearch(r, qTopDebtors)).map((d: any) => (
                       <tr key={d.customerName} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                           <Building2 size={14} className="text-slate-400 shrink-0" />

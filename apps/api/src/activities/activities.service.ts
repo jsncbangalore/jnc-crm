@@ -5,13 +5,51 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
-import * as XLSX from 'xlsx';
-import { parseExcelSafely } from '../common/safe-excel-parser';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopedUser } from '../auth/scoping.service';
 import { requireTenantId } from '../common/tenant.util';
 import { sanitizeHtml } from '../common/html-sanitize.util';
+import { normalizeRole, canAccessPage } from '../common/roles-permissions';
+import { getEffectivePermissionsForUser } from '../auth/effective-page-access';
 
+/** Calendar day in India (Asia/Kolkata) as YYYY-MM-DD. The server runs in UTC, so never use new Date() parts directly. */
+export function indiaToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/** YYYY-MM-DD for N days before an India calendar day. */
+function shiftDay(day: string, deltaDays: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ENTRY_STATUSES = ['done', 'in_progress', 'blocked'] as const;
+const MAX_HOURS_PER_DAY = 24;
+
+// Canonical roles (see common/roles-permissions). Old names (admin, sub_admin, ...) are mapped by normalizeRole.
+const PLATFORM_ROLES = ['platform_super_admin', 'platform_admin'];
+const MANAGER_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager', 'developer_lead'];
+const PROJECT_EDIT_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager'];
+const PROJECT_DELETE_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator'];
+
+const roleOf = (user: ScopedUser) => normalizeRole(user?.role);
+export const isActivitiesManager = (user: ScopedUser) => MANAGER_ROLES.includes(roleOf(user));
+
+const userSelect = { id: true, name: true, employeeCode: true, role: true, email: true } as const;
+
+export interface WorkEntryInput {
+  workDone?: string;
+  hours?: number;
+  status?: string;
+  remarks?: string | null;
+}
 
 @Injectable()
 export class ActivitiesService {
@@ -22,80 +60,65 @@ export class ActivitiesService {
   // ─── Projects ────────────────────────────────────────────────────────────────
 
   async listProjects(user: ScopedUser) {
-    this.requireProjectAccessRole(user);
     const tenantId = requireTenantId(user);
+    const today = indiaToday();
 
-    const isManagerOrAdmin = [
-      'platform_super_admin',
-      'platform_admin',
-      'tenant_admin',
-      'administrator',
-      'admin',
-      'sub_administrator',
-      'sub_admin',
-      'project_manager',
-      'developer_lead',
-    ].includes(user.role);
-
-    // Individual contributors see assigned projects or general team projects
-    if (!isManagerOrAdmin) {
-      return this.prisma.project.findMany({
-        where: {
+    const where = isActivitiesManager(user)
+      ? { tenantId }
+      : {
           tenantId,
           OR: [
             { assignments: { some: { userId: user.id } } },
             { createdById: user.id },
-            { name: 'General Daily Activities' },
           ],
-        },
-        orderBy: { createdAt: 'desc' },
-        include: {
-          createdBy: { select: { id: true, name: true, employeeCode: true, email: true } },
-          assignments: {
-            include: {
-              user: { select: { id: true, name: true, employeeCode: true, role: true, email: true } },
-            },
-          },
-          _count: { select: { dailyLogs: true } },
-        },
-      });
-    }
+        };
 
-    // Super Admin, Tenant Admin, Admin, Project Manager, Developer Lead, Sub Admin see all projects within tenant
-    return this.prisma.project.findMany({
-      where: { tenantId },
-      take: 100,
+    const projects = await this.prisma.project.findMany({
+      where,
+      take: 200,
       orderBy: { createdAt: 'desc' },
       include: {
         createdBy: { select: { id: true, name: true, employeeCode: true, email: true } },
-        assignments: {
-          include: {
-            user: { select: { id: true, name: true, employeeCode: true, role: true, email: true } },
-          },
-        },
-        _count: { select: { dailyLogs: true } },
+        assignments: { include: { user: { select: userSelect } } },
+        _count: { select: { dailyLogs: true, workEntries: true } },
       },
     });
+
+    // Who has entered something today, per project (for "Today: X of Y entered")
+    const todayRows = projects.length
+      ? await this.prisma.dailyWorkEntry.groupBy({
+          by: ['projectId', 'userId'],
+          where: { tenantId, workDate: today, projectId: { in: projects.map((p) => p.id) } },
+        })
+      : [];
+    const enteredByProject = new Map<string, string[]>();
+    for (const r of todayRows) {
+      if (!r.projectId) continue;
+      const list = enteredByProject.get(r.projectId) || [];
+      list.push(r.userId);
+      enteredByProject.set(r.projectId, list);
+    }
+
+    return projects.map((p) => ({ ...p, todayEnteredUserIds: enteredByProject.get(p.id) || [] }));
   }
 
   async createProject(user: ScopedUser, dto: { name: string; description?: string; status?: string }) {
-    this.requireProjectCreationRole(user);
+    this.requireRole(user, PROJECT_EDIT_ROLES, 'Only Project Managers and Admins can create or edit projects.');
     const tenantId = requireTenantId(user);
+    const name = dto.name.trim();
+    const clash = await this.prisma.project.findFirst({ where: { tenantId, name } });
+    if (clash) throw new BadRequestException(`A project named "${name}" already exists.`);
     return this.prisma.project.create({
       data: {
         tenantId,
-        name: dto.name.trim(),
+        name,
         description: dto.description?.trim(),
         status: dto.status || 'active',
         createdById: user.id,
       },
       include: {
         createdBy: { select: { id: true, name: true, employeeCode: true } },
-        assignments: {
-          include: {
-            user: { select: { id: true, name: true, employeeCode: true, role: true } },
-          },
-        },
+        assignments: { include: { user: { select: userSelect } } },
       },
     });
   }
@@ -105,7 +128,7 @@ export class ActivitiesService {
     id: string,
     dto: { name?: string; description?: string; status?: string },
   ) {
-    this.requireProjectCreationRole(user);
+    this.requireRole(user, PROJECT_EDIT_ROLES, 'Only Project Managers and Admins can create or edit projects.');
     const tenantId = requireTenantId(user);
     const res = await this.prisma.project.updateMany({
       where: { id, tenantId },
@@ -120,374 +143,258 @@ export class ActivitiesService {
   }
 
   async deleteProject(user: ScopedUser, id: string) {
-    this.requireSuperAdminOrAdmin(user);
+    this.requireRole(user, PROJECT_DELETE_ROLES, 'Only Administrators can delete projects.');
     const tenantId = requireTenantId(user);
     const res = await this.prisma.project.deleteMany({ where: { id, tenantId } });
     if (res.count === 0) throw new NotFoundException('Project not found');
     return { success: true };
   }
 
-  // ─── Member Assignment (Developer Lead & Project Manager Access) ─────────────
+  // ─── Member Assignment ───────────────────────────────────────────────────────
 
+  /** Every active user of the company who can open the Daily Activities page. */
   async getAssignableUsers(user: ScopedUser) {
-    this.requireAssignmentRole(user);
+    this.requireRole(user, MANAGER_ROLES, 'Only Admins, Project Managers and Dev Leads can assign members.');
     const tenantId = requireTenantId(user);
-    return this.prisma.user.findMany({
-      where: {
-        tenantId,
-        role: { in: ['sub_admin', 'project_manager', 'developer_lead', 'developer', 'employee'] },
-        isActive: true,
-        deletedAt: null,
-      },
-      select: {
-        id: true,
-        name: true,
-        employeeCode: true,
-        role: true,
-        email: true,
-      },
+    const users = await this.prisma.user.findMany({
+      where: { tenantId, isActive: true, deletedAt: null },
+      select: userSelect,
       orderBy: { name: 'asc' },
     });
+    const withAccess = await Promise.all(
+      users.map(async (u) => {
+        try {
+          const access = await getEffectivePermissionsForUser(this.prisma, { id: u.id, role: u.role, tenantId });
+          return canAccessPage(access, 'daily_activities', 'view') ? u : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return withAccess.filter(Boolean);
   }
 
   async assignMembers(user: ScopedUser, projectId: string, memberIds: string[]) {
-    this.requireAssignmentRole(user);
+    this.requireRole(user, MANAGER_ROLES, 'Only Admins, Project Managers and Dev Leads can assign members.');
     await this.findProjectOrFail(projectId, user);
-
     const tenantId = requireTenantId(user);
 
-    // Delete existing assignments for this project
-    await this.prisma.projectAssignment.deleteMany({
-      where: { projectId },
-    });
+    const validUsers = memberIds?.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: memberIds }, tenantId, deletedAt: null },
+          select: { id: true },
+        })
+      : [];
 
-    // Create new assignments (strictly validated for this tenant)
-    if (memberIds && memberIds.length > 0) {
-      const validUsers = await this.prisma.user.findMany({
-        where: { id: { in: memberIds }, tenantId, deletedAt: null },
-        select: { id: true },
-      });
-      const validUserIds = validUsers.map((u) => u.id);
+    await this.prisma.$transaction([
+      this.prisma.projectAssignment.deleteMany({ where: { projectId } }),
+      ...(validUsers.length
+        ? [
+            this.prisma.projectAssignment.createMany({
+              data: validUsers.map((u) => ({ projectId, userId: u.id, assignedById: user.id })),
+            }),
+          ]
+        : []),
+    ]);
 
-      if (validUserIds.length > 0) {
-        await this.prisma.projectAssignment.createMany({
-          data: validUserIds.map((userId) => ({
-            projectId,
-            userId,
-            assignedById: user.id,
-          })),
-        });
-      }
-    }
     return this.prisma.project.findFirst({
       where: { id: projectId, tenantId },
-      include: {
-        assignments: {
-          include: {
-            user: { select: { id: true, name: true, employeeCode: true, role: true, email: true } },
-          },
-        },
-      },
+      include: { assignments: { include: { user: { select: userSelect } } } },
     });
   }
 
-  // ─── Daily Logs ───────────────────────────────────────────────────────────────
+  // ─── Daily Work Entries (typed rows; only your own, only today) ───────────────
 
-  async listLogs(user: ScopedUser, projectId: string) {
-    this.requireProjectAccessRole(user);
-    await this.findProjectOrFail(projectId, user);
+  async listEntries(
+    user: ScopedUser,
+    q: { projectId?: string; from?: string; to?: string; userId?: string; mine?: string },
+  ) {
+    const tenantId = requireTenantId(user);
+    const today = indiaToday();
+    const to = q.to && DAY_RE.test(q.to) ? q.to : today;
+    const from = q.from && DAY_RE.test(q.from) ? q.from : shiftDay(to, -30);
+    if (from > to) throw new BadRequestException('"From" date must be on or before "To" date.');
 
-    const isManagerOrAdmin = [
-      'platform_super_admin',
-      'platform_admin',
-      'tenant_admin',
-      'administrator',
-      'admin',
-      'sub_administrator',
-      'sub_admin',
-      'project_manager',
-      'developer_lead',
-    ].includes(user.role);
-
-    // Individual contributors can ONLY see their own uploaded logs (privacy protection)
-    if (!isManagerOrAdmin) {
-      return this.prisma.projectDailyLog.findMany({
-        where: {
-          projectId,
-          uploadedById: user.id,
-        },
-        orderBy: { logDate: 'desc' },
-        include: {
-          uploadedBy: { select: { id: true, name: true, employeeCode: true, role: true, email: true } },
-        },
-      });
+    if (q.projectId) {
+      const project = await this.findProjectOrFail(q.projectId, user);
+      if (!isActivitiesManager(user)) await this.requireProjectMember(user, project);
     }
 
-    // Super Admin, Admin, Project Manager, Developer Lead see ALL daily activity logs for this project
-    return this.prisma.projectDailyLog.findMany({
-      where: { projectId },
-      orderBy: { logDate: 'desc' },
+    // Members only ever see their own rows; managers can see everyone's (optionally one person)
+    const onlyMine = !isActivitiesManager(user) || q.mine === 'true';
+    const userId = onlyMine ? user.id : q.userId || undefined;
+
+    const entries = await this.prisma.dailyWorkEntry.findMany({
+      where: {
+        tenantId,
+        workDate: { gte: from, lte: to },
+        ...(q.projectId ? { projectId: q.projectId } : {}),
+        ...(userId ? { userId } : {}),
+      },
+      orderBy: [{ workDate: 'desc' }, { createdAt: 'asc' }],
+      take: 3000,
       include: {
-        uploadedBy: { select: { id: true, name: true, employeeCode: true, role: true, email: true } },
+        user: { select: userSelect },
+        project: { select: { id: true, name: true } },
       },
     });
+
+    return { today, from, to, entries };
   }
 
-  async createLog(
-    user: ScopedUser,
-    projectId: string,
-    dto: { fileName?: string; taskSummary?: string; records: any[] },
-  ) {
-    this.requireProjectAccessRole(user);
-    await this.findProjectOrFail(projectId, user);
-
-    // Check if developer is assigned to project if role is developer
-    if (user.role === 'developer') {
-      const assignment = await this.prisma.projectAssignment.findFirst({
-        where: { projectId, userId: user.id },
-      });
-      if (!assignment) {
-        throw new ForbiddenException('You are not assigned to this project.');
+  /** projectId null = general work in the person's own folder (no project). */
+  async createEntry(user: ScopedUser, projectId: string | null, dto: WorkEntryInput) {
+    const tenantId = requireTenantId(user);
+    if (projectId) {
+      const project = await this.findProjectOrFail(projectId, user);
+      if (!isActivitiesManager(user)) await this.requireProjectMember(user, project);
+      if (project.status === 'completed') {
+        throw new BadRequestException('This project is completed. Entries can no longer be added.');
       }
     }
 
-    const log = await this.prisma.projectDailyLog.create({
+    const today = indiaToday();
+    const clean = this.cleanEntry(dto, true);
+    await this.checkDailyHours(user.id, tenantId, today, clean.hours!, undefined);
+
+    const entry = await this.prisma.dailyWorkEntry.create({
       data: {
+        tenantId,
         projectId,
-        uploadedById: user.id,
-        fileName: dto.fileName,
-        taskSummary: sanitizeHtml(dto.taskSummary),
-        recordsJson: JSON.stringify(dto.records),
-
-        rawPayload: JSON.stringify({ uploadedBy: user.employeeCode, rows: dto.records.length }),
+        userId: user.id, // always the signed-in person: nobody can enter work for someone else
+        workDate: today, // always today in India time: past days cannot be entered
+        workDone: clean.workDone!,
+        hours: clean.hours!,
+        status: clean.status || 'done',
+        remarks: clean.remarks,
       },
-      include: {
-        uploadedBy: { select: { id: true, name: true, employeeCode: true, role: true } },
-      },
+      include: { user: { select: userSelect }, project: { select: { id: true, name: true } } },
     });
+    this.logger.log(`Work entry added: project ${projectId || 'none'}, user ${user.employeeCode}, ${today}`);
+    return entry;
+  }
 
-    this.logger.log(
-      `Daily log submitted for project ${projectId} by ${user.employeeCode} (${user.role})`,
-    );
-    return log;
+  async updateEntry(user: ScopedUser, entryId: string, dto: WorkEntryInput) {
+    const entry = await this.findOwnTodayEntry(user, entryId);
+    const clean = this.cleanEntry(dto, false);
+    if (clean.hours !== undefined) {
+      await this.checkDailyHours(user.id, entry.tenantId, entry.workDate, clean.hours, entry.id);
+    }
+    return this.prisma.dailyWorkEntry.update({
+      where: { id: entry.id },
+      data: clean,
+      include: { user: { select: userSelect }, project: { select: { id: true, name: true } } },
+    });
+  }
+
+  async deleteEntry(user: ScopedUser, entryId: string) {
+    const entry = await this.findOwnTodayEntry(user, entryId);
+    await this.prisma.dailyWorkEntry.delete({ where: { id: entry.id } });
+    return { success: true };
+  }
+
+  // ─── Earlier Excel uploads (read-only) ────────────────────────────────────────
+
+  async listLogs(user: ScopedUser, projectId: string) {
+    const project = await this.findProjectOrFail(projectId, user);
+    const manager = isActivitiesManager(user);
+    if (!manager) await this.requireProjectMember(user, project);
+
+    return this.prisma.projectDailyLog.findMany({
+      where: { projectId, ...(manager ? {} : { uploadedById: user.id }) },
+      orderBy: { logDate: 'desc' },
+      include: { uploadedBy: { select: userSelect } },
+    });
   }
 
   async deleteLog(user: ScopedUser, projectId: string, logId: string) {
-    this.requireSuperAdminOrAdmin(user);
+    this.requireRole(user, PROJECT_DELETE_ROLES, 'Only Administrators can delete earlier uploads.');
     await this.findProjectOrFail(projectId, user);
-    const log = await this.prisma.projectDailyLog.findFirst({
-      where: { id: logId, projectId },
+    const res = await this.prisma.projectDailyLog.deleteMany({ where: { id: logId, projectId } });
+    if (res.count === 0) throw new NotFoundException('Upload not found.');
+    return { success: true };
+  }
+
+  // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+  private cleanEntry(dto: WorkEntryInput, isCreate: boolean): WorkEntryInput {
+    const out: WorkEntryInput = {};
+
+    if (isCreate || dto.workDone !== undefined) {
+      const workDone = sanitizeHtml(String(dto.workDone ?? '')).trim();
+      if (!workDone) throw new BadRequestException('Please enter the work done.');
+      if (workDone.length > 2000) throw new BadRequestException('Work done is too long (max 2000 characters).');
+      out.workDone = workDone;
+    }
+
+    if (isCreate || dto.hours !== undefined) {
+      const hours = Number(dto.hours);
+      if (!Number.isFinite(hours) || hours <= 0) throw new BadRequestException('Please enter the hours spent (more than 0).');
+      if (hours > MAX_HOURS_PER_DAY) throw new BadRequestException(`Hours cannot be more than ${MAX_HOURS_PER_DAY}.`);
+      out.hours = Math.round(hours * 100) / 100;
+    }
+
+    if (dto.status !== undefined) {
+      if (!(ENTRY_STATUSES as readonly string[]).includes(dto.status)) {
+        throw new BadRequestException('Status must be Done, In progress or Blocked.');
+      }
+      out.status = dto.status;
+    }
+
+    if (dto.remarks !== undefined) {
+      const remarks = sanitizeHtml(String(dto.remarks ?? '')).trim();
+      if (remarks.length > 1000) throw new BadRequestException('Remarks are too long (max 1000 characters).');
+      out.remarks = remarks || null;
+    }
+
+    return out;
+  }
+
+  /** A person's total hours for one day, across all projects, must stay within 24. */
+  private async checkDailyHours(userId: string, tenantId: string, day: string, hours: number, excludeId?: string) {
+    const agg = await this.prisma.dailyWorkEntry.aggregate({
+      _sum: { hours: true },
+      where: { userId, tenantId, workDate: day, ...(excludeId ? { id: { not: excludeId } } : {}) },
     });
-    if (!log) throw new NotFoundException('Daily log not found.');
-    return this.prisma.projectDailyLog.deleteMany({ where: { id: logId, projectId } });
+    const total = (agg._sum.hours || 0) + hours;
+    if (total > MAX_HOURS_PER_DAY) {
+      throw new BadRequestException(
+        `Your hours for today would be ${Math.round(total * 100) / 100}. The total for one day cannot be more than ${MAX_HOURS_PER_DAY}.`,
+      );
+    }
   }
 
-  // ─── Today's Attendance & Activity Template / Upload ──────────────────────────
-
-  async getTodayTemplate(user: ScopedUser) {
-    this.requireProjectAccessRole(user);
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    const todayStr = `${yyyy}-${mm}-${dd}`;
-
-    const sampleRows = [
-      {
-        'Date (YYYY-MM-DD)': todayStr,
-        'Employee Code': user.employeeCode || '',
-        'Task Summary': 'Completed daily operations and task assignments',
-        'Hours Spent': 8,
-        'Status': 'Completed',
-        'Remarks': 'On schedule',
-      },
-    ];
-
-    const ws = XLSX.utils.json_to_sheet(sampleRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Daily Activities');
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-
-    return {
-      filename: `daily_activity_template_${todayStr}.xlsx`,
-      date: todayStr,
-      base64: (buf as Buffer).toString('base64'),
-    };
-  }
-
-  async uploadTodayTemplate(
-    user: ScopedUser,
-    file: Express.Multer.File | undefined,
-    body?: any,
-  ) {
-    this.requireProjectAccessRole(user);
+  /** The row must belong to the signed-in person and be dated today (India time). */
+  private async findOwnTodayEntry(user: ScopedUser, entryId: string) {
     const tenantId = requireTenantId(user);
-
-    let rows: any[] = [];
-    const fileName = file?.originalname || 'daily_activity.xlsx';
-
-    if (file) {
-      rows = parseExcelSafely(file, { maxSizeBytes: 10 * 1024 * 1024, maxRows: 5000, maxColumns: 100 });
-    } else if (body?.records && Array.isArray(body.records)) {
-      rows = body.records;
-    } else {
-      throw new BadRequestException('Please select an Excel file or provide activity rows to upload.');
+    const entry = await this.prisma.dailyWorkEntry.findFirst({ where: { id: entryId, tenantId } });
+    if (!entry) throw new NotFoundException('Entry not found.');
+    if (entry.userId !== user.id) {
+      throw new ForbiddenException('You can only change your own entries.');
     }
-
-    if (rows.length === 0) {
-      throw new BadRequestException('The spreadsheet has no data rows.');
+    if (entry.workDate !== indiaToday()) {
+      throw new ForbiddenException('Entries from earlier days are locked and cannot be changed.');
     }
+    return entry;
+  }
 
-    // Verify Date: ONLY today's date is allowed!
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    const todayStr = `${yyyy}-${mm}-${dd}`; // YYYY-MM-DD
-
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      const rawDate = row['Date (YYYY-MM-DD)'] ?? row['Date'] ?? row['date'] ?? row['logDate'];
-      if (!rawDate) {
-        throw new BadRequestException(`Row ${i + 1} is missing a Date. Only today's date (${todayStr}) is allowed.`);
-      }
-
-      let parsedDateStr = '';
-      if (rawDate instanceof Date) {
-        const ry = rawDate.getFullYear();
-        const rm = String(rawDate.getMonth() + 1).padStart(2, '0');
-        const rd = String(rawDate.getDate()).padStart(2, '0');
-        parsedDateStr = `${ry}-${rm}-${rd}`;
-      } else {
-        const s = String(rawDate).trim();
-        if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-          parsedDateStr = s.substring(0, 10);
-        } else if (/^\d{2}[-/]\d{2}[-/]\d{4}/.test(s)) {
-          const parts = s.split(/[-/]/);
-          if (parts[2].length === 4) {
-            parsedDateStr = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-          }
-        } else {
-          parsedDateStr = s;
-        }
-      }
-
-      if (parsedDateStr !== todayStr) {
-        throw new BadRequestException(
-          `Only today's date (${todayStr}) is allowed. Row ${i + 1} has date '${rawDate}'. Yesterday or past dates cannot be entered.`,
-        );
-      }
-    }
-
-    // Find or create default project
-    let projectId = body?.projectId;
-    if (projectId) {
-      await this.findProjectOrFail(projectId, user);
-    } else {
-      let defaultProject = await this.prisma.project.findFirst({
-        where: { tenantId, name: 'General Daily Activities' },
-      });
-      if (!defaultProject) {
-        defaultProject = await this.prisma.project.create({
-          data: {
-            tenantId,
-            name: 'General Daily Activities',
-            description: 'Daily team attendance and activity tracking',
-            status: 'active',
-            createdById: user.id,
-          },
-        });
-      }
-      projectId = defaultProject.id;
-    }
-
-    const taskSummary =
-      body?.taskSummary ||
-      rows
-        .map((r: any) => r['Task Summary'] || r['Summary'] || r['Task'] || '')
-        .filter(Boolean)
-        .slice(0, 3)
-        .join('; ') ||
-      `Daily Attendance & Activity for ${todayStr}`;
-
-    const log = await this.prisma.projectDailyLog.create({
-      data: {
-        projectId,
-        uploadedById: user.id,
-        fileName,
-        taskSummary: sanitizeHtml(taskSummary),
-        recordsJson: JSON.stringify(rows),
-        rawPayload: JSON.stringify({ uploadedBy: user.employeeCode, rows: rows.length, date: todayStr }),
-      },
-      include: {
-        uploadedBy: { select: { id: true, name: true, employeeCode: true, role: true } },
-      },
+  private async requireProjectMember(user: ScopedUser, project: { id: string; createdById: string | null }) {
+    if (project.createdById === user.id) return;
+    const assignment = await this.prisma.projectAssignment.findFirst({
+      where: { projectId: project.id, userId: user.id },
+      select: { id: true },
     });
-
-    this.logger.log(
-      `Daily attendance sheet uploaded for project ${projectId} by ${user.employeeCode} (${user.role}) - ${rows.length} rows for ${todayStr}`,
-    );
-
-    return {
-      success: true,
-      message: `Successfully recorded ${rows.length} activity row(s) for today (${todayStr}).`,
-      log,
-    };
+    if (!assignment) throw new ForbiddenException('You are not assigned to this project.');
   }
 
-  // ─── Role Guards ──────────────────────────────────────────────────────────────
-
-  private requireProjectAccessRole(user: ScopedUser) {
-    const allowed = [
-      'platform_super_admin',
-      'platform_admin',
-      'tenant_admin',
-      'administrator',
-      'admin',
-      'sub_administrator',
-      'sub_admin',
-      'project_manager',
-      'developer_lead',
-      'store_inventory_manager',
-      'store_manager',
-      'finance_specialist',
-      'finance',
-      'accountant',
-      'sales_representative',
-      'employee',
-      'developer',
-    ];
-    if (!allowed.includes(user.role)) {
-      throw new ForbiddenException('Access restricted to Project Team members.');
-    }
-  }
-
-  private requireProjectCreationRole(user: ScopedUser) {
-    const allowed = ['platform_super_admin', 'tenant_admin', 'admin', 'sub_admin', 'project_manager'];
-    if (!allowed.includes(user.role)) {
-      throw new ForbiddenException('Only Project Managers and Admins can create or edit projects.');
-    }
-  }
-
-  private requireAssignmentRole(user: ScopedUser) {
-    const allowed = ['platform_super_admin', 'tenant_admin', 'admin', 'sub_admin', 'developer_lead', 'project_manager'];
-    if (!allowed.includes(user.role)) {
-      throw new ForbiddenException('Only Developer Leads, Project Managers, and Admins can assign developers.');
-    }
-  }
-
-  private requireSuperAdminOrAdmin(user: ScopedUser) {
-    if (user.role !== 'platform_super_admin' && user.role !== 'tenant_admin' && user.role !== 'admin' && user.role !== 'sub_admin') {
-      throw new ForbiddenException('Only Tenant Admin or Admin can delete records.');
-    }
+  private requireRole(user: ScopedUser, allowed: string[], message: string) {
+    if (!allowed.includes(roleOf(user))) throw new ForbiddenException(message);
   }
 
   private async findProjectOrFail(id: string, user?: ScopedUser) {
     const tenantId = requireTenantId(user);
-    const project = await this.prisma.project.findFirst({
-      where: { id, tenantId },
-    });
-    if (!project) throw new NotFoundException(`Project not found.`);
+    const project = await this.prisma.project.findFirst({ where: { id, tenantId } });
+    if (!project) throw new NotFoundException('Project not found.');
     return project;
   }
 }

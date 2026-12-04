@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Plus, Phone, Mail, X, Edit3, Trash2, Building2, Clock, MapPin, FileText, CheckCircle2, Receipt, ChevronDown, ChevronUp, ExternalLink, ShoppingCart, Package } from 'lucide-react';
 import { suppliersApi, inventoryApi } from '../services/api';
@@ -27,6 +28,12 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Opened from the top search bar (?search=...): show that word in this page's search box
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term !== null) setSearch(term);
+  }, [searchParams]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Purchase modal state

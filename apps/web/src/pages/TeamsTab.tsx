@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Shield, Plus, Edit2, X, Users } from 'lucide-react';
 import api from '../services/api';
+import TableSearch, { matchesSearch } from '../components/common/TableSearch';
 
 export default function TeamsTab() {
   const [teams, setTeams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
   const [showModal, setShowModal] = useState(false);
   const [editingTeam, setEditingTeam] = useState<any>(null);
@@ -66,9 +68,12 @@ export default function TeamsTab() {
             Organize users into department groups. Full module permissions are automatically granted by each user&apos;s assigned Role.
           </p>
         </div>
+        <div className="flex items-center gap-2">
+        {teams.length > 0 && <TableSearch value={search} onChange={setSearch} placeholder="Search teams…" />}
         <button type="button" onClick={openCreate} className="btn-primary">
           <Plus size={16} className="mr-2" /> Create Team
         </button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -77,7 +82,10 @@ export default function TeamsTab() {
         ) : teams.length === 0 ? (
           <p className="text-slate-500 dark:text-slate-500">No teams created yet.</p>
         ) : (
-          teams.map(team => (
+          teams.filter((t) => matchesSearch({ name: t.name }, search)).length === 0 ? (
+          <p className="text-slate-500 dark:text-slate-400">No team matches “{search}”.</p>
+        ) : (
+          teams.filter((t) => matchesSearch({ name: t.name }, search)).map(team => (
             <div key={team.id} className="bg-white dark:bg-[#1E2230] border border-slate-200 dark:border-[#2A3042] rounded-xl p-5 hover:border-crm-violet/50 shadow-sm dark:shadow-none transition-colors">
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-3">
@@ -100,6 +108,7 @@ export default function TeamsTab() {
               </p>
             </div>
           ))
+        )
         )}
       </div>
 

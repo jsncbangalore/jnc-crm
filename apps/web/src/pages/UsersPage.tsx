@@ -251,6 +251,11 @@ export default function UsersPage() {
   const [error, setError] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // Opened from the top search bar (?search=...): show that word in this page's search box
+  useEffect(() => {
+    const term = searchParams.get('search');
+    if (term !== null) setSearch(term);
+  }, [searchParams]);
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [companyFilter, setCompanyFilter] = useState('');
@@ -504,6 +509,23 @@ export default function UsersPage() {
       setLoadingSignIns(false);
     }
   };
+
+  // Load teams (and companies for the platform owner) when the page opens
+  useEffect(() => {
+    fetchTeams();
+    if (isPlatform) {
+      fetchCompanies();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlatform]);
+
+  // Load the user list when the page opens and whenever the search or filters change
+  useEffect(() => {
+    if (!canManageUsers) return;
+    const t = setTimeout(fetchUsers, search ? 300 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, roleFilter, statusFilter, companyFilter, canManageUsers]);
 
   useEffect(() => {
     if (activeTab === 'signins' && canManageUsers) {

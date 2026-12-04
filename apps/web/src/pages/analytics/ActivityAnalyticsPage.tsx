@@ -12,12 +12,14 @@ import {
   Check,
 } from 'lucide-react';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 export default function ActivityAnalyticsPage() {
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'month'>('7d');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qRecentActivities, setQRecentActivities] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [completingId, setCompletingId] = useState<string | null>(null);
 
@@ -236,6 +238,10 @@ export default function ActivityAnalyticsPage() {
               </Link>
             </div>
 
+            <div className="flex items-center gap-2">
+              <TableSearch value={qRecentActivities} onChange={setQRecentActivities} placeholder="Search activities…" />
+              {qRecentActivities && <span className="text-[11px] text-slate-500">{recentActivities.filter((r: any) => matchesSearch(r, qRecentActivities)).length} found</span>}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -248,7 +254,7 @@ export default function ActivityAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {recentActivities.map((act: any) => (
+                  {recentActivities.filter((r: any) => matchesSearch(r, qRecentActivities)).map((act: any) => (
                     <tr key={act.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-2.5 px-3 capitalize font-semibold text-slate-900 dark:text-white">
                         {act.type || 'follow_up'}

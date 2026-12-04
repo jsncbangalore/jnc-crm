@@ -5,198 +5,152 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useBranding } from '../../contexts/BrandingContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
-import { Menu, X, LogOut, Sun, Moon } from 'lucide-react';
+import { useNavModel } from '../../hooks/useNavModel';
+import { Menu, X, LogOut, Sun, Moon, Settings, User, Cookie } from 'lucide-react';
 import BrandLogo from '../common/BrandLogo';
-import { PRODUCT_NAME } from '../../config/brand';
+import { PRODUCT_NAME, BRAND } from '../../config/brand';
+import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
 
+/**
+ * Phone only (below 768px): bottom bar with Home + the pages this role uses most, and More.
+ * More opens a sheet with every other allowed page (grouped), Settings, My account, theme and sign out.
+ */
 export default function MobileDock() {
-  const {
-    user,
-    mobilePrimaryTabs,
-    mobileDrawerItems,
-    hasZeroPages,
-  } = useAllowedPages();
-
+  const { user, hasZeroPages } = useAllowedPages();
+  const { groups, phoneBar, inSettings, isActive } = useNavModel();
   const { logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const { branding } = useBranding();
   const location = useLocation();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [open, setOpen] = useState(false);
 
-  // If user has zero pages or is not authenticated, hide bottom dock completely (Requirement 2 & 5)
-  if (hasZeroPages || !user || mobilePrimaryTabs.length === 0) {
-    return null;
-  }
+  useEffect(() => setOpen(false), [location.pathname]);
 
-  const showMoreTab = mobileDrawerItems.length > 0;
-  const isDrawerRouteActive = mobileDrawerItems.some((item) =>
-    item.to.includes('?')
-      ? (location.pathname + location.search) === item.to
-      : location.pathname === item.to
-  );
+  if (hasZeroPages || !user || phoneBar.length === 0) return null;
+
+  const barKeys = new Set(phoneBar.map((i) => i.key));
+  const moreGroups = groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !barKeys.has(i.key)) }))
+    .filter((g) => g.items.length > 0);
+  const moreActive = inSettings || moreGroups.some((g) => g.items.some((i) => isActive(i)));
+
+  const tab = (active: boolean) =>
+    `flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 h-14 rounded-xl transition-colors ${
+      active ? 'text-crm-blue font-bold' : 'text-slate-500 dark:text-slate-400'
+    }`;
 
   return (
     <>
-      {/* ─── NATIVE MOBILE BOTTOM DOCK (Visible on screens < 1024px) ────────── */}
-      <nav aria-label="Mobile Navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-[#181B26]/95 backdrop-blur-lg border-t border-slate-200 dark:border-[#2A3042] px-2 py-1.5 flex items-center justify-around shadow-2xl safe-area-bottom transition-colors duration-150">
-        {mobilePrimaryTabs.map(({ to, icon: Icon, label }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/' || to === '/platform/companies'}
-            className={({ isActive }) =>
-              `relative flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-200 ${
-                isActive
-                  ? 'text-crm-blue font-bold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <div className={`p-1 rounded-lg ${isActive ? 'bg-crm-blue/15' : ''}`}>
-                  <Icon size={19} className={isActive ? 'text-crm-blue' : 'currentColor'} />
-                </div>
-                <span className="text-[10px] tracking-tight mt-0.5 truncate max-w-[64px]">{label}</span>
-              </>
-            )}
-          </NavLink>
-        ))}
-
-        {/* 5th Tab: More / Drawer Toggle (Shown only if there are remaining pages) */}
-        {showMoreTab && (
-          <button type="button"
-            onClick={() => setDrawerOpen(true)}
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-all duration-200 ${
-              isDrawerRouteActive || drawerOpen
-                ? 'text-amber-500 font-bold'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1 rounded-lg ${isDrawerRouteActive || drawerOpen ? 'bg-amber-500/15' : ''}`}>
-              <Menu size={19} className={isDrawerRouteActive || drawerOpen ? 'text-amber-500' : 'currentColor'} />
-            </div>
-            <span className="text-[10px] tracking-tight mt-0.5">More</span>
-          </button>
-        )}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-[#181B26]/95 backdrop-blur-lg border-t border-slate-200 dark:border-[#2A3042] px-1 flex items-stretch safe-area-bottom"
+      >
+        {phoneBar.map((item) => {
+          const active = isActive(item);
+          const Icon = item.icon;
+          return (
+            <NavLink key={item.key} to={item.to} className={tab(active)} aria-current={active ? 'page' : undefined}>
+              <span className={`p-1 rounded-lg ${active ? 'bg-crm-blue/15' : ''}`}>
+                <Icon size={20} />
+              </span>
+              <span className="text-[11px] leading-none truncate max-w-full px-1">{item.label}</span>
+            </NavLink>
+          );
+        })}
+        <button type="button" onClick={() => setOpen(true)} className={tab(moreActive || open)} aria-haspopup="dialog" aria-expanded={open}>
+          <span className={`p-1 rounded-lg ${moreActive || open ? 'bg-crm-blue/15' : ''}`}>
+            <Menu size={20} />
+          </span>
+          <span className="text-[11px] leading-none">More</span>
+        </button>
       </nav>
 
-      {/* ─── FULL MOBILE SLIDE-UP NAVIGATION DRAWER ────────────────────────── */}
       <AnimatePresence>
-        {drawerOpen && showMoreTab && (
-          <div className="fixed inset-0 z-[100] lg:hidden flex flex-col justify-end bg-black/70 backdrop-blur-sm">
+        {open && (
+          <div className="md:hidden fixed inset-0 z-[100] flex flex-col justify-end" role="dialog" aria-label="More">
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
             <motion.div
-              initial={{ opacity: 0, y: '100%' }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-              className="bg-white dark:bg-[#181B26] border-t border-slate-200 dark:border-[#2A3042] rounded-t-3xl p-5 max-h-[85vh] flex flex-col shadow-2xl overflow-hidden transition-colors duration-150"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              className="relative bg-white dark:bg-[#181B26] rounded-t-3xl max-h-[88vh] flex flex-col shadow-2xl safe-area-bottom"
             >
-              {/* Drawer Header */}
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#2A3042] pb-3.5 mb-3">
-                <div className="flex items-center gap-3">
-                  <BrandLogo size={32} variant="icon" />
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                      {PRODUCT_NAME}
-                    </h3>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">All Operations & Modules</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#1E2230] border border-slate-300 dark:border-[#2A3042] flex items-center justify-center text-slate-700 dark:text-slate-200"
-                    title={isDark ? 'Light Theme' : 'Dark Theme'}
-                  >
-                    {isDark ? (
-                      <Sun size={17} className="text-amber-400 shrink-0" />
-                    ) : (
-                      <Moon size={17} className="text-indigo-600 shrink-0" />
-                    )}
-                  </button>
-                  <button type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    className="w-8 h-8 rounded-full bg-slate-100 dark:bg-[#1E2230] border border-slate-200 dark:border-[#2A3042] flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Module Grid Links - Strictly granted drawer items */}
-              <div className="overflow-y-auto space-y-1.5 pr-1 flex-1 py-1">
-                {mobileDrawerItems.map((item) => {
-                  const Icon = item.icon;
-                  const active =
-                    item.to.includes('?')
-                      ? (location.pathname + location.search) === item.to
-                      : location.pathname === item.to;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => setDrawerOpen(false)}
-                      className={`flex items-center gap-3 p-2.5 rounded-xl border transition-all ${
-                        active
-                          ? 'bg-crm-blue/10 dark:bg-crm-blue/15 border-crm-blue/30 dark:border-crm-blue/40 text-crm-blue dark:text-white font-bold'
-                          : 'bg-slate-50 dark:bg-[#141722] border-slate-200 dark:border-[#2A3042] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      <div
-                        className={`p-2 rounded-lg ${
-                          active
-                            ? 'bg-crm-blue text-white'
-                            : 'bg-slate-200/80 dark:bg-[#1E2230] text-crm-blue dark:text-crm-blue-light'
-                        }`}
-                      >
-                        <Icon size={16} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{item.label}</p>
-                        {item.description && (
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{item.description}</p>
-                        )}
-                      </div>
-                    </NavLink>
-                  );
-                })}
-              </div>
-
-              {/* User Profile & Logout Drawer Bottom */}
-              <div className="pt-3.5 mt-2 border-t border-slate-200 dark:border-[#2A3042] flex items-center justify-between">
+              <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-slate-200 dark:border-[#2A3042]">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-crm-blue/15 dark:bg-crm-blue/20 border border-crm-blue/30 flex items-center justify-center text-crm-blue font-bold text-xs">
+                  <BrandLogo size={30} variant="icon" />
+                  <span className="text-sm font-black text-slate-900 dark:text-white">{PRODUCT_NAME}</span>
+                </div>
+                <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/5 flex items-center justify-center text-slate-500">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto px-4 py-3 space-y-4">
+                {moreGroups.map((g, gi) => (
+                  <div key={g.title || `g${gi}`}>
+                    {g.title && <p className="px-1 pb-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400">{g.title}</p>}
+                    <div className="grid grid-cols-3 gap-2">
+                      {g.items.map((item) => {
+                        const active = isActive(item);
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.key}
+                            to={item.to}
+                            className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-2xl border text-center px-1 ${
+                              active
+                                ? 'bg-crm-blue/10 border-crm-blue/40 text-crm-blue font-bold'
+                                : 'bg-slate-50 dark:bg-[#141722] border-slate-200 dark:border-[#2A3042] text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <Icon size={20} />
+                            <span className="text-[11px] font-semibold leading-tight">{item.label}</span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                <div className="rounded-2xl border border-slate-200 dark:border-[#2A3042] divide-y divide-slate-100 dark:divide-[#2A3042] overflow-hidden">
+                  <NavLink to="/settings" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    <Settings size={17} className="text-crm-blue" /> Settings
+                  </NavLink>
+                  <NavLink to="/account" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    <User size={17} className="text-crm-blue" /> My account
+                  </NavLink>
+                  <button type="button" onClick={toggleTheme} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
+                    {isDark ? <Sun size={17} className="text-amber-400" /> : <Moon size={17} className="text-indigo-600" />}
+                    {isDark ? 'Light mode' : 'Dark mode'}
+                  </button>
+                  <button type="button" onClick={() => { setOpen(false); openCookiePreferencesPanel(); }} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
+                    <Cookie size={17} className="text-amber-500" /> Privacy and cookies
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 dark:border-[#2A3042] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-crm-blue text-white flex items-center justify-center font-bold text-sm shrink-0">
                     {user?.name?.charAt(0).toUpperCase() || 'U'}
                   </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[130px]">
-                      {user?.name}
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize">
-                      {user?.role?.replace('_', ' ')}
-                    </p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{user?.name}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{BRAND.copyright}</p>
                   </div>
                 </div>
-
-                <button type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    logout();
-                  }}
-                  className="btn bg-red-500/10 dark:bg-red-500/15 hover:bg-red-500/20 text-crm-coral border border-red-500/20 dark:border-red-500/30 text-xs px-3 py-1.5 gap-1.5 font-bold"
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); logout(); }}
+                  className="h-10 px-4 rounded-xl bg-red-500/10 text-crm-coral border border-red-500/20 text-sm font-bold flex items-center gap-1.5 shrink-0"
                 >
-                  <LogOut size={13} />
-                  <span>Logout</span>
+                  <LogOut size={15} /> Sign out
                 </button>
               </div>
             </motion.div>

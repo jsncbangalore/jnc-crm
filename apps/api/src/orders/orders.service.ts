@@ -1118,11 +1118,11 @@ export class OrdersService {
     if (query.status) where.status = query.status;
     if (query.search) {
       where.OR = [
-        { shipmentNumber: { contains: query.search } },
-        { courierName: { contains: query.search } },
-        { trackingNumber: { contains: query.search } },
-        { order: { customerName: { contains: query.search } } },
-        { order: { orderNumber: { contains: query.search } } },
+        { shipmentNumber: { contains: query.search, mode: 'insensitive' } },
+        { courierName: { contains: query.search, mode: 'insensitive' } },
+        { trackingNumber: { contains: query.search, mode: 'insensitive' } },
+        { order: { customerName: { contains: query.search, mode: 'insensitive' } } },
+        { order: { orderNumber: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
 

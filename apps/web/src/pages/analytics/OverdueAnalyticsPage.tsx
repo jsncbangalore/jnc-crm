@@ -12,6 +12,7 @@ import {
   Percent,
 } from 'lucide-react';
 import AnalyticsHeader from './AnalyticsHeader';
+import TableSearch, { matchesSearch } from '../../components/common/TableSearch';
 import { dashboardApi } from '../../services/api';
 
 function formatRupees(val: number) {
@@ -23,6 +24,7 @@ function formatRupees(val: number) {
 export default function OverdueAnalyticsPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [qRecoveryList, setQRecoveryList] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchAnalytics = useCallback(async (isManual = false) => {
@@ -165,6 +167,10 @@ export default function OverdueAnalyticsPage() {
               </span>
             </div>
 
+            <div className="flex items-center gap-2">
+              <TableSearch value={qRecoveryList} onChange={setQRecoveryList} placeholder="Search customers or invoices…" />
+              {qRecoveryList && <span className="text-[11px] text-slate-500">{recoveryList.filter((r: any) => matchesSearch(r, qRecoveryList)).length} found</span>}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -181,7 +187,7 @@ export default function OverdueAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {recoveryList.map((item: any) => (
+                  {recoveryList.filter((r: any) => matchesSearch(r, qRecoveryList)).map((item: any) => (
                     <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-3 font-mono font-bold text-blue-600 dark:text-blue-400">
                         {item.invoiceNumber}

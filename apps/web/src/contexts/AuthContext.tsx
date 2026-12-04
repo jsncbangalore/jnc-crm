@@ -493,15 +493,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       broadcastSignOut();
       setShowInactivityModal(false);
       setSessionExpired(false);
-      try {
-        sessionStorage.setItem('crm_session_notice', 'Your session ended. Please sign in again');
-      } catch {}
-      const targetUrl = '/?notice=' + encodeURIComponent('Your session ended. Please sign in again');
-      window.history.replaceState(null, '', targetUrl);
-      window.location.href = targetUrl;
+      // Session ended: go to the home page quietly (no "session ended" message anywhere)
+      window.history.replaceState(null, '', '/');
+      window.location.href = '/';
     } catch {
       // fallback redirect
-      window.location.href = '/?notice=' + encodeURIComponent('Your session ended. Please sign in again');
+      window.location.href = '/';
     }
   }, [isPlatform, setStaffUserWithStorage, setPlatformUserWithStorage]);
 
@@ -867,6 +864,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.setItem('crm_portal', 'staff');
     } catch {}
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (data.refreshToken) {
       setStoredRefreshToken(data.refreshToken, false);
     }
@@ -920,6 +918,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
     setPlatformAccessToken(data.accessToken);
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (data.refreshToken) {
       setStoredRefreshToken(data.refreshToken, true);
     }
@@ -967,6 +966,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.setItem('crm_portal', 'staff');
     } catch {}
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (data.refreshToken) {
       setStoredRefreshToken(data.refreshToken, false);
     }
@@ -993,6 +993,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.setItem('crm_portal', 'staff');
     } catch {}
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (data.refreshToken) {
       setStoredRefreshToken(data.refreshToken, false);
     }
@@ -1021,6 +1022,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
     setPlatformAccessToken(data.accessToken);
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (data.refreshToken) {
       setStoredRefreshToken(data.refreshToken, true);
     }
@@ -1103,6 +1105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('crm_portal');
     } catch {}
     setStaffAccessToken(data.accessToken);
+    setSessionExpired(false); // a new sign-in must not inherit an earlier session-timed-out banner
     if (isPlatform) {
       setPlatformAccessToken(data.accessToken);
       setPlatformUserWithStorage(data.user);
