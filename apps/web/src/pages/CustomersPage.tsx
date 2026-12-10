@@ -376,7 +376,7 @@ export default function CustomersPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
-            <button type="button"
+            <button aria-label="Clear" type="button"
               onClick={() => setSearch('')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
             >
@@ -464,12 +464,12 @@ export default function CustomersPage() {
                       <div className="flex items-center gap-2">
                         <span>{c.name}</span>
                         {c.isDemo && (
-                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
                             DEMO
                           </span>
                         )}
                         {c.source === 'test' && (
-                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
                             TEST
                           </span>
                         )}
@@ -541,7 +541,7 @@ export default function CustomersPage() {
                         {!c.isRegistered && (
                           <button type="button"
                             onClick={() => handleOpenRegister(c)}
-                            className="btn bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg shadow-sm"
+                            className="btn bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg shadow-sm"
                             title="Register account and link all invoices"
                           >
                             Register
@@ -607,7 +607,7 @@ export default function CustomersPage() {
                   </p>
                 </div>
               </div>
-              <button type="button"
+              <button aria-label="Close" type="button"
                 onClick={() => setShowRegisterModal(false)}
                 className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700"
               >
@@ -748,7 +748,7 @@ export default function CustomersPage() {
                   </p>
                 </div>
               </div>
-              <button type="button"
+              <button aria-label="Close" type="button"
                 onClick={() => setShowMergeModal(false)}
                 className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700"
               >
@@ -853,7 +853,7 @@ export default function CustomersPage() {
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => !archiving && setCustomerToArchive(null)}
                 className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"

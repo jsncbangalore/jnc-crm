@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Trash2, FileText, Truck, FileSpreadsheet, ShieldAlert, ShieldCheck,
@@ -67,11 +68,29 @@ export const calculateDueDateFromTerms = (terms: string, docDate: string): strin
   return due.toISOString().split('T')[0];
 };
 
+/** Starting values for a new document made from a sales order (e.g. from Create Shipment). */
+export interface DocumentPrefill {
+  docType: 'tax_invoice' | 'delivery_challan';
+  orderId: string;
+  customerId?: string | null;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerGstin?: string;
+  customerState?: string;
+  billingAddress?: string;
+  deliveryAddress?: string;
+  buyerOrderNo?: string;
+  notes?: string;
+  lines: Array<{ skuId?: string | null; description: string; hsnCode?: string | null; unit?: string; quantity: number; unitPrice: number; taxRate: number }>;
+}
+
 interface CreateDocumentModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (newDoc: any) => void;
   editInvoice?: Invoice | null;
+  prefill?: DocumentPrefill | null;
 }
 
 interface FormLineItem {
@@ -97,7 +116,7 @@ const COMMON_HSN = [
   { code: '9987',     label: '9987 - Installation, Testing & Commissioning Services' },
 ];
 
-export default function CreateDocumentModal({ isOpen, onClose, onCreated, editInvoice }: CreateDocumentModalProps) {
+export default function CreateDocumentModal({ isOpen, onClose, onCreated, editInvoice, prefill }: CreateDocumentModalProps) {
   const { hasPage } = useAllowedPages();
   const { user } = useAuth();
   const isAdmin = Boolean(user && ['platform_super_admin', 'platform_admin', 'administrator', 'tenant_admin', 'admin'].includes((user.role || '').toLowerCase()));
@@ -143,6 +162,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const [paymentTerms, setPaymentTerms] = useState('Due on Receipt / Immediate');
   const [isCustomPaymentTerms, setIsCustomPaymentTerms] = useState(false);
   const paymentTermsInputRef = useRef<HTMLInputElement>(null);
+  // advance % the edited document was saved with; its terms are only re-worded once the user changes it
+  const loadedAdvanceRef = useRef<number | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<'unpaid' | 'paid' | 'partial'>('unpaid');
   const [deliverySchedule, setDeliverySchedule] = useState('');
 
@@ -203,6 +224,20 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   useEffect(() => {
     if (isOpen) {
       fetchSkus();
+      // Start clean every time: an error or payment choice from the last document must not carry over
+      setFormError(null);
+      setFieldErrors({});
+      setShowLargeAmountPrompt(false);
+      setLargeAmountConfirmed(false);
+      setIsManualNumber(false);
+      setSezTaxTreatment('lut');
+      setLutAcknowledged(false);
+      setApplyAdvance(false);
+      setRecordPaymentNow(false);
+      setPayNowAmount('');
+      setPayNowMode('Cash');
+      setPayNowRef('');
+      setPayNowBankId('');
       if (editInvoice) {
         setDocType(editInvoice.docType || 'tax_invoice');
         setInvoiceNumber(editInvoice.invoiceNumber || '');
@@ -227,6 +262,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         setBillingAddress(editInvoice.billingAddress || '');
         setDeliveryAddress(editInvoice.deliveryAddress || editInvoice.billingAddress || '');
         setAdvancePercent(editInvoice.advancePercent ?? 50);
+        loadedAdvanceRef.current = Number(editInvoice.advancePercent ?? 50);
         setAdvanceAdjusted(editInvoice.advanceAdjusted || 0);
         setAdvanceRef(editInvoice.transactionRef || '');
         setNotes(editInvoice.notes || '');
@@ -245,8 +281,10 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           );
         }
       } else {
-        fetchNextNumber(docType);
-        setIsManualNumber(false);
+        if (prefill) setDocType(prefill.docType);
+        fetchNextNumber(prefill ? prefill.docType : docType);
+        setLutBondNo('');
+        setLutValidity('');
         setInvoiceDate(new Date().toISOString().split('T')[0]);
         setDueDate('');
         setPoDate('');
@@ -268,12 +306,6 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         setAdvanceAdjusted(0);
         setAdvanceRef('');
         setNotes('');
-        setApplyAdvance(false);
-        setRecordPaymentNow(false);
-        setPayNowAmount('');
-        setPayNowMode('Cash');
-        setPayNowRef('');
-        setPayNowBankId('');
         setLines([
           {
             id: '1',
@@ -285,9 +317,36 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
             taxRate: 18,
           },
         ]);
+        if (prefill) {
+          setCustomerId(prefill.customerId || null);
+          setCustomerName(prefill.customerName || '');
+          setCustomerPhone(prefill.customerPhone || '');
+          setCustomerEmail(prefill.customerEmail || '');
+          setCustomerGstin(prefill.customerGstin || '');
+          if (prefill.customerState) setCustomerState(prefill.customerState);
+          setBillingAddress(prefill.billingAddress || '');
+          setDeliveryAddress(prefill.deliveryAddress || prefill.billingAddress || '');
+          setBuyerOrderNo(prefill.buyerOrderNo || '');
+          setNotes(prefill.notes || '');
+          if (prefill.lines.length > 0) {
+            setLines(
+              prefill.lines.map((l, idx) => ({
+                id: String(idx + 1),
+                skuId: l.skuId || undefined,
+                description: l.description,
+                hsnCode: l.hsnCode || '',
+                unit: l.unit || 'Nos',
+                quantity: l.quantity,
+                unitPrice: l.unitPrice,
+                taxRate: l.taxRate,
+              }))
+            );
+          }
+        }
       }
     }
-  }, [isOpen, editInvoice]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editInvoice, prefill]);
 
   useEffect(() => {
     if (isOpen) {
@@ -300,16 +359,18 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   // BUG-22: a proforma prints an advance/balance split, so its default terms must say the same thing
   // (it used to print "Due on Receipt" next to a 50/50 milestone). Only touches untouched default terms.
   useEffect(() => {
-    if (editInvoice || isCustomPaymentTerms) return;
+    if (isCustomPaymentTerms) return;
+    if (editInvoice && (docType !== 'proforma_invoice' || Number(advancePercent) === loadedAdvanceRef.current)) return;
     const DEFAULT_TERMS = 'Due on Receipt / Immediate';
     const pct = Number(advancePercent) || 50;
-    const proformaTerms = pct >= 100 ? '100% Advance' : pct === 50 ? '50% Advance & 50% Against Dispatch' : null;
-    const autoTerms = ['100% Advance', '50% Advance & 50% Against Dispatch'];
+    // Any other percentage gets matching words, so the printed terms never disagree with the advance split
+    const proformaTerms = pct >= 100 ? '100% Advance' : pct === 50 ? '50% Advance & 50% Against Dispatch' : `${pct}% Advance & ${100 - pct}% Against Dispatch`;
+    const isAutoTerms = (t: string) => t === '100% Advance' || /^\d+(\.\d+)?% Advance & \d+(\.\d+)?% Against Dispatch$/.test(t);
     if (docType === 'proforma_invoice') {
-      if (proformaTerms && (paymentTerms === DEFAULT_TERMS || autoTerms.includes(paymentTerms))) {
+      if (paymentTerms === DEFAULT_TERMS || isAutoTerms(paymentTerms)) {
         setPaymentTerms(proformaTerms);
       }
-    } else if (autoTerms.includes(paymentTerms) && paymentTerms === (proformaTerms || '')) {
+    } else if (isAutoTerms(paymentTerms) && paymentTerms === proformaTerms) {
       setPaymentTerms(DEFAULT_TERMS);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -411,6 +472,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const isSEZ = docType === 'sez_invoice';
   const isDC = docType === 'delivery_challan';
   const isProforma = docType === 'proforma_invoice';
+  // Issued documents are already in the books: items and amounts are locked, only details can be corrected
+  const itemsLocked = Boolean(editInvoice) && !isProforma && !isDC && !isPO;
   const lutStatus = validateLutStatus(lutBondNo, lutValidity, invoiceDate);
 
   const isInterState =
@@ -468,10 +531,15 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const appliedAdvanceAmount = applyAdvance ? Math.min(customerAdvance, grandTotal) : 0;
   const payNowVal = recordPaymentNow ? (Number(payNowAmount) || 0) : 0;
   const advanceAmount = isProforma ? Number(((grandTotal * (advancePercent || 50)) / 100).toFixed(2)) : 0;
-  const totalSettled = Number(((recordPaymentNow ? payNowVal : 0) + (applyAdvance ? appliedAdvanceAmount : 0) + (advanceAdjusted || 0)).toFixed(2));
-  const balanceDue = Math.max(0, Number((grandTotal - totalSettled).toFixed(2)));
-  const derivedPaymentStatus: 'unpaid' | 'paid' | 'partial' =
-    grandTotal > 0 && totalSettled >= (grandTotal - 0.01)
+  const totalSettled = editInvoice
+    ? (paymentStatus === 'unpaid' ? 0 : Math.max(0, Number(((editInvoice.totalAmount || 0) - (editInvoice.balanceDue || 0)).toFixed(2))))
+    : Number(((recordPaymentNow ? payNowVal : 0) + (applyAdvance ? appliedAdvanceAmount : 0) + (advanceAdjusted || 0)).toFixed(2));
+  const balanceDue = editInvoice && itemsLocked
+    ? Number(editInvoice.balanceDue || 0)
+    : Math.max(0, Number((grandTotal - totalSettled).toFixed(2)));
+  const derivedPaymentStatus: 'unpaid' | 'paid' | 'partial' = editInvoice
+    ? paymentStatus // editing never changes payments, so show the real saved status
+    : grandTotal > 0 && totalSettled >= (grandTotal - 0.01)
       ? 'paid'
       : totalSettled > 0.01
         ? 'partial'
@@ -549,7 +617,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
     }
 
     const lineItemErrors: Record<string, string> = {};
-    lines.forEach((l, idx) => {
+    (itemsLocked ? [] : lines).forEach((l, idx) => {
       if (!l.description.trim()) {
         lineItemErrors[`line_${idx}_desc`] = 'Description is required';
       }
@@ -581,13 +649,13 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
     // Payment validation: Advance + Pay Now cannot exceed invoice grand total
     const totalPaymentsReceived = (applyAdvance ? appliedAdvanceAmount : 0) + (recordPaymentNow ? payNowVal : 0);
     if (!isDC && grandTotal > 0 && totalPaymentsReceived > grandTotal) {
-      setFormError(`Total payments (₹${totalPaymentsReceived.toLocaleString('en-IN')}) cannot exceed document total of ₹${grandTotal.toLocaleString('en-IN')}.`);
+      setFormError(`Total payments (₹${totalPaymentsReceived.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) cannot exceed document total of ₹${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`);
       setFieldErrors({ payments: 'Total payments cannot exceed invoice total' });
       return;
     }
 
     // High Value Guard: If invoice > highValueThreshold, ask user to confirm before submit
-    if (grandTotal > highValueThreshold && !largeAmountConfirmed && !confirmedHigh) {
+    if (!itemsLocked && grandTotal > highValueThreshold && !largeAmountConfirmed && !confirmedHigh) {
       setShowLargeAmountPrompt(true);
       return;
     }
@@ -603,6 +671,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
       setSubmitting(true);
       payload = {
         docType,
+        orderId: !editInvoice && prefill ? prefill.orderId : undefined,
         invoiceNumber: invoiceNumber.trim(),
         isManualNumber: isManualNumber || undefined,
         invoiceDate,
@@ -612,9 +681,9 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         referenceNo: referenceNo.trim() || undefined,
         paymentTerms: paymentTerms.trim(),
         paymentStatus: derivedPaymentStatus,
-        applyAdvance: applyAdvance,
+        applyAdvance: isCreditNote ? false : applyAdvance,
         confirmedHighAmount: (confirmedHigh || largeAmountConfirmed) ? true : undefined,
-        recordPaymentNow: (!isDC && recordPaymentNow) ? {
+        recordPaymentNow: (!isDC && !isCreditNote && recordPaymentNow) ? {
           amount: Number(payNowAmount) || grandTotal,
           paymentMethod: payNowMode,
           reference: payNowRef.trim() || undefined,
@@ -641,18 +710,34 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         notes: notes.trim() || undefined,
         lines: lines.map((l) => ({
           skuId: l.skuId,
-          hsnCode: isDC ? '-' : l.hsnCode,
+          hsnCode: l.hsnCode,
           description: l.description,
           unit: l.unit,
           quantity: Number(l.quantity) || 1,
           unitPrice: Number(l.unitPrice) || 0,
-          taxRate: isDC ? 0 : Number(l.taxRate) || 18,
+          taxRate: isDC ? 0 : Number.isFinite(Number(l.taxRate)) ? Number(l.taxRate) : 18,
+          isNilRated: !isDC && Number(l.taxRate) === 0 ? true : undefined,
         })),
       };
 
       let data;
       if (editInvoice?.id) {
-        const res = await invoicesApi.update(editInvoice.id, payload);
+        // Only send what can be edited. Empty text is sent as '' so a field can also be cleared.
+        const changes: any = {
+          ...payload,
+          dueDate,
+          poDate,
+          buyerOrderNo: buyerOrderNo.trim(),
+          referenceNo: referenceNo.trim(),
+          customerEmail: customerEmail.trim(),
+          customerGstin: customerGstin.trim(),
+          notes: notes.trim(),
+        };
+        for (const key of ['docType', 'isManualNumber', 'isSez', 'sezType', 'paymentStatus', 'applyAdvance', 'recordPaymentNow', 'advanceAdjusted', 'balanceDue', 'transactionRef']) {
+          delete changes[key];
+        }
+        if (itemsLocked) delete changes.lines;
+        const res = await invoicesApi.update(editInvoice.id, changes);
         data = res.data;
       } else {
         const res = await invoicesApi.createDirect(payload);
@@ -726,7 +811,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
 
   if (!isOpen) return null;
 
-  return (
+  // Rendered on the body: the page's spacing and z-order otherwise left a strip uncovered at the top
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 16 }}
@@ -749,7 +835,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               </p>
             </div>
           </div>
-          <button type="button"
+          <button aria-label="Close" type="button"
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
           >
@@ -763,7 +849,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
             <div className="flex items-center gap-2.5">
               <AlertCircle size={16} className="shrink-0 text-red-600 dark:text-red-400" />
               <span className="flex-1 font-bold">{toPlainText(formError)}</span>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => {
                   setFormError(null);
@@ -853,7 +939,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           {/* 1. DOCUMENT TYPE SELECTOR */}
           <div>
             <label className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider mb-2 block">
-              Step 1: Select Document Type
+              {editInvoice ? 'Step 1: Document Type (cannot be changed)' : 'Step 1: Select Document Type'}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {[
@@ -897,11 +983,13 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                 <button
                   key={t.id}
                   type="button"
+                  disabled={Boolean(editInvoice) && docType !== t.id}
                   onClick={() => {
+                    if (editInvoice) return;
                     setDocType(t.id as DocumentType);
                     fetchNextNumber(t.id as DocumentType);
                   }}
-                  className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                  className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between disabled:opacity-40 disabled:cursor-not-allowed ${
                     docType === t.id
                       ? `${t.color} ring-1 ring-crm-blue/30 font-bold shadow-sm`
                       : 'border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#141722] text-slate-600 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-500'
@@ -947,9 +1035,9 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     data-1p-ignore="true"
                     data-form-type="other"
                     required
-                    readOnly={!isManualNumber && !editInvoice}
+                    readOnly={editInvoice ? !isAdmin : !isManualNumber}
                     className={`input text-xs font-mono ${
-                      !isManualNumber && !editInvoice
+                      (editInvoice ? !isAdmin : !isManualNumber)
                         ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-not-allowed'
                         : ''
                     } ${fieldErrors.invoiceNumber ? 'border-red-500' : ''}`}
@@ -1010,7 +1098,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                         ? `Partial (₹${totalSettled.toLocaleString('en-IN', { minimumFractionDigits: 2 })} Settled)`
                         : 'Unpaid (Pending)'}
                     </span>
-                    <span className="text-[10px] font-normal text-slate-400">Derived</span>
+                    <span className="text-[10px] font-normal text-slate-400">Automatic</span>
                   </div>
                 </div>
               )}
@@ -1032,6 +1120,9 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   }}
                 >
                   <option value="">Select payment terms</option>
+                  {paymentTerms && !PAYMENT_TERMS_OPTIONS.includes(paymentTerms) && (
+                    <option value={paymentTerms}>{paymentTerms}</option>
+                  )}
                   {PAYMENT_TERMS_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
@@ -1091,6 +1182,9 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   placeholder={isCreditNote ? 'e.g. INV-001 01-01-2026' : 'Optional internal ref'}
                   value={referenceNo}
                   onChange={(e) => setReferenceNo(e.target.value)}
+                  // the server refuses a new original invoice on a saved credit note, so lock the box here too
+                  disabled={isCreditNote && Boolean(editInvoice)}
+                  title={isCreditNote && editInvoice ? 'The original invoice of a saved credit note cannot be changed' : undefined}
                 />
               </div>
 
@@ -1140,7 +1234,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     </label>
 
                     <label
-                      className={`p-3 rounded-lg border text-left cursor-pointer transition-all flex items-start gap-2.5 ${
+                      className={`p-3 rounded-lg border text-left cursor-not-allowed opacity-50 transition-all flex items-start gap-2.5 ${
                         sezTaxTreatment === 'igst'
                           ? 'border-purple-600 bg-white dark:bg-purple-950/40 text-purple-950 dark:text-purple-200 shadow-xs ring-1 ring-purple-500/20'
                           : 'border-purple-200 dark:border-purple-800/30 bg-purple-50/30 dark:bg-transparent text-slate-700 dark:text-slate-400'
@@ -1150,13 +1244,14 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                         type="radio"
                         name="sezTaxOption"
                         checked={sezTaxTreatment === 'igst'}
+                        disabled
                         onChange={() => setSezTaxTreatment('igst')}
                         className="mt-0.5 text-purple-600 focus:ring-purple-500"
                       />
                       <div className="space-y-0.5">
                         <span className="text-xs font-bold block">2. Payment of Integrated Tax (IGST 18%)</span>
                         <span className="text-[10.5px] leading-tight block text-slate-500 dark:text-slate-400">
-                          Supply on payment of IGST (Never CGST + SGST).
+                          Not available yet.
                         </span>
                       </div>
                     </label>
@@ -1244,7 +1339,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                 <div className="text-right">
                   <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">Advance Payable:</span>
                   <span className="text-base font-bold text-emerald-700 dark:text-emerald-400 font-mono">
-                    ₹{advanceAmount.toLocaleString('en-IN')}
+                    ₹{advanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -1448,20 +1543,28 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               <h4 className="text-xs font-bold text-amber-700 dark:text-crm-amber uppercase tracking-wider">
                 Step 4: Items, Rates & Descriptions ({lines.length})
               </h4>
-              <button
-                type="button"
-                onClick={handleAddLine}
-                className="btn-primary text-xs py-1 px-3 gap-1 shadow-glow-blue"
-              >
-                <Plus size={13} /> Add Line
-              </button>
+              {!itemsLocked && (
+                <button
+                  type="button"
+                  onClick={handleAddLine}
+                  className="btn-primary text-xs py-1 px-3 gap-1 shadow-glow-blue"
+                >
+                  <Plus size={13} /> Add Line
+                </button>
+              )}
             </div>
+
+            {itemsLocked && (
+              <p className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                This document is already issued, so its items and rates are locked. To change them, create a credit note.
+              </p>
+            )}
 
             {fieldErrors.lines && (
               <p className="text-red-500 text-[11px] font-semibold">{fieldErrors.lines}</p>
             )}
 
-            <div className="space-y-3">
+            <fieldset disabled={itemsLocked} className={`space-y-3 min-w-0 ${itemsLocked ? 'opacity-70' : ''}`}>
               {lines.map((line, idx) => (
                 <div
                   key={line.id}
@@ -1469,7 +1572,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Item #{idx + 1}</span>
-                    {lines.length > 1 && (
+                    {lines.length > 1 && !itemsLocked && (
                       <button
                         type="button"
                         onClick={() => handleRemoveLine(line.id)}
@@ -1546,6 +1649,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                     <div className="sm:col-span-1">
                       <QuantityField
                         label="Qty"
+                        disabled={itemsLocked}
                         value={Number(line.quantity) || 0}
                         onChange={(val) => handleUpdateLine(line.id, 'quantity', val)}
                       />
@@ -1590,18 +1694,23 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                           <option value="12">12%</option>
                           <option value="28">28%</option>
                           <option value="5">5%</option>
-                          <option value="0">0%</option>
+                          <option value="0">0% (Exempt / Nil)</option>
                         </select>
                       </div>
                     )}
                   </div>
                 </div>
               ))}
-            </div>
+            </fieldset>
           </div>
 
           {/* 5. CONSOLIDATED PAYMENT RECEIVED SECTION */}
-          {!isDC && (
+          {editInvoice && !isDC && (
+            <p className="p-3 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] text-[11px] text-slate-600 dark:text-slate-400">
+              Received a payment? Save or close this form, then use <strong>Record Payment</strong> on the document.
+            </p>
+          )}
+          {!isDC && !isCreditNote && !editInvoice && (
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] space-y-3 shadow-sm dark:shadow-none">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider">
@@ -1830,8 +1939,10 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
             </div>
           </div>
 
-          {/* Footer Actions */}
-          <div className="sticky bottom-0 bg-white dark:bg-[#181B26] p-4 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 border-t border-slate-200 dark:border-[#2A3042] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 z-10 shadow-md shrink-0">
+        </div>
+
+          {/* Footer Actions (outside the scrolling area, so fields never show below it) */}
+          <div className="bg-white dark:bg-[#181B26] p-4 border-t border-slate-200 dark:border-[#2A3042] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 z-10 shadow-md shrink-0">
             <div className="flex-1 flex items-center gap-3">
               <FormFeedback
                 error={formError}
@@ -1870,7 +1981,6 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               </button>
             </div>
           </div>
-        </div>
       </motion.div>
 
       {/* High Value Guard Confirmation Modal */}
@@ -1882,7 +1992,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               <h3 className="font-bold text-base text-slate-900 dark:text-white">High Value Document Confirmation</h3>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              The total invoice amount is <strong>₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>, which exceeds the high-value verification threshold of <strong>₹{highValueThreshold.toLocaleString('en-IN')}</strong>.
+              The total invoice amount is <strong>₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>, which exceeds the high-value verification threshold of <strong>₹{highValueThreshold.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>.
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Please verify that the line item quantities and unit rates are accurate before proceeding.
@@ -1910,6 +2020,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

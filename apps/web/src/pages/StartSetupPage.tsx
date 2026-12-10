@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { canStore } from '../utils/cookieConsent';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -19,6 +19,72 @@ import FlowAnalyticsTab from '../components/flow-studio/FlowAnalyticsTab';
 import BrandLogo from '../components/common/BrandLogo';
 import { PRODUCT_NAME } from '../config/brand';
 import Footer from '../components/common/Footer';
+import api, { webhooksApi } from '../services/api';
+
+type Tone = 'green' | 'blue' | 'amber' | 'gray';
+interface SetupStatus {
+  loaded: boolean;
+  failed: boolean;
+  indiamart: { text: string; tone: Tone };
+  meta: { text: string; tone: Tone };
+  website: { text: string; tone: Tone };
+  lastReceivedAt: string | null;
+}
+const TONE_CLASS: Record<Tone, string> = {
+  green: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+  blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/25',
+  amber: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25',
+  gray: 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20',
+};
+const CHECKING = { text: 'Checking…', tone: 'gray' as Tone };
+
+function timeAgo(iso: string | null): string {
+  if (!iso) return '';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} h ago`;
+  return `${Math.round(hrs / 24)} days ago`;
+}
+
+/** Real connection status for the setup menu, read from the server (nothing is assumed). */
+/** Real setup status from the server; reloads whenever `refreshKey` changes (e.g. on tab switch). */
+function useSetupStatus(refreshKey: string): SetupStatus {
+  const [status, setStatus] = useState<SetupStatus>({
+    loaded: false, failed: false, indiamart: CHECKING, meta: CHECKING, website: CHECKING, lastReceivedAt: null,
+  });
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([webhooksApi.getConfig(), api.get('/webhooks/facebook/status')]).then(([cfgRes, fbRes]) => {
+      if (!alive) return;
+      if (cfgRes.status !== 'fulfilled') {
+        const unknown = { text: 'Unknown', tone: 'gray' as Tone };
+        setStatus({ loaded: true, failed: true, indiamart: unknown, meta: unknown, website: unknown, lastReceivedAt: null });
+        return;
+      }
+      const cfg: any = cfgRes.value.data || {};
+      const st = cfg.stats || {};
+      const fbConnected = fbRes.status === 'fulfilled' && Boolean((fbRes.value.data as any)?.isConnected);
+      setStatus({
+        loaded: true,
+        failed: false,
+        indiamart:
+          st.indiamartCount > 0 ? { text: 'Receiving', tone: 'green' }
+          : cfg.isIndiaMartConfigured ? { text: 'Ready', tone: 'blue' }
+          : { text: 'Not set up', tone: 'amber' },
+        meta:
+          fbConnected || st.whatsappCount > 0 ? { text: 'Connected', tone: 'green' }
+          : cfg.isWhatsAppConfigured ? { text: 'Ready', tone: 'blue' }
+          : { text: 'Not set up', tone: 'amber' },
+        website: st.websiteCount > 0 ? { text: 'Receiving', tone: 'green' } : { text: 'Ready', tone: 'blue' },
+        lastReceivedAt: cfg.lastReceivedAt || st.lastLeadAt || null,
+      });
+    });
+    return () => { alive = false; };
+  }, [refreshKey]);
+  return status;
+}
 
 export type StudioTab = 'builder' | 'indiamart' | 'meta' | 'website' | 'inbox' | 'analytics';
 
@@ -26,13 +92,27 @@ export default function StartSetupPage() {
   const { branding } = useBranding();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
-
   // Active studio module tab
   const [activeTab, setActiveTab] = useState<StudioTab>('builder');
+  const setupStatus = useSetupStatus(activeTab);
   
+  // Phones (under 768px): the menu is a slim icon bar that opens over the page.
+  const phoneQuery = '(max-width: 767px)';
+  const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(phoneQuery).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(phoneQuery);
+    const onChange = () => {
+      setIsPhone(mq.matches);
+      if (mq.matches) setIsSidebarCollapsed(true); // fold the menu away on phone size
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   // Left Sidebar Collapsed state (Hide / Unhide, persisted if consented)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
+      if (window.matchMedia(phoneQuery).matches) return true;
       if (canStore('preferences')) {
         return localStorage.getItem('crm_setup_sidebar_collapsed') === 'true';
       }
@@ -46,7 +126,7 @@ export default function StartSetupPage() {
     setIsSidebarCollapsed((prev) => {
       const next = !prev;
       try {
-        if (canStore('preferences')) {
+        if (!isPhone && canStore('preferences')) {
           localStorage.setItem('crm_setup_sidebar_collapsed', String(next));
         }
       } catch {}
@@ -65,40 +145,42 @@ export default function StartSetupPage() {
     {
       id: 'builder',
       label: 'Flow Builder',
-      sublabel: 'Visual Drag & Drop Engine',
+      sublabel: 'Preview – not sending yet',
       icon: <Zap size={17} />,
-      badge: 'Visual',
-      badgeColor: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20',
+      badge: 'Preview',
+      badgeColor: TONE_CLASS.gray,
     },
     {
       id: 'indiamart',
       label: 'IndiaMART API',
-      sublabel: 'Lead Push Webhook & Polling',
+      sublabel: 'Push link for new enquiries',
       icon: <Layers size={17} />,
-      badge: 'Active',
-      badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+      badge: setupStatus.indiamart.text,
+      badgeColor: TONE_CLASS[setupStatus.indiamart.tone],
     },
     {
       id: 'meta',
       label: 'Meta & WhatsApp',
       sublabel: 'Cloud API & WhatsApp Templates',
       icon: <Globe size={17} />,
-      badge: 'Ready',
-      badgeColor: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20',
+      badge: setupStatus.meta.text,
+      badgeColor: TONE_CLASS[setupStatus.meta.tone],
     },
     {
       id: 'website',
       label: 'Website Leads',
       sublabel: 'Public Inquiries & Embed Code',
       icon: <LayoutTemplate size={17} />,
-      badge: 'Live',
-      badgeColor: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
+      badge: setupStatus.website.text,
+      badgeColor: TONE_CLASS[setupStatus.website.tone],
     },
     {
       id: 'inbox',
       label: 'Unified Inbox',
-      sublabel: 'Omnichannel Inbound Messages',
+      sublabel: 'Preview – sample messages',
       icon: <MessageSquare size={17} />,
+      badge: 'Preview',
+      badgeColor: TONE_CLASS.gray,
     },
     {
       id: 'analytics',
@@ -112,13 +194,20 @@ export default function StartSetupPage() {
 
   return (
     <div className="h-screen w-screen bg-slate-50/90 dark:bg-[#0B0D13] text-slate-900 dark:text-slate-100 flex overflow-hidden font-sans select-none antialiased">
+      {/* Phone: open menu floats over the page; keep the icon bar's space and dim the page behind */}
+      {isPhone && !isSidebarCollapsed && (
+        <>
+          <div className="w-[68px] shrink-0" aria-hidden="true" />
+          <div className="fixed inset-0 bg-black/40 z-30" onClick={() => setIsSidebarCollapsed(true)} aria-hidden="true" />
+        </>
+      )}
       {/* ═══════════════════════════════════════════════════════════════════════
           LEFT NAVIGATION SIDEBAR (WITH HIDE / UNHIDE TOGGLE)
           ═══════════════════════════════════════════════════════════════════════ */}
       <aside
         className={`bg-white dark:bg-[#121622] border-r border-slate-200/90 dark:border-[#22293A] flex flex-col shrink-0 transition-all duration-300 ease-in-out z-30 shadow-sm ${
           isSidebarCollapsed ? 'w-[68px]' : 'w-72'
-        }`}
+        } ${isPhone && !isSidebarCollapsed ? 'fixed inset-y-0 left-0 z-40 shadow-2xl' : ''}`}
       >
         {/* SIDEBAR HEADER / BRANDING */}
         <div
@@ -164,7 +253,7 @@ export default function StartSetupPage() {
             return (
               <button type="button"
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => { setActiveTab(tab.id); if (isPhone) setIsSidebarCollapsed(true); }}
                 title={isSidebarCollapsed ? `${tab.label} — ${tab.sublabel}` : undefined}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer relative group ${
                   isActive
@@ -182,7 +271,7 @@ export default function StartSetupPage() {
                       <span className="text-xs font-black truncate">{tab.label}</span>
                       {tab.badge && (
                         <span
-                          className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold border ${
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold border ${
                             isActive
                               ? 'bg-white/20 text-white border-white/30'
                               : tab.badgeColor || 'bg-slate-100 dark:bg-white/10 text-slate-500'
@@ -213,19 +302,27 @@ export default function StartSetupPage() {
 
         {/* SIDEBAR FOOTER / ENGINE STATUS & ACTIONS */}
         <div className="p-3 border-t border-slate-200/80 dark:border-[#22293A] space-y-2 shrink-0">
-          {!isSidebarCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Ingestion Engine Active</span>
+          {(() => {
+            const last = setupStatus.lastReceivedAt;
+            const text = !setupStatus.loaded
+              ? 'Checking connections…'
+              : setupStatus.failed
+              ? 'Could not load status'
+              : last
+              ? `Last lead received ${timeAgo(last)}`
+              : 'No outside leads received yet';
+            const dot = setupStatus.failed ? 'bg-amber-500' : last ? 'bg-emerald-500' : 'bg-slate-400';
+            return !isSidebarCollapsed ? (
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-100/80 dark:bg-white/5 border border-slate-200/80 dark:border-[#22293A] text-[11px] font-semibold text-slate-600 dark:text-slate-300" data-testid="setup-last-lead">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+                <span className="truncate">{text}</span>
               </div>
-              <span className="text-[10px] bg-emerald-500/20 px-1.5 py-0.5 rounded-md">Live</span>
-            </div>
-          ) : (
-            <div className="flex justify-center" title="Ingestion Engine Active (Live)">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            </div>
-          )}
+            ) : (
+              <div className="flex justify-center" title={text}>
+                <span className={`w-2.5 h-2.5 rounded-full ${dot}`} />
+              </div>
+            );
+          })()}
 
           <div className="flex items-center justify-between gap-1">
             <button

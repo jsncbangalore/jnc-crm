@@ -342,3 +342,17 @@
     print-color-adjust: exact !important;
   }
 }
+
+/* Light theme readability: slate-400 on white is ~2.5:1, too faint for the secondary text it is used
+   for (GSTINs, roles, subtitles, menu section titles). Use slate-500 (~4.7:1) in light mode only.
+   :not(:hover) keeps each element's own hover colour working. */
+html:not(.dark) .text-slate-400:not(:hover) {
+  color: rgb(100 116 139);
+}
+html:not(.dark) .text-amber-600:not(:hover) {
+  color: rgb(180 83 9);
+}
+/* Dark theme: the brand blue as text on dark badges is ~3:1; a lighter tint reads at ~5:1. */
+html.dark .text-crm-blue:not(:hover) {
+  color: rgb(110 145 255);
+}

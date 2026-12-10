@@ -252,7 +252,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
               className="w-full text-xs bg-transparent border-none focus:outline-none text-slate-900 dark:text-white"
             />
             {search && (
-              <button
+              <button aria-label="Clear"
                 type="button"
                 onClick={() => setSearch('')}
                 className="text-slate-400 hover:text-slate-600 p-0.5"

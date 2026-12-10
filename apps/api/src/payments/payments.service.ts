@@ -517,6 +517,9 @@ export class PaymentsService {
         if (primaryInvoice.isVoided) {
           throw new BadRequestException('Cannot record payment for a voided invoice.');
         }
+        if (primaryInvoice.docType === 'credit_note') {
+          throw new BadRequestException('A receipt cannot be recorded against a credit note. A credit note reduces the invoice it references.');
+        }
 
         resolvedCustomerId = resolvedCustomerId || primaryInvoice.customerId || primaryInvoice.companyId;
         targetOrder = primaryInvoice.order;
@@ -641,7 +644,9 @@ export class PaymentsService {
               { companyId: resolvedCustomerId },
             ],
             isVoided: false,
-            paymentStatus: { in: ['unpaid', 'partial'] },
+            // only documents the customer owes on: never credit notes, proformas, challans or POs
+            docType: { in: ['tax_invoice', 'sez_invoice', 'debit_note', 'bill_of_supply'] },
+            paymentStatus: { in: ['unpaid', 'partial', 'overdue'] },
             balanceDue: { gt: 0 },
           },
           orderBy: [
@@ -677,6 +682,9 @@ export class PaymentsService {
 
           if (!inv) throw new NotFoundException(`Invoice ${alloc.invoiceId} not found.`);
           if (inv.isVoided) throw new BadRequestException(`Invoice ${inv.invoiceNumber} is voided.`);
+          if (inv.docType === 'credit_note') {
+            throw new BadRequestException(`${inv.invoiceNumber} is a credit note. A receipt cannot be allocated to a credit note.`);
+          }
 
           const outstanding =
             inv.balanceDue != null && inv.balanceDue >= 0

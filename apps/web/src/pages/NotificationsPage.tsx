@@ -10,6 +10,18 @@ import { useAuth } from '../contexts/AuthContext';
 import { format } from 'date-fns';
 import DOMPurify from 'dompurify';
 
+/** Plain-language reason for a failed email; the technical text stays in the tooltip. */
+function friendlyMailError(raw?: string | null): string {
+  const t = (raw || '').toLowerCase();
+  if (!t) return 'Not delivered';
+  if (/econnrefused|enotfound|etimedout|timeout|getaddrinfo|socket|connect/.test(t)) return 'Mail server not reachable';
+  if (/auth|login|credential|535|534|password/.test(t)) return 'Mail account sign-in failed';
+  if (/no mail account|not configured|smtp.*missing|no smtp/.test(t)) return 'No mail account set up';
+  if (/recipient|mailbox|550|553|invalid address|user unknown/.test(t)) return 'Recipient address rejected';
+  if (/quota|rate|limit|421|452/.test(t)) return 'Mail server busy, try later';
+  return 'Not delivered';
+}
+
 export default function NotificationsPage() {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -236,7 +248,7 @@ export default function NotificationsPage() {
                     </span>
                     <div className="flex flex-col items-end gap-0.5 shrink-0">
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                           item.status === 'sent' || item.status === 'received'
                             ? 'bg-emerald-500/15 text-emerald-400'
                             : 'bg-red-500/15 text-crm-coral'
@@ -246,8 +258,8 @@ export default function NotificationsPage() {
                         {item.status}
                       </span>
                       {item.errorMessage && (
-                        <span className="text-[9px] text-red-400 max-w-[130px] truncate" title={item.errorMessage}>
-                          {item.errorMessage}
+                        <span className="text-[10px] text-red-400 max-w-[150px] truncate cursor-help" title={item.errorMessage}>
+                          {friendlyMailError(item.errorMessage)}
                         </span>
                       )}
                     </div>
@@ -346,7 +358,7 @@ export default function NotificationsPage() {
                             className="text-[10px] text-red-600 dark:text-red-400 max-w-[140px] truncate font-medium cursor-help"
                             title={item.errorMessage}
                           >
-                            {item.errorMessage}
+                            {friendlyMailError(item.errorMessage)}
                           </span>
                         )}
                       </div>
@@ -387,7 +399,7 @@ export default function NotificationsPage() {
                     <p className="text-xs text-slate-400">Append client response to Lead Timeline</p>
                   </div>
                 </div>
-                <button type="button" onClick={() => setShowLogReplyModal(false)} className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center">
+                <button aria-label="Close" type="button" onClick={() => setShowLogReplyModal(false)} className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center">
                   <X size={16} />
                 </button>
               </div>
@@ -468,7 +480,7 @@ export default function NotificationsPage() {
                   <span className="text-[11px] font-mono text-slate-400 hidden sm:block">
                     {format(new Date(selectedItem.sentAt), 'dd MMM yyyy, HH:mm')}
                   </span>
-                  <button type="button"
+                  <button aria-label="Close" type="button"
                     onClick={() => setSelectedItem(null)}
                     className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center transition-colors"
                   >
@@ -491,7 +503,10 @@ export default function NotificationsPage() {
                   <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                   <div>
                     <strong className="font-bold block">Delivery Failure Reason:</strong>
-                    <span>{selectedItem.errorMessage || 'Message delivery failed. Check mail server configuration.'}</span>
+                    <span>{selectedItem.errorMessage ? friendlyMailError(selectedItem.errorMessage) + '.' : 'Message delivery failed.'} Check the mail account in Settings.</span>
+                    {selectedItem.errorMessage && (
+                      <span className="block mt-1 text-[11px] opacity-75 break-all">Technical detail: {selectedItem.errorMessage}</span>
+                    )}
                   </div>
                 </div>
               )}

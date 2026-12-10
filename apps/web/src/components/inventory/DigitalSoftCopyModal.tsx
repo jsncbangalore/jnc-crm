@@ -242,7 +242,7 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
                 )}
               </div>
 
-              <button type="button"
+              <button aria-label="Close" type="button"
                 onClick={onClose}
                 className="p-1.5 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white ml-2"
               >
@@ -299,7 +299,7 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
                   </span>
                   <p className="text-sm font-black text-slate-900 mt-1">{bill.vendorName}</p>
                   <p className="font-mono text-slate-800 font-semibold mt-0.5">
-                    GSTIN: {bill.vendorGstin || '33AAACJ1234F1Z5'}
+                    GSTIN: {bill.vendorGstin || '—'}
                   </p>
                   <p className="text-slate-700 mt-0.5">{bill.vendorAddress || 'Authorized Supplier / Distributor'}</p>
                 </div>

@@ -40,9 +40,7 @@ export default function DedicatedPrintPage() {
   const [paperSize, setPaperSize] = useState<'A4' | 'A5'>(
     (searchParams.get('paperSize') as 'A4' | 'A5') || 'A4'
   );
-  const [copyLabel, setCopyLabel] = useState<string>(
-    searchParams.get('copyLabel') || 'ORIGINAL FOR RECIPIENT'
-  );
+  const [copyLabel, setCopyLabel] = useState<string>(searchParams.get('copyLabel') || '');
   const [downloading, setDownloading] = useState(false);
 
   const hasAutoPrintedRef = useRef(false);
@@ -292,6 +290,22 @@ export default function DedicatedPrintPage() {
       ? (docData.docType || 'tax_invoice')
       : (normalizedDocType as DocumentType)
   );
+  const DOC_TYPE_TITLE: Record<string, string> = {
+    tax_invoice: 'Tax Invoice', sez_invoice: 'SEZ / Export Invoice', proforma_invoice: 'Proforma Invoice',
+    delivery_challan: 'Delivery Challan', credit_note: 'Credit Note', debit_note: 'Debit Note', purchase_order: 'Purchase Order', bill_of_supply: 'Bill of Supply',
+  };
+  // The copies each document type is printed in
+  const COPY_OPTIONS: Record<string, Array<[string, string]>> = {
+    delivery_challan: [['ORIGINAL FOR CONSIGNEE', 'Original for Consignee'], ['DUPLICATE FOR TRANSPORTER', 'Duplicate for Transporter'], ['TRIPLICATE FOR CONSIGNOR', 'Triplicate for Consignor']],
+    credit_note: [['ORIGINAL FOR RECIPIENT', 'Original for Recipient'], ['DUPLICATE FOR SUPPLIER', 'Duplicate for Supplier']],
+    proforma_invoice: [['CUSTOMER COPY', 'Customer Copy'], ['OFFICE COPY', 'Office Copy']],
+    purchase_order: [['ORIGINAL FOR SUPPLIER', 'Original for Supplier'], ['OFFICE COPY', 'Office Copy']],
+  };
+  const copyOptions: Array<[string, string]> = COPY_OPTIONS[effectiveInvoiceTemplate] || [
+    ['ORIGINAL FOR RECIPIENT', 'Original for Recipient'], ['DUPLICATE FOR TRANSPORTER', 'Duplicate for Transporter'],
+    ['TRIPLICATE FOR SUPPLIER', 'Triplicate for Supplier'], ['EXTRA / OFFICE COPY', 'Extra / Office Copy'],
+  ];
+  const effectiveCopyLabel = copyOptions.some(([v]) => v === copyLabel) ? copyLabel : copyOptions[0][0];
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-900 print:bg-white text-slate-900 font-sans">
@@ -306,7 +320,7 @@ export default function DedicatedPrintPage() {
           <div>
             <h1 className="text-xs font-bold leading-tight uppercase tracking-wider text-slate-200">
               {isInvoiceFamily
-                ? (effectiveInvoiceTemplate === 'delivery_challan' ? 'Delivery Challan' : 'Official Tax Document')
+                ? (DOC_TYPE_TITLE[effectiveInvoiceTemplate] || 'Official Tax Document')
                 : isQuotation
                 ? 'Formal Price Quotation'
                 : isStatement
@@ -343,15 +357,14 @@ export default function DedicatedPrintPage() {
             <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700 text-xs">
               <span className="text-[11px] text-slate-400">Copy:</span>
               <select
-                value={copyLabel}
+                value={effectiveCopyLabel}
                 onChange={(e) => handleCopyLabelChange(e.target.value)}
                 className="bg-transparent text-white font-medium text-xs focus:outline-none cursor-pointer"
                 title="Select statutory copy designation"
               >
-                <option value="ORIGINAL FOR RECIPIENT" className="bg-slate-900 text-white">Original for Recipient</option>
-                <option value="DUPLICATE FOR TRANSPORTER" className="bg-slate-900 text-white">Duplicate for Transporter</option>
-                <option value="TRIPLICATE FOR SUPPLIER" className="bg-slate-900 text-white">Triplicate for Supplier</option>
-                <option value="EXTRA / OFFICE COPY" className="bg-slate-900 text-white">Extra / Office Copy</option>
+                {copyOptions.map(([v, label]) => (
+                  <option key={v} value={v} className="bg-slate-900 text-white">{label}</option>
+                ))}
               </select>
             </div>
           )}
@@ -412,7 +425,7 @@ export default function DedicatedPrintPage() {
               profile={brandingProfile}
               activeTemplate={effectiveInvoiceTemplate}
               invoiceLogo={brandingProfile?.documentLogoUrl || brandingProfile?.logoUrl}
-              copyLabel={copyLabel}
+              copyLabel={effectiveCopyLabel}
               paperSize={paperSize}
               showLogoNotice={false}
               includeHeader={true}
@@ -910,7 +923,7 @@ export default function DedicatedPrintPage() {
                 <Mail className="w-4 h-4 text-indigo-400" />
                 Send Receipt Voucher
               </h3>
-              <button type="button" onClick={() => setShowEmailModal(false)} className="text-slate-400 hover:text-white">
+              <button aria-label="Close" type="button" onClick={() => setShowEmailModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>

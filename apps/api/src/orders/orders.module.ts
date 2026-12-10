@@ -11,11 +11,13 @@ import { OrdersController } from './orders.controller';
 import { AuthModule } from '../auth/auth.module';
 import { LiveCourierTrackerService } from './live-courier-tracker.service';
 import { PaymentsModule } from '../payments/payments.module';
+import { LedgerModule } from '../ledger/ledger.module';
+import { CourierChargesService } from './courier-charges.service';
 
 @Module({
-  imports: [AuthModule, PaymentsModule],
+  imports: [AuthModule, PaymentsModule, LedgerModule],
   controllers: [OrdersController],
-  providers: [OrdersService, LiveCourierTrackerService],
+  providers: [OrdersService, LiveCourierTrackerService, CourierChargesService],
   exports: [OrdersService, LiveCourierTrackerService],
 })
 export class OrdersModule {}

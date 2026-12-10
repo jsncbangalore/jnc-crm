@@ -1135,11 +1135,11 @@ export default function PlatformAuditLogsPage() {
                   <span>Tamper-Evident Hash Proof</span>
                 </div>
                 <div className="break-all">
-                  <span className="text-slate-400 block text-[9px] uppercase font-bold">Current Record Hash:</span>
+                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Current Record Hash:</span>
                   <span className="text-emerald-400">{selectedRecord.hash}</span>
                 </div>
                 <div className="break-all">
-                  <span className="text-slate-400 block text-[9px] uppercase font-bold">Previous Record Hash (Chained):</span>
+                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Previous Record Hash (Chained):</span>
                   <span className="text-slate-400">{selectedRecord.prevHash || 'GENESIS'}</span>
                 </div>
               </div>

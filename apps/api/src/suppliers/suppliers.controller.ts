@@ -26,7 +26,7 @@ export class SuppliersController {
   }
 
   @Get()
-  @PageAccess('suppliers', 'bills', 'purchase_bills')
+  @PageAccess('suppliers', 'bills', 'purchase_bills', 'shipments')
   findAll(
     @CurrentUser() user: ScopedUser,
     @Query('search') search?: string,

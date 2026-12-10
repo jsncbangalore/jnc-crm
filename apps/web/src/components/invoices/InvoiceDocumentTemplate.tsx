@@ -165,10 +165,16 @@ export default function InvoiceDocumentTemplate({
   const isProforma = activeTemplate === 'proforma_invoice';
   const isSEZ = (activeTemplate === 'sez_invoice' || !!invoice.isSez) && !isCreditNote && !isPO && !isDC && !isProforma;
 
-  const isInterState =
-    invoice.customerState?.toLowerCase() !== 'karnataka' &&
-    invoice.customerState?.toLowerCase() !== 'ka' &&
-    invoice.customerState?.toLowerCase() !== '29';
+  // IGST vs CGST+SGST: follow what the document actually charged; compare states only when it charged no tax
+  const isInterState = (() => {
+    if (Number(invoice.igstAmount) > 0) return true;
+    if (Number(invoice.cgstAmount) > 0 || Number(invoice.sgstAmount) > 0) return false;
+    const code = (state?: string | null, gstin?: string | null) =>
+      (state ? STATE_TO_CODE_MAP[state.trim().toLowerCase()] : '') || ((gstin || '').trim().slice(0, 2).match(/^\d\d$/) ? (gstin || '').trim().slice(0, 2) : '');
+    const own = code(profile?.state, profile?.gstin);
+    const other = code(invoice.customerState, invoice.customerGstin);
+    return own && other ? own !== other : false;
+  })();
 
   const effectiveSignatory = signatoryConfig || invoice.signatorySettings;
   const effectiveCompanyName = effectiveSignatory?.companyName || profile?.companyName || BRAND_CONFIG.displayName;
@@ -284,13 +290,18 @@ export default function InvoiceDocumentTemplate({
     totalsRowCount += 2; // Less Advance + Net Balance Due
   }
 
-  // Distinct HSN codes list for SEZ table
-  const distinctHsns = lines
-    .map((l) => l.hsnCode || '85312000')
-    .filter((v, i, a) => a.indexOf(v) === i)
-    .join(', ');
 
-  const theoreticalIgst = Number((((effectiveSubtotal || 0) * 18) / 100).toFixed(2));
+  // SEZ supply under LUT: tax is not paid, so the summary lists taxable value per HSN with nil tax
+  const sezHsnRows: Array<[string, { taxable: number; rate: number }]> = (() => {
+    const m = new Map<string, { taxable: number; rate: number }>();
+    for (const l of lines as any[]) {
+      const hsn = l.hsnCode && l.hsnCode !== '-' ? String(l.hsnCode) : '-';
+      const r = m.get(hsn) || { taxable: 0, rate: Number(l.taxRate ?? l.gstRate ?? 18) || 0 };
+      r.taxable += (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0);
+      m.set(hsn, r);
+    }
+    return [...m.entries()];
+  })();
 
   const docTitle = isDC
     ? 'DELIVERY CHALLAN'
@@ -305,18 +316,24 @@ export default function InvoiceDocumentTemplate({
     : 'TAX INVOICE';
 
   const defaultCopyLabel = isDC
-    ? 'CONSIGNEE COPY'
+    ? 'ORIGINAL FOR CONSIGNEE'
     : isProforma
-    ? 'OFFICIAL COPY'
+    ? 'CUSTOMER COPY'
     : isCreditNote
     ? 'ORIGINAL FOR RECIPIENT'
     : isPO
-    ? 'VENDOR COPY'
+    ? 'ORIGINAL FOR SUPPLIER'
     : isSEZ
     ? 'ORIGINAL FOR RECIPIENT'
     : 'ORIGINAL FOR RECIPIENT';
 
   const effectiveCopyLabel = copyLabel || defaultCopyLabel;
+  const companyAddressText = [
+    profile?.addressLine1 || profile?.address,
+    profile?.addressLine2,
+    (profile?.addressLine1 || profile?.address || '').toLowerCase().includes((profile?.city || '').toLowerCase()) ? '' : profile?.city,
+    profile?.pincode,
+  ].filter((x) => x && String(x).trim()).join(', ');
 
   // ─── PURCHASE ORDER (PO) TEMPLATE ─────────────────────────────────────────
   if (isPO) {
@@ -355,12 +372,13 @@ export default function InvoiceDocumentTemplate({
             <h2 className="text-sm font-bold text-black uppercase tracking-wider">
               {effectiveCompanyName}
             </h2>
-            <p className="text-[10px] text-black">
-              Address :{profile?.addressLine1 || profile?.address || ''} {profile?.addressLine2 || ''} {profile?.city || ''} {profile?.pincode || ''}.
-            </p>
-            <p className="text-[10px] text-black">
-              Contact No: {profile?.phone || ''}{profile?.email ? `, E-mail: ${profile.email}` : ''}
-            </p>
+            {companyAddressText && <p className="text-[10px] text-black">{companyAddressText}</p>}
+            {(profile?.phone || profile?.email) && (
+              <p className="text-[10px] text-black">
+                {[profile?.phone ? `Contact No: ${profile.phone}` : '', profile?.email ? `E-mail: ${profile.email}` : ''].filter(Boolean).join(', ')}
+              </p>
+            )}
+            {profile?.gstin && <p className="text-[10px] font-bold text-black">GSTIN: {profile.gstin}</p>}
           </div>
 
           {/* Title Bar */}
@@ -396,7 +414,7 @@ export default function InvoiceDocumentTemplate({
                 <th className="py-1 px-1 border-r border-black w-8">Sl.No</th>
                 <th className="py-1 px-2 border-r border-black text-left">Description</th>
                 <th className="py-1 px-2 border-r border-black w-16">HSN/SAC</th>
-                <th className="py-1 px-2 border-r border-black w-14">QTY</th>
+                <th className="py-1 px-2 border-r border-black w-20">QTY</th>
                 <th className="py-1 px-2 border-r border-black w-16 text-right">Rate</th>
                 <th className="py-1 px-3 w-24 text-right">Amount (INR)</th>
               </tr>
@@ -406,13 +424,13 @@ export default function InvoiceDocumentTemplate({
                 <tr key={line.id || idx} className="border-b border-black/30 align-top">
                   <td className="py-1 px-1 text-center border-r border-black">{idx + 1}</td>
                   <td className="py-1 px-2 border-r border-black font-medium">{line.description}</td>
-                  <td className="py-1 px-2 text-center font-sans tabular-nums border-r border-black">{line.hsnCode || '8504'}</td>
-                  <td className="py-1 px-2 text-center border-r border-black font-semibold">{line.quantity} {line.unit || 'Nos'}</td>
-                  <td className="py-1 px-2 text-right font-sans tabular-nums border-r border-black">
-                    {Number(line.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  <td className="py-1 px-2 text-center font-sans tabular-nums border-r border-black text-black">{line.hsnCode && line.hsnCode !== '-' ? line.hsnCode : '-'}</td>
+                  <td className="py-1 px-2 text-center border-r border-black font-semibold whitespace-nowrap text-black">{line.quantity} {line.unit || 'Nos'}</td>
+                  <td className="py-1 px-2 text-right font-sans tabular-nums border-r border-black text-black">
+                    {fmtAmt(line.unitPrice || 0)}
                   </td>
-                  <td className="py-1 px-3 text-right font-sans tabular-nums font-semibold">
-                    {((line.quantity || 0) * (line.unitPrice || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  <td className="py-1 px-3 text-right font-sans tabular-nums font-semibold text-black">
+                    {fmtAmt((line.quantity || 0) * (line.unitPrice || 0))}
                   </td>
                 </tr>
               ))}
@@ -421,23 +439,27 @@ export default function InvoiceDocumentTemplate({
                   Total
                 </td>
                 <td className="py-1 px-3 text-right font-sans tabular-nums font-bold text-black">
-                  {(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  {fmtAmt(effectiveSubtotal || 0)}
                 </td>
               </tr>
-              <tr className="border-t border-black font-bold">
-                <td colSpan={5} className="py-1 px-3 text-right border-r border-black text-black">
-                  GST @ 18%
-                </td>
-                <td className="py-1 px-3 text-right font-sans tabular-nums font-bold text-black">
-                  {(invoice.igstAmount || (invoice.cgstAmount + invoice.sgstAmount) || Math.round((effectiveSubtotal * 18) / 100)).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                </td>
-              </tr>
+              {(isInterState
+                ? [[`IGST${fallbackRate ? ` @ ${fallbackRate}%` : ''}`, Number(invoice.igstAmount || 0)]]
+                : [
+                    [`CGST${fallbackRate ? ` @ ${fallbackRate / 2}%` : ''}`, Number(invoice.cgstAmount || 0)],
+                    [`SGST${fallbackRate ? ` @ ${fallbackRate / 2}%` : ''}`, Number(invoice.sgstAmount || 0)],
+                  ]
+              ).map(([label, amt]) => (
+                <tr key={String(label)} className="border-t border-black font-bold">
+                  <td colSpan={5} className="py-1 px-3 text-right border-r border-black text-black">{label}</td>
+                  <td className="py-1 px-3 text-right font-sans tabular-nums font-bold text-black">{fmtAmt(Number(amt))}</td>
+                </tr>
+              ))}
               <tr className="border-t border-black font-black text-xs bg-gray-100">
                 <td colSpan={5} className="py-1.5 px-3 text-right border-r border-black text-black">
                   Total Amount (INR) Inc GST
                 </td>
                 <td className="py-1.5 px-3 text-right font-sans tabular-nums font-black text-black">
-                  {(effectiveTotal || (effectiveSubtotal + Math.round((effectiveSubtotal * 18) / 100))).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
+                  {fmtAmt(effectiveTotal || 0)}
                 </td>
               </tr>
             </tbody>
@@ -445,7 +467,7 @@ export default function InvoiceDocumentTemplate({
 
           {/* PO Amount in Words */}
           <div className="p-1.5 px-3 border-b border-black font-bold text-[10.5px] bg-white text-black">
-            In Words :- <span className="font-semibold">{numberToIndianWords(effectiveTotal || (effectiveSubtotal + Math.round((effectiveSubtotal * 18) / 100)))}</span>
+            In Words :- <span className="font-semibold">{numberToIndianWords(effectiveTotal || 0)}</span>
           </div>
 
           {/* Terms and Conditions */}
@@ -453,12 +475,13 @@ export default function InvoiceDocumentTemplate({
             <div className="p-3 text-[10px] space-y-1.5">
               <p className="font-bold underline text-black">Terms and Conditions</p>
               <div className="space-y-1 text-black">
-                <p><strong className="font-bold">1. Delivery Address : </strong>{invoice.deliveryAddress || ''}</p>
+                {/* goods come to us: when no separate site is given (or it is just the vendor's address), deliver to our address */}
+                <p><strong className="font-bold">1. Delivery Address : </strong>{(invoice.deliveryAddress && invoice.deliveryAddress.trim() !== (invoice.billingAddress || '').trim() ? invoice.deliveryAddress : [effectiveCompanyName, companyAddressText].filter(Boolean).join(', ')) || '-'}</p>
                 <p><strong className="font-bold">2. Delivery schedule : </strong>{invoice.deliverySchedule || 'As agreed'}</p>
-                <p><strong className="font-bold">3. Billing Address : </strong>{invoice.billingAddress || effectiveCompanyName}</p>
+                <p><strong className="font-bold">3. Billing Address : </strong>{/* on a PO the stored billing address is the vendor's (shown under TO); the vendor bills us */}{[effectiveCompanyName, profile?.addressLine1 || profile?.address, profile?.addressLine2, (profile?.addressLine1 || profile?.address || '').toLowerCase().includes((profile?.city || '').toLowerCase()) ? '' : profile?.city, profile?.pincode].filter(Boolean).join(', ')}</p>
                 <p><strong className="font-bold">4. Payment : </strong>{displayPaymentTerms || 'Advance'}</p>
-                <p><strong className="font-bold">5. GST : </strong>{profile?.gstin || ''}</p>
-                <p><strong className="font-bold">6. Place of Supply : </strong>{invoice.placeOfSupply || invoice.customerState || profile?.state || 'Karnataka'}</p>
+                <p><strong className="font-bold">5. Our GSTIN : </strong>{profile?.gstin || '-'}</p>
+                <p><strong className="font-bold">6. Place of Supply : </strong>{profile?.state || 'Karnataka'}</p>
               </div>
             </div>
           )}
@@ -574,7 +597,7 @@ export default function InvoiceDocumentTemplate({
                     <tbody>
                       <tr className="border-b border-black">
                         <td className="p-1.5 w-1/2 border-r border-black text-black">
-                          <span className="font-bold text-black">{isDC ? 'DC No' : isCreditNote ? 'CN No' : 'Invoice No'} : </span>
+                          <span className="font-bold text-black">{isDC ? 'DC No' : isCreditNote ? 'CN No' : isProforma ? 'Proforma No' : 'Invoice No'} : </span>
                           <span className="font-mono font-bold text-black">{invoice.invoiceNumber}</span>
                         </td>
                         <td className="p-1.5 w-1/2 text-black">
@@ -585,22 +608,40 @@ export default function InvoiceDocumentTemplate({
 
                       <tr className="border-b border-black">
                         <td className="p-1.5 w-1/2 border-r border-black text-black">
-                          <p className="font-bold text-black">Reference No. & Date.</p>
+                          <p className="font-bold text-black">{isCreditNote ? 'Original Invoice No. & Date' : 'Reference No. & Date.'}</p>
                           <p className="text-black font-semibold">{invoice.referenceNo || invoice.order?.orderNumber || '-'}</p>
                         </td>
                         <td className="p-1.5 w-1/2 text-black">
-                          <p className="font-bold text-black">Mode/ Terms of Payment:</p>
-                          <p className="font-semibold text-black">{displayPaymentTerms || (isDC ? 'Immediately' : 'Advance')}</p>
+                          {isDC ? (
+                            <>
+                              <p className="font-bold text-black">Dispatched Through:</p>
+                              <p className="font-semibold text-black">
+                                {Array.isArray((invoice as any).shipments) && (invoice as any).shipments.length > 0
+                                  ? (invoice as any).shipments.map((sh: any) => `${sh.courierName} · AWB ${sh.trackingNumber}`).join(', ')
+                                  : '-'}
+                              </p>
+                            </>
+                          ) : isCreditNote ? (
+                            <>
+                              <p className="font-bold text-black">Reason:</p>
+                              <p className="font-semibold text-black">{(invoice as any).notes || 'Sales return / rate difference'}</p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-bold text-black">Mode/ Terms of Payment:</p>
+                              <p className="font-semibold text-black">{displayPaymentTerms || 'Advance'}</p>
+                            </>
+                          )}
                         </td>
                       </tr>
 
                       <tr className={(isSEZ || isCreditNote) ? 'border-b border-black' : ''}>
                         <td className="p-1.5 w-1/2 border-r border-black text-black">
-                          <p className="font-bold text-black">{isDC ? 'PO Order .' : "Buyer's Order No."}</p>
+                          <p className="font-bold text-black">Buyer&apos;s Order No.</p>
                           <p className="text-black font-semibold">{invoice.buyerOrderNo || invoice.order?.orderNumber || '-'}</p>
                         </td>
                         <td className="p-1.5 w-1/2 text-black">
-                          <p className="font-bold text-black">{isDC ? 'Order-Dated:' : 'PO-Dated:'} <span className="font-semibold text-black">{invoice.poDate ? formatDateDMY(invoice.poDate) : formatDateDMY(invoice.invoiceDate)}</span></p>
+                          <p className="font-bold text-black">Order Date: <span className="font-semibold text-black">{invoice.poDate ? formatDateDMY(invoice.poDate) : formatDateDMY(invoice.invoiceDate)}</span></p>
                         </td>
                       </tr>
 
@@ -668,21 +709,11 @@ export default function InvoiceDocumentTemplate({
             <tr style={{ height: '1px' }} className="border-b border-black font-bold text-center bg-gray-100 print:bg-transparent">
                 <th className="py-2 px-2 w-[5.5%] border-r border-black font-bold text-black">Sl No</th>
                 <th className="py-2 px-3 text-left w-[44.5%] border-r border-black font-bold text-black">Description of Goods</th>
-                {!isDC ? (
-                  <>
-                    <th className="py-2 px-2 w-[11%] border-r border-black font-bold text-black">HSN/ SAC</th>
-                    <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Unit</th>
-                    <th className="py-2 px-2 w-[11%] text-right border-r border-black font-bold text-black">Unit Rate</th>
-                    <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Qty</th>
-                    <th className="py-2 px-3 w-[15%] text-right font-bold text-black">Amount</th>
-                  </>
-                ) : (
-                  <>
-                    <th className="py-2 px-2 w-[15%] border-r border-black font-bold text-black">UNIT</th>
-                    <th className="py-2 px-2 w-[15%] border-r border-black font-bold text-black">Qty</th>
-                    <th className="py-2 px-3 w-[20%] text-right font-bold text-black">Remarks/Rate</th>
-                  </>
-                )}
+                <th className="py-2 px-2 w-[11%] border-r border-black font-bold text-black">HSN/ SAC</th>
+                <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Unit</th>
+                <th className="py-2 px-2 w-[11%] text-right border-r border-black font-bold text-black">{isDC ? 'Rate' : 'Unit Rate'}</th>
+                <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Qty</th>
+                <th className="py-2 px-3 w-[15%] text-right font-bold text-black">{isDC ? 'Value' : 'Amount'}</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -693,26 +724,19 @@ export default function InvoiceDocumentTemplate({
                     <td className="py-2 px-2 text-center border-r border-black text-black">{idx + 1}</td>
                     <td className="py-2 px-3 text-left border-r border-black font-medium whitespace-pre-line leading-relaxed text-black">
                       {line.description}
-                      {isDC && (
-                        <div className="text-[9.5px] text-black font-sans tabular-nums">HSN/SAC: {line.hsnCode || '8504'}</div>
-                      )}
                     </td>
-                    {!isDC && (
-                      <td className="py-2 px-2 text-center border-r border-black font-sans tabular-nums text-black">
-                        {line.hsnCode || (idx === lines.length - 1 && line.description?.toLowerCase().includes('transport') ? '9965' : '8504')}
-                      </td>
-                    )}
-                    <td className="py-2 px-2 text-center border-r border-black text-black">{line.unit || (isDC ? 'No' : "No's")}</td>
-                    {!isDC && (
-                      <td className="py-2 px-2 text-right border-r border-black font-sans tabular-nums text-black">
-                        {fmtAmt(line.unitPrice || 0)}
-                      </td>
-                    )}
+                    <td className="py-2 px-2 text-center border-r border-black font-sans tabular-nums text-black">
+                      {line.hsnCode && line.hsnCode !== '-' ? line.hsnCode : '-'}
+                    </td>
+                    <td className="py-2 px-2 text-center border-r border-black text-black whitespace-nowrap">{line.unit || 'Nos'}</td>
+                    <td className="py-2 px-2 text-right border-r border-black font-sans tabular-nums text-black">
+                      {isDC && !Number(line.unitPrice) ? '-' : fmtAmt(line.unitPrice || 0)}
+                    </td>
                     <td className="py-2 px-2 text-center border-r border-black font-semibold text-black">
                       {line.quantity || 0}
                     </td>
                     <td className="py-2 px-3 text-right font-sans tabular-nums font-semibold text-black">
-                      {fmtAmt(lineTaxable)}
+                      {isDC && !lineTaxable ? '-' : fmtAmt(lineTaxable)}
                     </td>
                   </tr>
                 );
@@ -722,9 +746,9 @@ export default function InvoiceDocumentTemplate({
               <tr className="bg-white">
                 <td className="border-r border-black"><div className="min-h-[40px]" /></td>
                 <td className="border-r border-black"></td>
-                {!isDC && <td className="border-r border-black"></td>}
                 <td className="border-r border-black"></td>
-                {!isDC && <td className="border-r border-black"></td>}
+                <td className="border-r border-black"></td>
+                <td className="border-r border-black"></td>
                 <td className="border-r border-black"></td>
                 <td></td>
               </tr>
@@ -733,17 +757,17 @@ export default function InvoiceDocumentTemplate({
               {isDC ? (
                 <tr style={{ height: '1px' }} className="border-t border-black font-bold text-[11px] bg-gray-50 print:bg-transparent">
                   {/* Exactly covers Sl No (5.5%) + Description (44.5%) = 50.0% */}
-                  <td colSpan={2} className="py-2 px-3 text-right font-bold border-r border-black text-black">
-                    Total Quantity:
+                  <td colSpan={2} className="py-2 px-3 text-left font-semibold border-r border-black text-black text-[10px]">
+                    Goods sent under delivery challan (not a sale invoice)
                   </td>
-                  <td className="py-2 px-2 text-center border-r border-black font-sans tabular-nums text-black">
-                    -
+                  <td colSpan={3} className="py-2 px-3 text-right font-bold border-r border-black text-black">
+                    Total
                   </td>
                   <td className="py-2 px-2 text-center font-sans tabular-nums font-bold border-r border-black text-black">
                     {totalQty}
                   </td>
-                  <td className="py-2 px-2 text-center font-sans tabular-nums text-black">
-                    -
+                  <td className="py-2 px-3 text-right font-sans tabular-nums font-bold text-black">
+                    {effectiveTotal ? fmtAmt(effectiveTotal) : '-'}
                   </td>
                 </tr>
               ) : (
@@ -760,7 +784,7 @@ export default function InvoiceDocumentTemplate({
                       {totalQty}
                     </td>
                     <td className="py-1 px-2 text-right font-sans tabular-nums font-bold text-black">
-                      {(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                      {(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
 
@@ -768,7 +792,7 @@ export default function InvoiceDocumentTemplate({
                   {isSEZ ? (
                     <tr style={{ height: '1px' }} className="bg-white">
                       <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black italic text-[10px] text-black">
-                        Nill - IGST 18% Tax by LUT
+                        IGST Nil (supply under LUT)
                       </td>
                       <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                         -
@@ -777,7 +801,7 @@ export default function InvoiceDocumentTemplate({
                   ) : useTaxGroups ? (
                     taxGroups.map(([rate, g]) =>
                       isInterState ? (
-                        <tr key={`igst-${rate}`} className="bg-white">
+                        <tr key={`igst-${rate}`} style={{ height: '1px' }} className="bg-white">
                           <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-black">
                             IGST {rate}%
                           </td>
@@ -787,7 +811,7 @@ export default function InvoiceDocumentTemplate({
                         </tr>
                       ) : (
                         <React.Fragment key={`gst-${rate}`}>
-                          <tr className="bg-white">
+                          <tr style={{ height: '1px' }} className="bg-white">
                             <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
                               CGST {rate / 2}%
                             </td>
@@ -795,7 +819,7 @@ export default function InvoiceDocumentTemplate({
                               {fmtAmt(g.cgst)}
                             </td>
                           </tr>
-                          <tr className="bg-white">
+                          <tr style={{ height: '1px' }} className="bg-white">
                             <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-black">
                               SGST {rate / 2}%
                             </td>
@@ -812,7 +836,7 @@ export default function InvoiceDocumentTemplate({
                         IGST{fallbackRate ? ` ${fallbackRate}%` : ''}
                       </td>
                       <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
-                        {(invoice.igstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                        {(invoice.igstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
                   ) : (
@@ -822,7 +846,7 @@ export default function InvoiceDocumentTemplate({
                           CGST{fallbackRate ? ` ${fallbackRate / 2}%` : ''}
                         </td>
                         <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
-                          {(invoice.cgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          {(invoice.cgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
                       <tr style={{ height: '1px' }} className="bg-white">
@@ -830,29 +854,7 @@ export default function InvoiceDocumentTemplate({
                           SGST{fallbackRate ? ` ${fallbackRate / 2}%` : ''}
                         </td>
                         <td className="py-0.5 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
-                          {(invoice.sgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-                        </td>
-                      </tr>
-                    </>
-                  )}
-
-                  {/* Proforma Advance Breakdown */}
-                  {isProforma && (
-                    <>
-                      <tr style={{ height: '1px' }} className="bg-emerald-50">
-                        <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-emerald-900">
-                          Advance {advancePercent}% with PO
-                        </td>
-                        <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-emerald-900">
-                          {advanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-                        </td>
-                      </tr>
-                      <tr style={{ height: '1px' }} className="bg-white">
-                        <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-slate-700 italic text-[10px]">
-                          Balance {100 - advancePercent}% on Dispatch / Delivery
-                        </td>
-                        <td className="py-0.5 px-2 text-right font-sans tabular-nums font-semibold border-t border-black text-slate-700">
-                          {balanceAfterAdvance.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          {(invoice.sgstAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
                     </>
@@ -883,6 +885,28 @@ export default function InvoiceDocumentTemplate({
                     </td>
                   </tr>
 
+                  {/* Proforma Advance Breakdown */}
+                  {isProforma && (
+                    <>
+                      <tr style={{ height: '1px' }} className="bg-emerald-50">
+                        <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-emerald-900">
+                          Advance {advancePercent}% with PO
+                        </td>
+                        <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-emerald-900">
+                          {advanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                      <tr style={{ height: '1px' }} className="bg-white">
+                        <td colSpan={4} className="py-0.5 px-3 text-right font-bold border-t border-r border-black text-slate-700 italic text-[10px]">
+                          Balance {100 - advancePercent}% on Dispatch / Delivery
+                        </td>
+                        <td className="py-0.5 px-2 text-right font-sans tabular-nums font-semibold border-t border-black text-slate-700">
+                          {balanceAfterAdvance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    </>
+                  )}
+
                   {/* Advance Adjusted for Final Tax Invoice */}
                   {hasAdvanceAdjusted && (
                     <>
@@ -891,7 +915,7 @@ export default function InvoiceDocumentTemplate({
                           Less: Advance Received {invoice.transactionRef ? `(${invoice.transactionRef})` : ''}
                         </td>
                         <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-emerald-900">
-                          - {(invoice.advanceAdjusted || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          - {(invoice.advanceAdjusted || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
                       <tr style={{ height: '1px' }} className="font-bold text-xs bg-emerald-100/70 print:bg-transparent">
@@ -899,7 +923,7 @@ export default function InvoiceDocumentTemplate({
                           Net Balance Payable / Due
                         </td>
                         <td className="py-1.5 px-2 text-right font-sans tabular-nums font-black text-xs text-black border-t border-black">
-                          {(invoice.balanceDue ?? Math.max(0, effectiveTotal - (invoice.advanceAdjusted || 0))).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          {(invoice.balanceDue ?? Math.max(0, effectiveTotal - (invoice.advanceAdjusted || 0))).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
                       </tr>
                     </>
@@ -913,7 +937,8 @@ export default function InvoiceDocumentTemplate({
       {/* ── BOTTOM LOCKED FOOTER STACK (WORDS + DECLARATION + BANK + NOTICE) ── */}
       <div className="shrink-0">
         {/* ── 6. AMOUNT IN WORDS ROW ─────────────────────────────────────── */}
-        {(true) && (
+        {/* a challan without prices has no amount to write in words */}
+        {!(isDC && !effectiveTotal) && (
           <div className="p-1.5 px-2 border-b border-black font-bold text-[10.5px] bg-white text-black">
             In Words :- <span className="font-semibold">{amountInWords}</span>
           </div>
@@ -933,19 +958,21 @@ export default function InvoiceDocumentTemplate({
                 </tr>
               </thead>
               <tbody className="bg-white">
-                <tr className="border-b border-black">
-                  <td className="py-1 px-1.5 border-r border-black text-center font-sans tabular-nums text-black">{distinctHsns}</td>
-                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</td>
-                  <td className="py-1 px-1.5 border-r border-black text-center font-sans tabular-nums text-black">18%</td>
-                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{theoreticalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                  <td className="py-1 px-1.5 text-right font-sans tabular-nums font-bold text-black">{theoreticalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                </tr>
+                {sezHsnRows.map(([hsn, r]) => (
+                  <tr key={hsn} className="border-b border-black">
+                    <td className="py-1 px-1.5 border-r border-black text-center font-sans tabular-nums text-black">{hsn}</td>
+                    <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{fmtAmt(r.taxable)}</td>
+                    <td className="py-1 px-1.5 border-r border-black text-center font-sans tabular-nums text-black">{r.rate}%</td>
+                    <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">0.00</td>
+                    <td className="py-1 px-1.5 text-right font-sans tabular-nums font-bold text-black">0.00</td>
+                  </tr>
+                ))}
                 <tr className="font-bold bg-gray-50">
                   <td className="py-1 px-1.5 border-r border-black text-right text-black">Total</td>
-                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</td>
-                  <td className="py-1 px-1.5 border-r border-black"></td>
-                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{theoreticalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                  <td className="py-1 px-1.5 text-right font-sans tabular-nums font-bold text-black">{theoreticalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">{fmtAmt(effectiveSubtotal || 0)}</td>
+                  <td className="py-1 px-1.5 border-r border-black text-center text-black text-[9.5px]">LUT</td>
+                  <td className="py-1 px-1.5 border-r border-black text-right font-sans tabular-nums text-black">0.00</td>
+                  <td className="py-1 px-1.5 text-right font-sans tabular-nums font-bold text-black">0.00</td>
                 </tr>
               </tbody>
             </table>
@@ -992,11 +1019,10 @@ export default function InvoiceDocumentTemplate({
                       </ol>
                     ) : isCreditNote ? (
                       <ol className="list-decimal pl-3 space-y-0.5 text-black leading-tight text-[10px]">
-                        <li>Any complaints should be reported within 2 days on receipt of material after which no complaint will be entertained.</li>
-                        <li>Goods once sold will not be exchanged or taken back.</li>
-                        <li>Payment should be made strictly as per terms mentioned.</li>
-                        <li>If non payment as per terms agreed, {effectiveCompanyName} will have rights to seize the materials & take back.</li>
-                        <li>Advance amount will not be refunded for any circumstances.</li>
+                        <li>This credit note is issued under Section 34 of the CGST Act against the original invoice referred above.</li>
+                        <li>The taxable value and GST shown here reduce the amount payable on that invoice.</li>
+                        <li>The recipient should reverse the corresponding input tax credit, if already claimed.</li>
+                        <li>We declare that the particulars given above are true and correct.</li>
                       </ol>
                     ) : (
                       <ol className="list-decimal pl-3 space-y-0.5 text-black leading-tight text-[10px]">

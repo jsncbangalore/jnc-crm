@@ -147,7 +147,6 @@ export default function FlowStudioCanvas() {
   const [isSimulating, setIsSimulating] = useState(false);
   const [simulatedNodeId, setSimulatedNodeId] = useState<string | null>(null);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
-  const [isConditionBannerDismissed, setIsConditionBannerDismissed] = useState(false);
 
   // ─── PHOTO EDITOR & PAN/ZOOM NAVIGATION STATES ───
   const [activeTool, setActiveTool] = useState<'select' | 'hand'>('select');
@@ -220,7 +219,7 @@ export default function FlowStudioCanvas() {
         localStorage.setItem('crm_flow_sequence', JSON.stringify(updated));
       }
       setIsDirty(false);
-      showToast(statusOverride === 'ACTIVE' ? 'Flow sequence activated & deployed!' : 'Flow sequence saved successfully');
+      showToast('Draft saved in this browser');
     } catch {
       showToast('Error saving flow configuration');
     }
@@ -528,40 +527,6 @@ export default function FlowStudioCanvas() {
     };
   };
 
-  // Condition evaluation check for warning banner: only trigger when condition checks deal.stage = PROPOSAL
-  const hasProposalConditionOnNewLead =
-    !isConditionBannerDismissed &&
-    sequence.triggerType === 'NEW_LEAD' &&
-    sequence.canvas.nodes.some(
-      (n) => n.type === 'CONDITION' && (n.config?.equals === 'PROPOSAL' || (n.config?.field === 'deal.stage' && n.config?.equals !== 'QUALIFIED'))
-    );
-
-  const fixConditionToQualified = () => {
-    setSequence((prev) => {
-      const updatedNodes = prev.canvas.nodes.map((n) =>
-        n.type === 'CONDITION'
-          ? { ...n, label: 'Deal In Qualified?', config: { ...n.config, field: 'deal.stage', equals: 'QUALIFIED' } }
-          : n
-      );
-      const updated = {
-        ...prev,
-        canvas: {
-          ...prev.canvas,
-          nodes: updatedNodes,
-        },
-      };
-      try {
-        if (canStore('preferences')) {
-          localStorage.setItem('crm_flow_sequence', JSON.stringify(updated));
-        }
-      } catch {}
-      return updated;
-    });
-    setIsConditionBannerDismissed(true);
-    setIsDirty(true);
-    showToast('Condition fixed: now checks for QUALIFIED stage');
-  };
-
   const selectedNode = sequence.canvas.nodes.find((n) => n.id === selectedNodeId);
 
   // Mouse cursor based on current tool mode
@@ -596,13 +561,10 @@ export default function FlowStudioCanvas() {
                 placeholder="Workflow Sequence Title"
               />
               <span
-                className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                  sequence.status === 'ACTIVE'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                    : 'bg-slate-500/15 text-slate-500 border border-slate-500/30'
-                }`}
+                className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/30"
+                title="Preview only – this flow does not send anything yet"
               >
-                {isDirty ? 'UNSAVED' : sequence.status}
+                {isDirty ? 'Unsaved' : 'Preview'}
               </span>
             </div>
             <p className="text-[10px] text-slate-400 truncate hidden md:block">
@@ -651,10 +613,10 @@ export default function FlowStudioCanvas() {
             onClick={handleRunSimulation}
             disabled={isSimulating}
             className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] hover:bg-slate-50 dark:hover:bg-[#202738] transition-colors cursor-pointer text-slate-700 dark:text-slate-200"
-            title="Simulate workflow execution with live step highlighting"
+            title="Animation only – highlights the steps in order, nothing is sent"
           >
             <Play size={13} className={isSimulating ? 'animate-spin text-amber-500' : 'text-crm-teal'} />
-            <span className="hidden sm:inline">{isSimulating ? 'Running...' : 'Simulate'}</span>
+            <span className="hidden sm:inline">{isSimulating ? 'Playing…' : 'Play steps'}</span>
           </button>
 
           <button
@@ -669,54 +631,23 @@ export default function FlowStudioCanvas() {
           <button
             type="button"
             onClick={() => handleSave()}
+            title="Saved in this browser only"
             className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] hover:bg-slate-50 dark:hover:bg-[#202738] text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
           >
             <Save size={13} />
             <span className="hidden sm:inline">Save Draft</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleSave('ACTIVE')}
-            className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white shadow-xs transition-colors cursor-pointer"
-          >
-            <CheckCircle2 size={13} />
-            <span>Activate Flow</span>
-          </button>
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          OPTIONAL WARNING BANNER: CONDITION MISMATCH FOR NEW LEADS (SEPARATE ROW)
-          ═══════════════════════════════════════════════════════════════════════ */}
-      {hasProposalConditionOnNewLead && (
-        <div className="w-full shrink-0 px-4 py-2.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 flex items-center justify-between gap-3 text-xs z-10 flex-wrap sm:flex-nowrap">
-          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 font-semibold min-w-0">
-            <AlertCircle size={15} className="text-amber-500 shrink-0" />
-            <span className="truncate">
-              <strong>Condition Notice:</strong> New inbound leads start at stage <code>QUALIFIED</code>, but your flow checks <code>deal.stage = PROPOSAL</code> (always false initially).
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={fixConditionToQualified}
-              className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-xs cursor-pointer shrink-0 transition-colors"
-            >
-              Fix Condition to QUALIFIED
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsConditionBannerDismissed(true)}
-              className="p-1 rounded-lg text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
-              title="Dismiss Notice"
-              aria-label="Dismiss Notice"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </div>
-      )}
+      <div className="w-full shrink-0 px-4 py-2 bg-blue-50 dark:bg-blue-500/10 border-b border-blue-200 dark:border-blue-500/30 flex items-center gap-2 text-xs text-blue-900 dark:text-blue-200 z-10" role="note" data-testid="flow-preview-banner">
+        <Info size={15} className="text-blue-500 shrink-0" />
+        <span>
+          <strong>Preview only.</strong> Flows are not sending emails or messages yet, and drafts are saved in this browser only.
+          Automatic sending is being built and will arrive in the next update.
+        </span>
+      </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════
           MAIN WORKSPACE: LEFT PALETTE | CANVAS | RIGHT INSPECTOR
@@ -870,7 +801,7 @@ export default function FlowStudioCanvas() {
             <div className="sticky top-4 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-crm-blue text-white text-xs font-bold shadow-lg animate-pulse">
               <span>Connecting from &ldquo;{sequence.canvas.nodes.find((n) => n.id === connectFromId)?.label}&rdquo;</span>
               <span className="text-white/80 text-[10px]">&mdash; click target node or ESC to cancel</span>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setConnectFromId(null)}
                 className="ml-1 p-0.5 rounded-full hover:bg-white/20 cursor-pointer"
@@ -990,7 +921,7 @@ export default function FlowStudioCanvas() {
                         <p className="text-xs font-black text-slate-900 dark:text-white truncate">
                           {node.label || conf.label}
                         </p>
-                        <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${conf.badge}`}>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${conf.badge}`}>
                           {node.type}
                         </span>
                       </div>

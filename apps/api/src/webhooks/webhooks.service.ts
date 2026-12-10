@@ -110,6 +110,40 @@ export class WebhooksService {
   }
 
   /**
+   * Per-company IndiaMART push token (kept on the server, encrypted).
+   * peek: read only (null when the company has none yet).
+   */
+  async peekTenantIndiaMartToken(tenantId: string): Promise<string | null> {
+    try {
+      const setting = await this.prisma.systemSetting.findUnique({ where: { key: `indiamart_token:${tenantId}` } });
+      if (setting?.value) return decryptAtRest(setting.value) || null;
+    } catch (err: any) {
+      this.logger.warn(`Could not read IndiaMART token: ${err.message}`);
+    }
+    return null;
+  }
+
+  /** Read the company's IndiaMART token, creating one the first time. */
+  async getTenantIndiaMartToken(tenantId: string): Promise<string> {
+    const existing = await this.peekTenantIndiaMartToken(tenantId);
+    if (existing) return existing;
+    return this.regenerateTenantIndiaMartToken(tenantId);
+  }
+
+  /** Make a new IndiaMART token (the old push link stops working). */
+  async regenerateTenantIndiaMartToken(tenantId: string): Promise<string> {
+    const token = 'imt_' + crypto.randomBytes(24).toString('hex');
+    const encrypted = encryptAtRest(token);
+    if (!encrypted) throw new Error('Encryption is not available on this server');
+    await this.prisma.systemSetting.upsert({
+      where: { key: `indiamart_token:${tenantId}` },
+      create: { key: `indiamart_token:${tenantId}`, value: encrypted },
+      update: { value: encrypted },
+    });
+    return token;
+  }
+
+  /**
    * Regenerate per-tenant verify token
    */
   async regenerateTenantVerifyToken(tenantId: string): Promise<string> {
@@ -614,7 +648,7 @@ export class WebhooksService {
       WebhooksService.webhookKeyCache.set(tenantId, activeKey);
     }
 
-    const [whatsappCount, indiamartCount, websiteCount, lastLead] = await Promise.all([
+    const [whatsappCount, indiamartCount, websiteCount, lastLead, lastIndiamart, lastWebsite] = await Promise.all([
       this.prisma.lead.count({ where: { tenantId, source: { in: ['whatsapp', 'meta', 'facebook_lead_ads', 'instagram_lead_ads'] }, deletedAt: null } }),
       this.prisma.lead.count({ where: { tenantId, source: 'indiamart', deletedAt: null } }),
       this.prisma.lead.count({ where: { tenantId, source: 'web', deletedAt: null } }),
@@ -622,6 +656,16 @@ export class WebhooksService {
         where: { tenantId, source: { in: ['whatsapp', 'meta', 'facebook_lead_ads', 'instagram_lead_ads', 'indiamart', 'web'] }, deletedAt: null },
         orderBy: { createdAt: 'desc' },
         select: { id: true, source: true, createdAt: true, customerName: true },
+      }),
+      this.prisma.lead.findFirst({
+        where: { tenantId, source: 'indiamart', deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      }),
+      this.prisma.lead.findFirst({
+        where: { tenantId, source: 'web', deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, customerName: true },
       }),
     ]);
 
@@ -633,6 +677,7 @@ export class WebhooksService {
     const deliveries = await this.getRecentDeliveries(tenantId, 20);
     const lastReceived = deliveries[0]?.timestamp || lastLead?.createdAt || null;
     const publicBaseUrl = process.env.PUBLIC_URL || process.env.PUBLIC_API_URL || 'https://admin.jsnc.co.in';
+    const metaTokenRow = await this.prisma.systemSetting.findUnique({ where: { key: `meta_page_token:${tenantId}` }, select: { key: true } });
 
     return {
       hasWebhookKey: !!tenant?.webhookKeyHash,
@@ -644,7 +689,9 @@ export class WebhooksService {
       tenantCode: tenant?.code,
       tenantName: tenant?.name,
       isWhatsAppConfigured: Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN),
-      isIndiaMartConfigured: Boolean(process.env.INDIAMART_WEBHOOK_SECRET),
+      isIndiaMartConfigured: Boolean(process.env.INDIAMART_WEBHOOK_SECRET) || Boolean(await this.peekTenantIndiaMartToken(tenantId)),
+      // true when a Meta access token is saved (the token itself is never sent back)
+      hasMetaToken: Boolean(metaTokenRow),
       stats: {
         whatsappCount,
         indiamartCount,
@@ -652,6 +699,9 @@ export class WebhooksService {
         lastLeadAt: lastLead?.createdAt || null,
         lastLeadSource: lastLead?.source || null,
         lastLeadName: lastLead?.customerName || null,
+        lastIndiamartAt: lastIndiamart?.createdAt || null,
+        lastWebsiteAt: lastWebsite?.createdAt || null,
+        lastWebsiteName: lastWebsite?.customerName || null,
       },
     };
   }

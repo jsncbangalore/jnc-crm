@@ -225,7 +225,7 @@ export default function EditOrderModal({
                 </p>
               </div>
             </div>
-            <button type="button"
+            <button aria-label="Close" type="button"
               onClick={onClose}
               className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center"
             >

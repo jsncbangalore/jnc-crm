@@ -180,7 +180,7 @@ export default function CustomerAccountModal({
             )}
           </div>
 
-          <button type="button"
+          <button aria-label="Close" type="button"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
@@ -204,7 +204,7 @@ export default function CustomerAccountModal({
               {reversalSuccess && (
                 <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 font-medium flex items-center justify-between">
                   <span>{reversalSuccess}</span>
-                  <button type="button" onClick={() => setReversalSuccess(null)} className="text-emerald-500 hover:text-emerald-700">
+                  <button aria-label="Close" type="button" onClick={() => setReversalSuccess(null)} className="text-emerald-500 hover:text-emerald-700">
                     <X className="w-4 h-4" />
                   </button>
                 </div>

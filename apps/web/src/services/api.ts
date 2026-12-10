@@ -1641,6 +1641,10 @@ export const ordersApi = {
     api.post('/orders/shipments/verify-live-url', data),
   syncShipmentTracking: (id: string) => api.post(`/orders/shipments/${id}/sync-tracking`),
   getShipmentLiveTimeline: (id: string) => api.get(`/orders/shipments/${id}/live-timeline`),
+  listUnbilledCourierCharges: (supplierId?: string) =>
+    api.get('/orders/shipments/courier-charges/unbilled', { params: supplierId ? { supplierId } : {} }),
+  createCourierBill: (data: { supplierId: string; invoiceNumber: string; invoiceDate?: string; shipmentIds: string[]; grandTotal?: number; gstRate?: number; notes?: string }) =>
+    api.post('/orders/shipments/courier-bill', data),
   recordPayment: (id: string, data: any) => api.post(`/orders/${id}/payments`, data),
 };
 
@@ -1987,6 +1991,8 @@ export const webhooksApi = {
   getInquiryInfo: (key?: string) => api.get(key ? `/webhooks/inquiry-info/${key}` : '/webhooks/inquiry-info'),
   testHandshake: (data?: { url?: string; verifyToken?: string }) => api.post('/webhooks/test-handshake', data || {}),
   getDeliveries: () => api.get('/webhooks/deliveries'),
+  getIndiaMartToken: () => api.get('/webhooks/indiamart-token'),
+  regenerateIndiaMartToken: () => api.post('/webhooks/regenerate-indiamart-token'),
   saveMetaCredentials: (data: { pageAccessToken?: string; wabaId?: string; phoneNumberId?: string }) =>
     api.post('/webhooks/save-meta-credentials', data),
 };

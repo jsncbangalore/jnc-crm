@@ -119,7 +119,7 @@ export const validateGstin = (
   if (!verifyGstinChecksum(value)) {
     return {
       valid: false,
-      error: 'Invalid GSTIN checksum digit.',
+      error: 'This GSTIN has a typing mistake. Please check every letter and number against the GST certificate.',
       value,
     };
   }

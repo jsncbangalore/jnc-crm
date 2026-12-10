@@ -16,6 +16,8 @@ export interface LiveTrackingResult {
   statusLabel: string;
   sourceUrl?: string;
   lastCheckedAt: string;
+  /** false when the courier page could not be read or said nothing recognisable: the status is a guess, not a courier update */
+  verified?: boolean;
 }
 
 @Injectable()
@@ -129,8 +131,9 @@ export class LiveCourierTrackerService {
           success: true,
           carrier,
           awbNumber: awb,
-          status: detectedFromUrl || 'in_transit',
-          statusLabel: detectedFromUrl === 'delivered' ? 'Delivered' : 'In Transit',
+          status: detectedFromUrl || 'dispatched',
+          statusLabel: detectedFromUrl === 'delivered' ? 'Delivered' : detectedFromUrl ? 'In Transit' : 'Awaiting courier update',
+          verified: Boolean(detectedFromUrl),
           sourceUrl: url,
           lastCheckedAt: now,
         };
@@ -143,8 +146,9 @@ export class LiveCourierTrackerService {
         success: true,
         carrier,
         awbNumber: awb,
-        status: detectedFromUrl || 'in_transit',
-        statusLabel: detectedFromUrl === 'delivered' ? 'Delivered' : 'In Transit',
+        status: detectedFromUrl || 'dispatched',
+        statusLabel: detectedFromUrl === 'delivered' ? 'Delivered' : detectedFromUrl ? 'In Transit' : 'Awaiting courier update',
+        verified: Boolean(detectedFromUrl),
         sourceUrl: url,
         lastCheckedAt: now,
       };
@@ -161,8 +165,9 @@ export class LiveCourierTrackerService {
     const lower = html.toLowerCase();
     const now = new Date().toISOString();
 
-    let status: LiveTrackingResult['status'] = fallbackStatus || 'in_transit';
-    let statusLabel = status === 'delivered' ? 'Delivered' : 'In Transit';
+    let status: LiveTrackingResult['status'] = fallbackStatus || 'dispatched';
+    let statusLabel = status === 'delivered' ? 'Delivered' : fallbackStatus ? 'In Transit' : 'Awaiting courier update';
+    let verified = Boolean(fallbackStatus);
 
     if (
       lower.includes('delivered successfully') ||
@@ -176,6 +181,7 @@ export class LiveCourierTrackerService {
     ) {
       status = 'delivered';
       statusLabel = 'Delivered';
+      verified = true;
     } else if (
       lower.includes('out for delivery') ||
       lower.includes('with delivery executive') ||
@@ -183,6 +189,7 @@ export class LiveCourierTrackerService {
     ) {
       status = 'in_transit';
       statusLabel = 'Out for Delivery';
+      verified = true;
     } else if (
       lower.includes('in transit') ||
       lower.includes('in-transit') ||
@@ -193,6 +200,7 @@ export class LiveCourierTrackerService {
     ) {
       status = 'in_transit';
       statusLabel = 'In Transit';
+      verified = true;
     } else if (
       lower.includes('booked') ||
       lower.includes('manifest generated') ||
@@ -200,6 +208,7 @@ export class LiveCourierTrackerService {
     ) {
       status = 'dispatched';
       statusLabel = 'Dispatched';
+      verified = true;
     }
 
     return {
@@ -208,6 +217,7 @@ export class LiveCourierTrackerService {
       awbNumber: awb,
       status,
       statusLabel,
+      verified,
       sourceUrl: url,
       lastCheckedAt: now,
     };

@@ -845,7 +845,7 @@ export default function LedgerPage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="font-semibold">{successMsg}</span>
           </div>
-          <button type="button"
+          <button aria-label="Close" type="button"
             onClick={() => setSuccessMsg(null)}
             className="text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-200"
           >
@@ -990,7 +990,7 @@ export default function LedgerPage() {
                 className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
               {searchQuery && (
-                <button type="button"
+                <button aria-label="Clear" type="button"
                   onClick={() => setSearchQuery('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
@@ -1089,12 +1089,12 @@ export default function LedgerPage() {
                           {pName}
                         </p>
                         {p.isUnlinked && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                             Unlinked
                           </span>
                         )}
                         {p.hasOverdue && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                             Overdue
                           </span>
                         )}
@@ -2140,7 +2140,7 @@ function AddEntryModal({
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2388,7 +2388,7 @@ function LockPeriodModal({
               <p className="text-xs text-slate-500">Prevent voucher modifications before lock date</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2509,7 +2509,7 @@ function SendEmailModal({
               <p className="text-xs text-slate-500">Dispatch PDF statement with cover letter</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />
           </button>
         </div>

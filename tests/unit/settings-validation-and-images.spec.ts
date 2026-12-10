@@ -89,7 +89,7 @@ describe('Settings Validation & Image Rules', () => {
       const badChecksum = '29ABCDE1234F1Z5';
       const res = validateGstin(badChecksum);
       expect(res.valid).toBe(false);
-      expect(res.error).toBe('Invalid GSTIN checksum digit.');
+      expect(res.error).toBe('This GSTIN has a typing mistake. Please check every letter and number against the GST certificate.');
     });
 
     it('verifies mod-36 checksum calculation', () => {

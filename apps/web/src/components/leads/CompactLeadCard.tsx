@@ -144,7 +144,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
             {lead.leadNumber || 'LD-PENDING'}
           </span>
           <span
-            className={`text-[9px] font-medium px-1.5 py-0.5 rounded border uppercase tracking-wider truncate ${sourceColor}`}
+            className={`text-[10px] font-medium px-1.5 py-0.5 rounded border uppercase tracking-wider truncate ${sourceColor}`}
           >
             {sourceLabel}
           </span>
@@ -154,7 +154,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
           {/* Lost reason badge if present */}
           {lead.status === 'lost' && lead.lostReason && (
             <span
-              className="text-[9px] px-1 py-0.2 bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 rounded truncate max-w-[80px]"
+              className="text-[10px] px-1 py-0.2 bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 rounded truncate max-w-[80px]"
               title={`Lost reason: ${lead.lostReason}`}
             >
               {lead.lostReason}
@@ -273,7 +273,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
           {followUpDate && (
             <span
               title={`Next follow-up: ${followUpDate.toLocaleDateString()}`}
-              className={`px-1.5 py-0.5 rounded text-[9px] font-semibold flex items-center gap-0.5 ${
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-0.5 ${
                 isFollowUpOverdue
                   ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
                   : isFollowUpToday
@@ -296,7 +296,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
 
           {/* Owner avatar */}
           <div
-            className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[9px] font-bold uppercase shrink-0"
+            className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[10px] font-bold uppercase shrink-0"
             title={`Owner: ${lead.ownerDisplayName || lead.assignedTo?.name || 'Unassigned'}`}
           >
             {(lead.ownerDisplayName || lead.assignedTo?.name || 'U').charAt(0)}

@@ -11,13 +11,93 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Truck, Search, Plus, RefreshCw, X, CheckCircle2, Clock, ExternalLink,
   Package, MapPin, Phone, User, Calendar, ShieldCheck, ChevronRight,
-  Copy, Check, Eye, Edit3, Link2, Globe
+  Copy, Check, Eye, Edit3, Link2, Globe, FileText, IndianRupee
 } from 'lucide-react';
-import { ordersApi } from '../services/api';
+import { ordersApi, suppliersApi } from '../services/api';
+import CreateDocumentModal, { DocumentPrefill } from '../components/invoices/CreateDocumentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { format } from 'date-fns';
 import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCard';
 import { safeUpper } from '../utils/safeFormat';
+
+const SALES_DOC_TYPES = ['tax_invoice', 'sez_invoice', 'bill_of_supply', 'delivery_challan'];
+const DOC_LABEL: Record<string, string> = { tax_invoice: 'Tax Invoice', sez_invoice: 'SEZ Invoice', bill_of_supply: 'Bill of Supply', delivery_challan: 'Delivery Challan' };
+const inr = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Courier charge inputs, shared by Create Shipment and Edit. */
+function CourierChargeFields(props: {
+  amount: string; setAmount: (v: string) => void;
+  gst: string; setGst: (v: string) => void;
+  supplierId: string; setSupplierId: (v: string) => void;
+  suppliers: Array<{ id: string; name: string }>;
+  courierName: string;
+  when?: 'later' | 'now'; setWhen?: (v: 'later' | 'now') => void;
+  method?: string; setMethod?: (v: string) => void;
+  reference?: string; setReference?: (v: string) => void;
+}) {
+  const hasAmount = Number(props.amount) > 0;
+  const matched = props.suppliers.find((x) => x.name.trim().toLowerCase() === props.courierName.trim().toLowerCase());
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-[#2A3042] p-3 space-y-3">
+      <div>
+        <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><IndianRupee size={13} /> Courier charge (what you pay the courier)</p>
+        <p className="text-[11px] text-slate-500">Optional. It goes to the courier&apos;s account in Party Ledger as a freight expense.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="label" htmlFor="courier-charge-amount">Amount incl. GST (₹)</label>
+          <input id="courier-charge-amount" type="number" min="0" step="0.01" inputMode="decimal" className="input text-xs font-mono"
+            placeholder="e.g. 250" value={props.amount} onChange={(e) => props.setAmount(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="courier-charge-gst">GST on courier bill</label>
+          <select id="courier-charge-gst" className="input text-xs" value={props.gst} onChange={(e) => props.setGst(e.target.value)}>
+            <option value="18">18%</option><option value="12">12%</option><option value="5">5%</option><option value="0">No GST</option>
+          </select>
+        </div>
+      </div>
+      {hasAmount && (
+        <>
+          <div>
+            <label className="label" htmlFor="courier-charge-account">Pay to (courier account)</label>
+            <select id="courier-charge-account" className="input text-xs" value={props.supplierId} onChange={(e) => props.setSupplierId(e.target.value)}>
+              <option value="">{matched ? `${matched.name} (matches courier name)` : `New account "${props.courierName.trim() || 'courier name'}"`}</option>
+              {props.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </div>
+          {props.setWhen && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="When is the courier paid">
+                {([['later', 'Courier sends a bill later'], ['now', 'Paid now']] as const).map(([v, label]) => (
+                  <button key={v} type="button" role="radio" aria-checked={props.when === v} onClick={() => props.setWhen!(v)}
+                    className={`px-2 py-2 rounded-lg border text-[11px] font-bold transition ${props.when === v ? 'border-teal-600 bg-teal-50 text-teal-800 dark:bg-crm-teal/15 dark:text-crm-teal dark:border-crm-teal/50' : 'border-slate-200 dark:border-[#2A3042] text-slate-600 dark:text-slate-300'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {props.when === 'now' ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label" htmlFor="courier-charge-method">Paid by</label>
+                    <select id="courier-charge-method" className="input text-xs" value={props.method} onChange={(e) => props.setMethod!(e.target.value)}>
+                      <option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="courier-charge-ref">Receipt / ref no.</label>
+                    <input id="courier-charge-ref" className="input text-xs" maxLength={60} placeholder="Optional" value={props.reference} onChange={(e) => props.setReference!(e.target.value)} />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">When the courier&apos;s bill arrives, use <strong>Bills → Courier bill</strong> to tick this shipment into it.</p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function ShipmentsPage() {
   const { user } = useAuth();
@@ -44,6 +124,27 @@ export default function ShipmentsPage() {
   const [trackingUrl, setTrackingUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [copiedAwb, setCopiedAwb] = useState<string | null>(null);
+
+  // Courier charge (create)
+  const [courierSuppliers, setCourierSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [chargeAmount, setChargeAmount] = useState('');
+  const [chargeGst, setChargeGst] = useState('18');
+  const [chargeSupplierId, setChargeSupplierId] = useState('');
+  const [chargeWhen, setChargeWhen] = useState<'later' | 'now'>('later');
+  const [chargeMethod, setChargeMethod] = useState('Cash');
+  const [chargeRef, setChargeRef] = useState('');
+
+  // Invoice / DC that goes with the goods
+  const [orderDetail, setOrderDetail] = useState<any | null>(null);
+  const [orderDetailLoading, setOrderDetailLoading] = useState(false);
+  const [docId, setDocId] = useState('');
+  const [sendWithoutDoc, setSendWithoutDoc] = useState(false);
+  const [docPrefill, setDocPrefill] = useState<DocumentPrefill | null>(null);
+
+  // Courier charge (edit)
+  const [editChargeAmount, setEditChargeAmount] = useState('');
+  const [editChargeGst, setEditChargeGst] = useState('18');
+  const [editChargeSupplierId, setEditChargeSupplierId] = useState('');
 
   // Viewing Shipment in Live Tracking Viewer Modal
   const [viewingShipment, setViewingShipment] = useState<any | null>(null);
@@ -80,10 +181,74 @@ export default function ShipmentsPage() {
     return `AWB${randomDigits}`;
   };
 
+  const loadCourierSuppliers = async () => {
+    try {
+      const { data } = await suppliersApi.list();
+      const list = Array.isArray(data) ? data : data?.items || data?.data || [];
+      setCourierSuppliers(list.filter((x: any) => x?.id && x?.name).map((x: any) => ({ id: x.id, name: x.name })));
+    } catch {
+      setCourierSuppliers([]); // the charge still works: the courier name becomes the account
+    }
+  };
+
+  const resetChargeAndDoc = () => {
+    setChargeAmount(''); setChargeGst('18'); setChargeSupplierId(''); setChargeWhen('later'); setChargeMethod('Cash'); setChargeRef('');
+    setOrderDetail(null); setDocId(''); setSendWithoutDoc(false);
+  };
+
+  const loadOrderDetail = async (orderId: string, preferDocId?: string) => {
+    if (!orderId) { setOrderDetail(null); setDocId(''); return; }
+    setOrderDetailLoading(true);
+    try {
+      const { data } = await ordersApi.get(orderId);
+      setOrderDetail(data);
+      const docs = (data?.invoices || []).filter((d: any) => !d.isVoided && SALES_DOC_TYPES.includes(d.docType));
+      const sentIds = new Set((data?.shipments || []).map((x: any) => x.invoiceId).filter(Boolean));
+      const pick = (preferDocId && docs.find((d: any) => d.id === preferDocId)) || docs.find((d: any) => !sentIds.has(d.id)) || docs[0];
+      setDocId(pick?.id || '');
+    } catch {
+      setOrderDetail(null);
+      setDocId('');
+    } finally {
+      setOrderDetailLoading(false);
+    }
+  };
+
+  const openDocumentFromOrder = (docType: 'tax_invoice' | 'delivery_challan') => {
+    const o = orderDetail;
+    if (!o) return;
+    setDocPrefill({
+      docType,
+      orderId: o.id,
+      customerId: o.customerId || null,
+      customerName: o.customerName,
+      customerPhone: o.customerPhone,
+      customerEmail: o.customerEmail || '',
+      customerGstin: o.customerGstin || '',
+      customerState: o.customerState || undefined,
+      billingAddress: o.customerAddress || o.shippingAddress || '',
+      deliveryAddress: o.shippingAddress || o.customerAddress || '',
+      buyerOrderNo: o.orderNumber,
+      notes: `Against order ${o.orderNumber}`,
+      lines: (o.lines || []).map((l: any) => ({
+        skuId: l.skuId,
+        description: l.description || l.sku?.name || 'Item',
+        hsnCode: l.hsnCode || l.sku?.hsnCode || '',
+        unit: l.sku?.unit || 'Nos',
+        quantity: Number(l.quantity) || 1,
+        unitPrice: Number(l.unitPrice) || 0,
+        taxRate: Number(l.taxRate ?? l.gstRate ?? 18),
+      })),
+    });
+  };
+
   const handleOpenCreateModal = () => {
     if (!trackingNumber) {
       setTrackingNumber(generateAwbNumber());
     }
+    resetChargeAndDoc();
+    setSelectedOrderId('');
+    loadCourierSuppliers();
     setShowCreateModal(true);
   };
 
@@ -116,6 +281,10 @@ export default function ShipmentsPage() {
     setEditCourierName(s.courierName || 'DTDC Express');
     setEditTrackingNumber(s.trackingNumber || '');
     setEditTrackingUrl(s.trackingUrl || '');
+    setEditChargeAmount(s.courierCharge ? String(s.courierCharge) : '');
+    setEditChargeGst(s.courierGstRate != null ? String(s.courierGstRate) : '18');
+    setEditChargeSupplierId(s.courierSupplierId || '');
+    loadCourierSuppliers();
   };
 
   const fetchShipments = async () => {
@@ -135,6 +304,8 @@ export default function ShipmentsPage() {
       setLoading(false);
     }
   };
+
+  const orderDocs: any[] = (orderDetail?.invoices || []).filter((d: any) => !d.isVoided && SALES_DOC_TYPES.includes(d.docType));
 
   const fetchConfirmedOrders = async () => {
     try {
@@ -170,14 +341,40 @@ export default function ShipmentsPage() {
       return;
     }
 
+    if (orderDocs.length === 0 && !sendWithoutDoc && !orderDetailLoading) {
+      setInAppPopup({
+        show: true,
+        type: 'error',
+        title: 'No invoice or DC for this order',
+        message: 'Make a tax invoice or delivery challan for the goods first, or tick "Send without one" if this shipment does not need it.',
+      });
+      return;
+    }
+    const charge = Number(chargeAmount);
+    if (chargeAmount !== '' && (!Number.isFinite(charge) || charge < 0)) {
+      setInAppPopup({ show: true, type: 'error', title: 'Check the courier charge', message: 'Enter the courier charge as an amount, e.g. 250.' });
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await ordersApi.createShipment({
+      const { data: created } = await ordersApi.createShipment({
         orderId: selectedOrderId,
         courierName,
         trackingNumber,
         trackingUrl: trackingUrl || undefined,
         notes: notes || undefined,
+        invoiceId: docId || undefined,
+        ...(charge > 0
+          ? {
+              courierCharge: charge,
+              courierGstRate: Number(chargeGst),
+              courierSupplierId: chargeSupplierId || undefined,
+              chargePaidNow: chargeWhen === 'now',
+              chargePaymentMethod: chargeWhen === 'now' ? chargeMethod : undefined,
+              chargeReference: chargeWhen === 'now' ? chargeRef.trim() || undefined : undefined,
+            }
+          : {}),
       });
 
       setShowCreateModal(false);
@@ -185,13 +382,22 @@ export default function ShipmentsPage() {
       setTrackingNumber('');
       setTrackingUrl('');
       setNotes('');
+      resetChargeAndDoc();
       await fetchShipments();
 
+      const cr = created?.courierChargeResult;
+      const chargeLine = charge > 0
+        ? cr?.warning
+          ? ` ${cr.warning}`
+          : chargeWhen === 'now'
+            ? ` Courier charge ${inr(charge)} billed and marked paid.`
+            : ` Courier charge ${inr(charge)} saved; add it to the courier's bill when it arrives.`
+        : '';
       setInAppPopup({
         show: true,
-        type: 'success',
-        title: 'Shipment Dispatched Successfully',
-        message: `Order dispatch registered under tracking AWB: ${trackingNumber}. Delivery tracking is now active.`,
+        type: cr?.warning ? 'error' : 'success',
+        title: cr?.warning ? 'Shipment saved, payment not recorded' : 'Shipment Dispatched Successfully',
+        message: `Order dispatch registered under tracking AWB: ${trackingNumber}.${chargeLine}`,
       });
     } catch (err: any) {
       setInAppPopup({
@@ -210,10 +416,22 @@ export default function ShipmentsPage() {
     if (!editingShipment) return;
     try {
       setSavingEdit(true);
+      const chargeLocked = Boolean(editingShipment.courierBillId);
+      const editCharge = editChargeAmount === '' ? 0 : Number(editChargeAmount);
+      if (!chargeLocked && (!Number.isFinite(editCharge) || editCharge < 0)) {
+        throw new Error('Enter the courier charge as an amount, e.g. 250.');
+      }
       await ordersApi.updateShipment(editingShipment.id, {
         courierName: editCourierName,
         trackingNumber: editTrackingNumber,
         trackingUrl: editTrackingUrl || undefined,
+        ...(chargeLocked
+          ? {}
+          : {
+              courierCharge: editCharge,
+              courierGstRate: Number(editChargeGst),
+              courierSupplierId: editChargeSupplierId || undefined,
+            }),
       });
 
       // Background sync to read live status from link immediately
@@ -437,6 +655,29 @@ export default function ShipmentsPage() {
                         {copiedAwb === s.trackingNumber ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
                       </button>
                     </div>
+                    {(s.invoice || s.courierCharge > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {s.invoice && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 text-[10px] font-bold" title={DOC_LABEL[s.invoice.docType] || 'Document'}>
+                            <FileText size={10} /> {s.invoice.invoiceNumber}
+                          </span>
+                        )}
+                        {s.courierCharge > 0 && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              !s.courierBill
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                                : s.courierBill.paymentStatus === 'paid'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                                : 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'
+                            }`}
+                            title={s.courierBill ? `Courier bill ${s.courierBill.invoiceNumber}` : 'Not on a courier bill yet'}
+                          >
+                            Courier {inr(s.courierCharge)} · {!s.courierBill ? 'Not billed' : s.courierBill.paymentStatus === 'paid' ? 'Paid' : 'Billed'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {s.trackingUrl ? (
                       <div className="flex items-center gap-2 mt-1.5">
                         <button
@@ -573,7 +814,7 @@ export default function ShipmentsPage() {
                       <ExternalLink size={12} />
                     </a>
                   )}
-                  <button type="button"
+                  <button aria-label="Close" type="button"
                     onClick={() => setViewingShipment(null)}
                     className="w-8 h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
                   >
@@ -731,23 +972,23 @@ export default function ShipmentsPage() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
             >
-              <div className="p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex items-center justify-between">
+              <div className="p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-crm-teal/20 text-crm-teal flex items-center justify-center">
                     <Link2 size={18} />
                   </div>
                   <div>
                     <h2 className="text-sm font-bold text-slate-950 dark:text-white">
-                      Edit Courier & Tracking Link
+                      Edit Courier, Tracking & Charge
                     </h2>
                     <p className="text-[11px] text-slate-400">
                       Shipment #{editingShipment.shipmentNumber}
                     </p>
                   </div>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setEditingShipment(null)}
                   className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center"
                 >
@@ -755,7 +996,7 @@ export default function ShipmentsPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveTrackingLink} className="p-5 space-y-4">
+              <form onSubmit={handleSaveTrackingLink} className="p-5 space-y-4 overflow-y-auto">
                 <div>
                   <label className="label">Courier Partner *</label>
                   <input
@@ -792,6 +1033,19 @@ export default function ShipmentsPage() {
                   </p>
                 </div>
 
+                {editingShipment.courierBillId ? (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 rounded-lg bg-slate-50 dark:bg-white/5 p-2.5">
+                    Courier charge {inr(editingShipment.courierCharge)} is on courier bill <strong>{editingShipment.courierBill?.invoiceNumber}</strong>. To change it, delete that bill on the Bills page first.
+                  </p>
+                ) : (
+                  <CourierChargeFields
+                    amount={editChargeAmount} setAmount={setEditChargeAmount}
+                    gst={editChargeGst} setGst={setEditChargeGst}
+                    supplierId={editChargeSupplierId} setSupplierId={setEditChargeSupplierId}
+                    suppliers={courierSuppliers} courierName={editCourierName}
+                  />
+                )}
+
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#2A3042]">
                   <button
                     type="button"
@@ -805,7 +1059,7 @@ export default function ShipmentsPage() {
                     disabled={savingEdit}
                     className="btn bg-crm-teal hover:bg-crm-teal-hover text-black font-bold text-xs px-5 shadow-glow-teal"
                   >
-                    {savingEdit ? 'Saving...' : 'Save Tracking Link'}
+                    {savingEdit ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </form>
@@ -822,7 +1076,7 @@ export default function ShipmentsPage() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
+              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
             >
               <div className="p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -834,7 +1088,7 @@ export default function ShipmentsPage() {
                     <p className="text-xs text-slate-400">Attach courier & tracking information to an order</p>
                   </div>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowCreateModal(false)}
                   className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center"
                 >
@@ -842,7 +1096,7 @@ export default function ShipmentsPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleCreateShipment} className="p-6 space-y-4">
+              <form onSubmit={handleCreateShipment} className="p-6 space-y-4 overflow-y-auto">
                 <div>
                   <label className="label">Select Confirmed Order *</label>
                   <select
@@ -850,6 +1104,8 @@ export default function ShipmentsPage() {
                     value={selectedOrderId}
                     onChange={(e) => {
                       setSelectedOrderId(e.target.value);
+                      setSendWithoutDoc(false);
+                      loadOrderDetail(e.target.value);
                       if (e.target.value && !trackingNumber) {
                         setTrackingNumber(generateAwbNumber());
                       }
@@ -876,6 +1132,43 @@ export default function ShipmentsPage() {
                     </div>
                   )}
                 </div>
+
+                {selectedOrderId && (
+                  <div className="rounded-xl border border-slate-200 dark:border-[#2A3042] p-3 space-y-2">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><FileText size={13} /> Invoice / DC sent with the goods</p>
+                    {orderDetailLoading ? (
+                      <p className="text-[11px] text-slate-500">Checking this order&apos;s documents…</p>
+                    ) : orderDocs.length > 0 ? (
+                      <>
+                        <label className="sr-only" htmlFor="shipment-doc">Document sent with this shipment</label>
+                        <select id="shipment-doc" className="input text-xs" value={docId} onChange={(e) => setDocId(e.target.value)}>
+                          {orderDocs.map((d) => (
+                            <option key={d.id} value={d.id}>{d.invoiceNumber} · {DOC_LABEL[d.docType] || d.docType} · {inr(d.totalAmount)}</option>
+                          ))}
+                          <option value="">None</option>
+                        </select>
+                        <div className="flex flex-wrap gap-3">
+                          <button type="button" onClick={() => openDocumentFromOrder('tax_invoice')} className="text-[11px] font-bold text-teal-700 dark:text-crm-teal hover:underline">+ Another tax invoice (part shipment)</button>
+                          <button type="button" onClick={() => openDocumentFromOrder('delivery_challan')} className="text-[11px] font-bold text-teal-700 dark:text-crm-teal hover:underline">+ Delivery challan</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 rounded-lg p-2">
+                          This order has no tax invoice or delivery challan yet. Under GST the goods need one before they leave.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" onClick={() => openDocumentFromOrder('tax_invoice')} className="btn bg-crm-blue hover:bg-blue-700 text-white text-[11px] font-bold py-2" disabled={!orderDetail}>Make Tax Invoice</button>
+                          <button type="button" onClick={() => openDocumentFromOrder('delivery_challan')} className="btn border border-slate-300 dark:border-[#2A3042] text-slate-800 dark:text-slate-200 text-[11px] font-bold py-2" disabled={!orderDetail}>Make DC</button>
+                        </div>
+                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          <input type="checkbox" checked={sendWithoutDoc} onChange={(e) => setSendWithoutDoc(e.target.checked)} />
+                          Send without one (already made elsewhere / not needed)
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -934,6 +1227,16 @@ export default function ShipmentsPage() {
                   </p>
                 </div>
 
+                <CourierChargeFields
+                  amount={chargeAmount} setAmount={setChargeAmount}
+                  gst={chargeGst} setGst={setChargeGst}
+                  supplierId={chargeSupplierId} setSupplierId={setChargeSupplierId}
+                  suppliers={courierSuppliers} courierName={courierName}
+                  when={chargeWhen} setWhen={setChargeWhen}
+                  method={chargeMethod} setMethod={setChargeMethod}
+                  reference={chargeRef} setReference={setChargeRef}
+                />
+
                 <div>
                   <label className="label">Dispatch Notes</label>
                   <textarea
@@ -965,6 +1268,18 @@ export default function ShipmentsPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Make the tax invoice / DC for the selected order, filled in from it */}
+      <CreateDocumentModal
+        isOpen={Boolean(docPrefill)}
+        prefill={docPrefill}
+        onClose={() => setDocPrefill(null)}
+        onCreated={(doc: any) => {
+          const orderId = docPrefill?.orderId || selectedOrderId;
+          setDocPrefill(null);
+          if (orderId) loadOrderDetail(orderId, doc?.id);
+        }}
+      />
 
       {/* ─── IN-APP FEEDBACK POPUP MODAL ────────────────────────────────────── */}
       <AnimatePresence>

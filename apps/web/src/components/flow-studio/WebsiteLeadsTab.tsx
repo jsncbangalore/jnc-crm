@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Globe, Copy, Check, ExternalLink, Code2, Sparkles,
-  CheckCircle2, RefreshCw, Zap, ShieldCheck,
-  Eye, EyeOff, LayoutTemplate, Send, Plus, Trash2,
-  Sliders, Palette, Package, Shield, AlertCircle,
-  Pencil, X, RotateCcw, SlidersHorizontal, CheckSquare
+  Globe, Copy, Check, ExternalLink, Code2, CheckCircle2, RefreshCw, Eye, Send, Plus, Trash2, Sliders, Palette, Package, AlertCircle, Pencil, X, RotateCcw, SlidersHorizontal,
 } from 'lucide-react';
-import { leadsApi, getPublicWebhookBaseUrl, webFormApi } from '../../services/api';
+import { getPublicWebhookBaseUrl, webFormApi } from '../../services/api';
+import WebsiteConnectPanel from './WebsiteConnectPanel';
 
 interface ProductItem {
   name: string;
@@ -56,14 +53,18 @@ const FIELD_LABELS: Record<string, string> = {
   message: 'Custom Notes / Specifications',
 };
 
-export default function WebsiteLeadsTab({ onLeadIngested }: { onLeadIngested?: () => void }) {
+export default function WebsiteLeadsTab() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const [tenantKey, setTenantKey] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'settings' | 'products' | 'fields' | 'security' | 'embed' | 'preview'>('embed');
+  const [activeTab, setActiveTab] = useState<'connect' | 'settings' | 'products' | 'fields' | 'embed' | 'preview'>('connect');
+  const [publicBaseUrl, setPublicBaseUrl] = useState('');
+  const [webStats, setWebStats] = useState<{ count: number; lastAt: string | null; lastName: string | null }>({ count: 0, lastAt: null, lastName: null });
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [switchSaving, setSwitchSaving] = useState(false);
 
   const [settings, setSettings] = useState<WebFormSettingsState>({
     isEnabled: false,
@@ -86,11 +87,7 @@ export default function WebsiteLeadsTab({ onLeadIngested }: { onLeadIngested?: (
   const [editingProdName, setEditingProdName] = useState('');
   const [editingProdCat, setEditingProdCat] = useState('');
 
-  const [newDomain, setNewDomain] = useState('');
-  const [originError, setOriginError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [isSubmittingTest, setIsSubmittingTest] = useState(false);
-  const [testLeadSuccess, setTestLeadSuccess] = useState(false);
   const [regeneratingKey, setRegeneratingKey] = useState(false);
 
   // iFrame Embed Snippet Customizer & Editing State
@@ -104,6 +101,25 @@ export default function WebsiteLeadsTab({ onLeadIngested }: { onLeadIngested?: (
   const [isManualEditMode, setIsManualEditMode] = useState(false);
   const [manualEmbedCode, setManualEmbedCode] = useState('');
 
+  const applyStats = (d: any) => {
+    setPublicBaseUrl(d.publicBaseUrl || '');
+    setWebStats({
+      count: d.stats?.websiteCount || 0,
+      lastAt: d.stats?.lastWebsiteAt || null,
+      lastName: d.stats?.lastWebsiteName || null,
+    });
+  };
+
+  const refreshStats = async () => {
+    setStatsLoading(true);
+    try {
+      const res = await webFormApi.getWebhookConfig();
+      if (res?.data) applyStats(res.data);
+    } catch { /* keep the last numbers */ } finally {
+      setStatsLoading(false);
+    }
+  };
+
   // Load tenant webhook key and web form settings
   useEffect(() => {
     async function loadData() {
@@ -114,6 +130,7 @@ export default function WebsiteLeadsTab({ onLeadIngested }: { onLeadIngested?: (
           webFormApi.getSettings().catch(() => null),
         ]);
 
+        if (configRes?.data) applyStats(configRes.data);
         if (configRes?.data?.webhookKey) {
           setTenantKey(configRes.data.webhookKey);
           localStorage.setItem('crm_tenant_webhook_key', configRes.data.webhookKey);
@@ -218,25 +235,48 @@ window.addEventListener('message', function(e) {
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
+  const buildPayload = (st: WebFormSettingsState) => ({
+    isEnabled: st.isEnabled,
+    brandColor: st.brandColor,
+    headline: st.headline,
+    description: st.description,
+    submitButtonText: st.submitButtonText,
+    thankYouTitle: st.thankYouTitle,
+    thankYouMessage: st.thankYouMessage,
+    redirectUrl: st.redirectUrl.trim() ? st.redirectUrl.trim() : null,
+    products: st.products,
+    fields: st.fields,
+    allowedOrigins: st.allowedOrigins,
+  });
+
+  /** Saves a change straight away (used by the on/off switch and the website list). */
+  const persist = async (patch: Partial<WebFormSettingsState>): Promise<string | null> => {
+    const next = { ...settings, ...patch };
+    try {
+      await webFormApi.updateSettings(buildPayload(next));
+      setSettings(next);
+      return null;
+    } catch (err: any) {
+      const msg = err?.response?.data?.message;
+      return Array.isArray(msg) ? msg.join(', ') : msg || 'Could not save. Try again.';
+    }
+  };
+
+  const toggleEnabled = async () => {
+    setSwitchSaving(true);
+    setSaveError(null);
+    const err = await persist({ isEnabled: !settings.isEnabled });
+    if (err) setSaveError(err);
+    setSwitchSaving(false);
+  };
+
   const handleSaveSettings = async () => {
     setSaving(true);
     setSaveSuccess(false);
     setSaveError(null);
 
     try {
-      const payload = {
-        isEnabled: settings.isEnabled,
-        brandColor: settings.brandColor,
-        headline: settings.headline,
-        description: settings.description,
-        submitButtonText: settings.submitButtonText,
-        thankYouTitle: settings.thankYouTitle,
-        thankYouMessage: settings.thankYouMessage,
-        redirectUrl: settings.redirectUrl.trim() ? settings.redirectUrl.trim() : null,
-        products: settings.products,
-        fields: settings.fields,
-        allowedOrigins: settings.allowedOrigins,
-      };
+      const payload = buildPayload(settings);
 
       const res = await webFormApi.updateSettings(payload);
       if (res.data) {
@@ -317,57 +357,6 @@ window.addEventListener('message', function(e) {
     }
   };
 
-  const handleAddOrigin = () => {
-    setOriginError(null);
-    const raw = newDomain.trim();
-    if (!raw) return;
-
-    if (raw.includes('*')) {
-      setOriginError('Wildcards (*) are not permitted. Please specify the exact website origin.');
-      return;
-    }
-
-    let parsed: URL;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      setOriginError('Please enter a valid website origin starting with https:// (e.g. https://client.company.com).');
-      return;
-    }
-
-    const isLocalDev = (parsed.hostname.startsWith('127.') || parsed.hostname.endsWith('.local') || parsed.hostname.startsWith('local'));
-    if (parsed.protocol !== 'https:' && !isLocalDev) {
-      setOriginError('Allowed website must use secure HTTPS (starting with https://).');
-      return;
-    }
-
-    if (parsed.pathname && parsed.pathname !== '/') {
-      setOriginError(`Paths are not permitted (${parsed.pathname}). Specify only the website origin (e.g. https://client.company.com).`);
-      return;
-    }
-
-    if (parsed.search || parsed.hash) {
-      setOriginError('Query parameters and fragments are not allowed in website origins.');
-      return;
-    }
-
-    const normalized = `${parsed.protocol}//${parsed.host}`.toLowerCase();
-    if (!settings.allowedOrigins.includes(normalized)) {
-      setSettings((prev) => ({
-        ...prev,
-        allowedOrigins: [...prev.allowedOrigins, normalized],
-      }));
-    }
-    setNewDomain('');
-  };
-
-  const handleRemoveOrigin = (domain: string) => {
-    setSettings((prev) => ({
-      ...prev,
-      allowedOrigins: prev.allowedOrigins.filter((d) => d !== domain),
-    }));
-  };
-
   const handleFieldToggle = (fieldName: string, key: 'show' | 'required') => {
     setSettings((prev) => {
       const current = prev.fields[fieldName] || { show: true, required: false };
@@ -385,34 +374,6 @@ window.addEventListener('message', function(e) {
     });
   };
 
-  const handleSendTestWebLead = async () => {
-    setIsSubmittingTest(true);
-    try {
-      const suffix = Math.floor(1000 + Math.random() * 9000);
-      const chosenProduct = settings.products.length > 0 ? settings.products[0].name : 'Custom Web Inquiry';
-
-      await leadsApi.create({
-        customerName: `Web Visitor #${suffix}`,
-        customerPhone: '',
-        customerEmail: '',
-        companyName: `Company #${suffix}`,
-        city: '',
-        productName: chosenProduct,
-        productCategory: chosenProduct,
-        source: 'web',
-        queryMessage: 'Inquiry via Website Contact Form: Requested quotation and technical specs.',
-      });
-
-      setTestLeadSuccess(true);
-      if (onLeadIngested) onLeadIngested();
-      setTimeout(() => setTestLeadSuccess(false), 4000);
-    } catch (err) {
-      console.error('Test web lead error:', err);
-    } finally {
-      setIsSubmittingTest(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="p-12 text-center text-xs text-slate-500">
@@ -424,50 +385,49 @@ window.addEventListener('message', function(e) {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12 antialiased">
-      {/* ─── STREAMLINED COMPACT HEADER ─── */}
+      {/* ─── HEADER ─── */}
       <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-slate-200 dark:border-[#22293A]">
-        <div className="flex items-center gap-3">
-          <h1 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-            Website Lead Form
-          </h1>
-
-          {/* Compact Status Switch */}
-          <label className="flex items-center gap-2 px-2.5 py-1 rounded-full border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#121622] cursor-pointer select-none shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-            <span className={`w-2 h-2 rounded-full ${settings.isEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-            <span className={`text-xs font-semibold ${settings.isEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>
-              {settings.isEnabled ? 'Active' : 'Paused'}
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.isEnabled}
-              onChange={(e) => setSettings({ ...settings, isEnabled: e.target.checked })}
-              className="sr-only"
-            />
-          </label>
+        <div className="min-w-0">
+          <h1 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">Website leads</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Enquiries from your website come straight into Leads.</p>
         </div>
-
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleSendTestWebLead}
-            disabled={isSubmittingTest}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#22293A] bg-white dark:bg-[#121622] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#181D2B] transition-all cursor-pointer shadow-2xs"
+            role="switch"
+            aria-checked={settings.isEnabled}
+            onClick={toggleEnabled}
+            disabled={switchSaving}
+            data-testid="web-enabled-switch"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#121622] cursor-pointer disabled:opacity-60"
+            title={settings.isEnabled ? 'Click to stop accepting website leads' : 'Click to start accepting website leads'}
           >
-            <Send size={12} className={isSubmittingTest ? 'animate-spin text-crm-blue' : 'text-slate-400'} />
-            <span>{isSubmittingTest ? 'Sending...' : 'Test Lead'}</span>
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Accept website leads</span>
+            <span className={`relative w-9 h-5 rounded-full transition-colors ${settings.isEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${settings.isEnabled ? 'left-[18px]' : 'left-0.5'}`} />
+            </span>
+            <span className={`text-xs font-bold w-6 ${settings.isEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>{settings.isEnabled ? 'On' : 'Off'}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={handleSaveSettings}
-            disabled={saving}
-            className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
-          >
-            <Check size={13} className={saving ? 'animate-spin' : ''} />
-            <span>{saving ? 'Saving...' : 'Save Settings'}</span>
-          </button>
+          {activeTab !== 'connect' && (
+            <button
+              type="button"
+              onClick={handleSaveSettings}
+              disabled={saving}
+              className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2.5 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <Check size={13} className={saving ? 'animate-spin' : ''} />
+              <span>{saving ? 'Saving...' : 'Save changes'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {!settings.isEnabled && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-sm flex items-center gap-2">
+          <AlertCircle size={15} className="text-amber-500 shrink-0" />
+          <span>Website leads are turned <strong>off</strong>, so enquiries are not accepted. Turn on "Accept website leads" above.</span>
+        </div>
+      )}
 
       {/* Feedback Notifications */}
       {saveSuccess && (
@@ -484,21 +444,14 @@ window.addEventListener('message', function(e) {
         </div>
       )}
 
-      {testLeadSuccess && (
-        <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/20 border border-blue-500/30 text-blue-800 dark:text-blue-300 text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 size={15} className="text-blue-500 shrink-0" />
-          <span>Test lead ingested! Check your Leads pipeline.</span>
-        </div>
-      )}
-
       {/* ─── SUB-NAVIGATION TABS ─── */}
       <div className="flex items-center gap-1 border-b border-slate-200 dark:border-[#22293A] overflow-x-auto pb-px">
         {[
-          { id: 'embed', label: 'Embed & Links', icon: Code2 },
+          { id: 'connect', label: 'Connect your website', icon: Globe },
+          { id: 'embed', label: 'Ready-made form', icon: Code2 },
           { id: 'settings', label: 'Branding & Copy', icon: Palette },
           { id: 'products', label: `Products (${settings.products.length})`, icon: Package },
           { id: 'fields', label: 'Fields', icon: Sliders },
-          { id: 'security', label: `Allowed websites (${settings.allowedOrigins.length})`, icon: Shield },
           { id: 'preview', label: 'Live Preview', icon: Eye },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -520,6 +473,19 @@ window.addEventListener('message', function(e) {
           );
         })}
       </div>
+
+      {activeTab === 'connect' && (
+        <WebsiteConnectPanel
+          tenantKey={tenantKey}
+          baseUrl={publicBaseUrl || publicBase}
+          isEnabled={settings.isEnabled}
+          allowedOrigins={settings.allowedOrigins}
+          stats={webStats}
+          statsLoading={statsLoading}
+          onRefresh={refreshStats}
+          onSaveOrigins={(origins) => persist({ allowedOrigins: origins, isEnabled: origins.length > 0 ? true : settings.isEnabled })}
+        />
+      )}
 
       {/* ─── TAB 1: EMBED & LINKS (WITH FULL EDITING CAPABILITIES) ─── */}
       {activeTab === 'embed' && (
@@ -1155,93 +1121,6 @@ window.addEventListener('message', function(e) {
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* ─── TAB 5: ALLOWED WEBSITES / SECURITY ─── */}
-      {activeTab === 'security' && (
-        <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Allowed websites
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Configure authorized client websites that may embed and submit leads through this public form.
-              </p>
-            </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              CORS / Origin Guard
-            </span>
-          </div>
-
-          <div className="p-4 bg-slate-50 dark:bg-[#0F121C] rounded-xl border border-slate-200/80 dark:border-[#22293A] space-y-3">
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Add Allowed Website (HTTPS only, no wildcard, no path)</h3>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={newDomain}
-                onChange={(e) => {
-                  setNewDomain(e.target.value);
-                  if (originError) setOriginError(null);
-                }}
-                placeholder="e.g. https://client.company.com"
-                className="flex-1 text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-3.5 py-2 text-slate-800 dark:text-slate-200 outline-none"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddOrigin();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                onClick={handleAddOrigin}
-                className="px-4 py-2 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Plus size={14} /> Add Website
-              </button>
-            </div>
-            {originError && (
-              <p className="text-xs text-rose-500 font-medium">
-                {originError}
-              </p>
-            )}
-            <p className="text-[11px] text-slate-400">
-              Must include <code className="text-slate-600 dark:text-slate-300 font-mono">https://</code> with no wildcards or paths (e.g. <code className="text-slate-600 dark:text-slate-300 font-mono">https://company.com</code>).
-            </p>
-          </div>
-
-          {settings.allowedOrigins.length === 0 ? (
-            <div className="p-5 rounded-xl border border-dashed border-slate-200 dark:border-[#22293A] text-center space-y-1">
-              <ShieldCheck size={20} className="text-slate-400 mx-auto" />
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No allowed websites configured</p>
-              <p className="text-[11px] text-slate-400 max-w-md mx-auto">
-                When this list is empty, browser requests from other origins are rejected. Server-to-server calls without an Origin header stay allowed with the key. Add your website above to allow browser form submissions.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Allowed Domains:</p>
-              <div className="flex flex-wrap gap-2">
-                {settings.allowedOrigins.map((dom, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-mono font-medium"
-                  >
-                    <span>{dom}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveOrigin(dom)}
-                      className="text-indigo-400 hover:text-red-500 cursor-pointer"
-                    >
-                      &times;
-                    </button>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 

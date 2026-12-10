@@ -201,7 +201,7 @@ export default function SupplierPurchaseModal({ supplier, prefillSkuId, onClose,
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="btn-ghost p-2 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
+          <button aria-label="Close" type="button" onClick={onClose} className="btn-ghost p-2 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
             <X size={18} />
           </button>
         </div>
@@ -505,7 +505,7 @@ export default function SupplierPurchaseModal({ supplier, prefillSkuId, onClose,
                         {uploading ? 'Uploading...' : documentUrl ? 'Uploaded & linked' : 'Upload failed'}
                       </p>
                     </div>
-                    <button
+                    <button aria-label="Remove file"
                       type="button"
                       onClick={() => { setUploadedFile(null); setDocumentUrl(''); }}
                       className="text-slate-500 hover:text-crm-coral"

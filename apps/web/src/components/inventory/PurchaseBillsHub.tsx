@@ -24,7 +24,9 @@ import {
   TrendingUp,
   PackageCheck,
   BarChart2,
+  Truck,
 } from 'lucide-react';
+import { CourierBillModal } from './CourierBillModal';
 import { inventoryApi, fetchPrivateFileBlobUrl } from '../../services/api';
 import { DigitalSoftCopyModal } from './DigitalSoftCopyModal';
 import { ErrorStateCard } from '../common/ErrorStateCard';
@@ -51,6 +53,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
 }) => {
   const [bills, setBills] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showCourierBill, setShowCourierBill] = useState(false);
   const [search, setSearch] = useState(initialSearch || '');
 
   useEffect(() => {
@@ -144,7 +147,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
   const totalItemsInwarded = bills.reduce(
     (sum, b) =>
       sum +
-      (Array.isArray(b.items)
+      (b.billType !== 'freight' && Array.isArray(b.items)
         ? b.items.reduce((s: number, it: any) => s + (Number(it.quantity) || 0), 0)
         : 0),
     0
@@ -170,7 +173,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
         <div className="relative group">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             {/* Card 1: Archived Bills */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex items-center justify-between gap-2">
+            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-crm-blue/15 text-crm-blue flex items-center justify-center shrink-0 border border-blue-200/60 dark:border-transparent">
                   <Receipt size={13} />
@@ -179,7 +182,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                     Archived Bills
                   </span>
-                  <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                     Receipts Vault
                   </span>
                 </div>
@@ -190,7 +193,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
             </div>
 
             {/* Card 2: Total Inward Value */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex items-center justify-between gap-2">
+            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200/60 dark:border-transparent">
                   <TrendingUp size={13} />
@@ -199,7 +202,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                     Inward Value
                   </span>
-                  <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                     Grand Total GST
                   </span>
                 </div>
@@ -210,7 +213,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
             </div>
 
             {/* Card 3: Total GST Paid */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex items-center justify-between gap-2">
+            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200/60 dark:border-transparent">
                   <Calculator size={13} />
@@ -219,7 +222,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                     GST Paid
                   </span>
-                  <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                     Input Credit
                   </span>
                 </div>
@@ -230,7 +233,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
             </div>
 
             {/* Card 4: Units Inwarded */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex items-center justify-between gap-2">
+            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-200/60 dark:border-transparent">
                   <PackageCheck size={13} />
@@ -239,7 +242,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                     Units Inwarded
                   </span>
-                  <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                     Replenished
                   </span>
                 </div>
@@ -289,6 +292,16 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
             <span>{showBillsKpis ? 'Hide Stats' : 'Stats'}</span>
           </button>
 
+          {/* Courier / freight bill from shipments */}
+          <button type="button"
+            onClick={() => setShowCourierBill(true)}
+            className="btn text-xs py-2 px-3 gap-1.5 shadow-sm border bg-white dark:bg-[#181B26] text-slate-800 dark:text-slate-200 border-slate-300 dark:border-[#2A3042] hover:bg-slate-100 dark:hover:bg-white/5 font-bold"
+            title="Enter a courier's invoice by ticking the shipments it covers"
+          >
+            <Truck size={13} />
+            <span>Courier Bill</span>
+          </button>
+
           {/* Record Purchase Button */}
           {onRecordPurchase && (
             <button type="button"
@@ -304,7 +317,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
       </div>
 
       {/* BILLS REPOSITORY TABLE */}
-      <div className="table-wrapper border border-slate-200 dark:border-[#2A3042] rounded-xl overflow-hidden shadow-sm bg-white dark:bg-[#141722]">
+      <div className="table-wrapper border border-slate-200 dark:border-[#2A3042] rounded-xl overflow-x-auto shadow-sm bg-white dark:bg-[#141722]">
         <table className="crm-table w-full border-collapse text-xs">
           <thead className="bg-slate-100 dark:bg-[#181B26] border-b border-slate-300 dark:border-[#2A3042] text-slate-800 dark:text-slate-300 font-bold shadow-sm">
             <tr>
@@ -351,7 +364,12 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   {/* Invoice No & Date */}
                   <td className="px-3 py-2.5 border-r border-slate-200 dark:border-[#2A3042]/30">
                     <div>
-                      <div className="font-mono font-bold text-slate-950 dark:text-white text-xs">{b.invoiceNumber}</div>
+                      <div className="font-mono font-bold text-slate-950 dark:text-white text-xs flex items-center gap-1.5">
+                        {b.invoiceNumber}
+                        {b.billType === 'freight' && (
+                          <span className="font-sans px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300" title="Courier / transport expense (no stock)">Freight</span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-0.5">
                         {b.invoiceDate}
                       </div>
@@ -366,7 +384,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                         <span>{b.vendorName}</span>
                       </div>
                       <div className="font-mono text-[10.5px] text-emerald-700 dark:text-crm-teal font-semibold mt-0.5">
-                        GSTIN: {b.vendorGstin || '33AAACJ1234F1Z5'}
+                        GSTIN: {b.vendorGstin || '—'}
                       </div>
                     </div>
                   </td>
@@ -374,7 +392,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   {/* Items Count */}
                   <td className="px-3 py-2.5 text-center border-r border-slate-200 dark:border-[#2A3042]/30">
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-slate-100 dark:bg-black/40 text-slate-800 dark:text-slate-300 border border-slate-200 dark:border-white/10">
-                      {Array.isArray(b.items) ? b.items.length : 0} items
+                      {Array.isArray(b.items) ? b.items.length : 0} {b.billType === 'freight' ? (b.items?.length === 1 ? 'shipment' : 'shipments') : 'items'}
                     </span>
                   </td>
 
@@ -448,6 +466,8 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
 
 
       {/* Digital Soft Copy Viewer & Printer Modal */}
+      <CourierBillModal isOpen={showCourierBill} onClose={() => setShowCourierBill(false)} onSaved={() => { fetchBills(); }} />
+
       <DigitalSoftCopyModal
         isOpen={!!selectedSoftCopyBill}
         onClose={() => setSelectedSoftCopyBill(null)}
@@ -548,7 +568,7 @@ export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
                   <Receipt size={16} className="text-crm-blue" />
                   <h3 className="text-sm font-bold text-slate-950 dark:text-white">{previewScanImage.title}</h3>
                 </div>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={handleCloseScanPreview}
                   className="p-1.5 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"

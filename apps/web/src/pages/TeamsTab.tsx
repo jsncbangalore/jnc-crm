@@ -123,7 +123,7 @@ export default function TeamsTab() {
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                 {editingTeam ? 'Edit Team' : 'Create Team'}
               </h3>
-              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
+              <button aria-label="Close" type="button" onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer">
                 <X size={20} />
               </button>
             </div>

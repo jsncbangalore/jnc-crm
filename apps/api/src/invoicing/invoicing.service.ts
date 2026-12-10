@@ -20,6 +20,7 @@ import { parsePagination } from '../common/pagination.util';
 import { calculateGst, numberToIndianWords, roundInvoiceTotal, deriveInvoiceRoundOff } from './invoice-config';
 import { generateInvoicePdfBuffer } from './pdf-generator';
 import { validateLutStatus } from './lut-validator';
+import { UpdateInvoiceDto } from './dto/invoicing.dto';
 import { sanitizeHtml } from '../common/html-sanitize.util';
 import { decryptAtRest } from '../common/encryption.util';
 import { getCompanyProfileCompleteness, getUnifiedCompanyProfile, updateUnifiedCompanyProfile } from '../common/company-profile.util';
@@ -330,12 +331,14 @@ export class InvoicingService {
     user: ScopedUser,
     dto: {
       docType?: string; // tax_invoice | sez_invoice | proforma_invoice | delivery_challan
+      orderId?: string;
       invoiceNumber?: string;
       invoiceDate?: string;
       dueDate?: string;
       poDate?: string;
       buyerOrderNo?: string;
       referenceNo?: string;
+      deliverySchedule?: string;
       paymentTerms?: string;
       paymentStatus?: string;
       customerName: string;
@@ -375,6 +378,11 @@ export class InvoicingService {
 
     const docType = dto.docType || 'tax_invoice';
     const isSez = docType === 'sez_invoice' || !!dto.isSez;
+
+    // The saved invoice, PDF and ledger only support 0% (LUT). Refuse instead of silently billing without the IGST shown on screen.
+    if (isSez && (dto as any).sezType === 'igst') {
+      throw new BadRequestException('SEZ invoices with IGST are not supported yet. Please choose "Zero-Rated under LUT".');
+    }
 
     const completeness = await getCompanyProfileCompleteness(this.prisma, tenantId, {
       isSez,
@@ -422,9 +430,14 @@ export class InvoicingService {
         }
         if (line.quantity === undefined || line.quantity === null || Number(line.quantity) <= 0) {
           fieldErrors[`lines[${idx}].quantity`] = `Line ${idx + 1}: Quantity must be greater than 0`;
+        } else if (!Number.isInteger(Number(line.quantity))) {
+          // Quantities are stored as whole numbers; a decimal used to be rounded while the total was not
+          fieldErrors[`lines[${idx}].quantity`] = `Line ${idx + 1}: Quantity must be a whole number`;
         }
         if (line.unitPrice === undefined || line.unitPrice === null || Number(line.unitPrice) < 0) {
           fieldErrors[`lines[${idx}].unitPrice`] = `Line ${idx + 1}: Unit price must be 0 or positive`;
+        } else if (docType !== 'delivery_challan' && Number(line.unitPrice) <= 0) {
+          fieldErrors[`lines[${idx}].unitPrice`] = `Line ${idx + 1}: Unit rate must be greater than 0`;
         }
 
         const effectiveTaxRate = line.taxRate !== undefined && line.taxRate !== null ? Number(line.taxRate) : 18.0;
@@ -781,6 +794,14 @@ export class InvoicingService {
         payNowAmount = Number(Number(payNow.amount).toFixed(2));
       }
 
+      // A credit note is money owed TO the customer: a receipt can't be recorded against it
+      if (docType === 'credit_note' && (payNowAmount > 0 || effectiveAdvanceAdjusted > 0)) {
+        throw new BadRequestException({
+          message: 'A credit note cannot take a payment or advance. It is applied to the referenced invoice automatically.',
+          fieldErrors: { payment: 'Untick "Record payment now" for a credit note' },
+        });
+      }
+
       // Payment Guard: Total payments (received + advance) cannot exceed invoice total
       if (Number((payNowAmount + effectiveAdvanceAdjusted).toFixed(2)) > Number(totalAmount.toFixed(2))) {
         throw new BadRequestException({
@@ -802,11 +823,20 @@ export class InvoicingService {
         derivedStatus = 'partial';
       }
 
+      // Link to its sales order when made for one (only sales documents, only this tenant's live orders)
+      let linkedOrderId: string | undefined;
+      if (dto.orderId && ['tax_invoice', 'sez_invoice', 'bill_of_supply', 'delivery_challan', 'proforma_invoice'].includes(docType)) {
+        const ord = await tx.order.findFirst({ where: { id: dto.orderId, tenantId, deletedAt: null }, select: { id: true } });
+        if (!ord) throw new BadRequestException('The order this document is for was not found.');
+        linkedOrderId = ord.id;
+      }
+
       let invoice;
       try {
         invoice = await tx.invoice.create({
           data: {
             tenantId,
+            orderId: linkedOrderId,
             companyId: resolvedCompanyId || undefined,
             customerId: resolvedCompanyId || undefined,
             invoiceNumber,
@@ -817,6 +847,7 @@ export class InvoicingService {
             poDate: dto.poDate ? new Date(dto.poDate) : undefined,
             buyerOrderNo: dto.buyerOrderNo,
             referenceNo: dto.referenceNo,
+            deliverySchedule: docType === 'purchase_order' ? (dto.deliverySchedule?.trim() || null) : null,
             paymentTerms: dto.paymentTerms?.trim() || (docType === 'delivery_challan' ? 'Immediately' : (docType === 'purchase_order' ? 'Net 30' : 'Immediate')),
             customerName: dto.customerName.trim(),
             customerPhone: resolvedPhone,
@@ -890,6 +921,41 @@ export class InvoicingService {
         }
       }
 
+      // A credit note reduces what the customer owes on the invoice it references. Without this the
+      // invoice kept its full "due", the dashboard receivable ignored the credit, and the credit note
+      // itself sat "unpaid" where receipts could be allocated to it.
+      if (docType === 'credit_note' && referencedInvoice && totalAmount > 0) {
+        const refNow = await tx.invoice.findFirst({ where: { id: referencedInvoice.id, tenantId } });
+        if (refNow && !refNow.isVoided) {
+          const refDue = refNow.balanceDue != null && refNow.balanceDue >= 0 ? Number(refNow.balanceDue) : Number(refNow.totalAmount);
+          const applied = Math.max(0, Math.min(Number(totalAmount.toFixed(2)), refDue));
+          if (applied > 0) {
+            const refNewDue = Math.max(0, Number((refDue - applied).toFixed(2)));
+            await tx.invoice.update({
+              where: { id: refNow.id },
+              data: {
+                balanceDue: refNewDue,
+                paymentStatus: refNewDue <= 0.01
+                  ? 'paid'
+                  : (refNow.dueDate && new Date(refNow.dueDate) < new Date() ? 'overdue' : 'partial'),
+              },
+            });
+          }
+          // what is left of the credit (when the invoice was already paid) stays on the credit note as a refund due
+          const cnLeft = Math.max(0, Number((totalAmount - applied).toFixed(2)));
+          invoice = await tx.invoice.update({
+            where: { id: invoice.id },
+            data: { balanceDue: cnLeft, paymentStatus: cnLeft <= 0.01 ? 'paid' : 'unpaid' },
+            include: {
+              lines: { include: { sku: true } },
+              order: true,
+              payments: true,
+              createdBy: { select: { id: true, name: true, employeeCode: true } },
+            },
+          });
+        }
+      }
+
       // Record Audit Log within tx
       await this.auditService.log({
         actorId: user.id,
@@ -897,7 +963,7 @@ export class InvoicingService {
         action: 'CREATE',
         entityName: 'Invoice',
         entityId: invoice.id,
-        afterState: { invoiceNumber, docType, totalAmount, balanceDue: finalBalanceDue, paymentStatus: derivedStatus },
+        afterState: { invoiceNumber, docType, totalAmount, balanceDue: invoice.balanceDue, paymentStatus: invoice.paymentStatus },
       }, tx);
 
       if (isHighAmount && isConfirmedHigh) {
@@ -1037,49 +1103,15 @@ export class InvoicingService {
   }
 
   /**
-   * Update an existing Invoice / Document with recalculations & line replacements
+   * Update an existing Invoice / Document.
+   *
+   * - Issued documents (posted to the ledger): items, amounts and payment figures never change here.
+   *   Only header details (dates, references, customer details, notes) can be corrected.
+   * - Drafts (proforma, delivery challan, purchase order): items can be replaced and totals are
+   *   recalculated, keeping whatever has already been paid.
+   * - Payments are never taken here; they go through Record Payment so a receipt is always created.
    */
-  async updateDocument(
-    id: string,
-    user: ScopedUser,
-    dto: {
-      docType?: string;
-      invoiceNumber?: string;
-      invoiceDate?: string;
-      dueDate?: string;
-      poDate?: string;
-      buyerOrderNo?: string;
-      referenceNo?: string;
-      paymentTerms?: string;
-      paymentStatus?: string;
-      status?: string;
-      customerName?: string;
-      customerPhone?: string;
-      customerEmail?: string;
-      customerGstin?: string;
-      customerState?: string;
-      billingAddress?: string;
-      deliveryAddress?: string;
-      lutBondNo?: string;
-      lutValidity?: string;
-      isSez?: boolean;
-      advancePercent?: number;
-      advanceAdjusted?: number;
-      balanceDue?: number;
-      paymentMethod?: string;
-      transactionRef?: string;
-      notes?: string;
-      lines?: Array<{
-        skuId?: string;
-        hsnCode?: string;
-        description: string;
-        unit?: string;
-        quantity: number;
-        unitPrice: number;
-        taxRate?: number;
-      }>;
-    },
-  ) {
+  async updateDocument(id: string, user: ScopedUser, dto: UpdateInvoiceDto) {
     const tenantId = requireTenantId(user);
     const existing = await this.prisma.invoice.findFirst({
       where: { id, tenantId },
@@ -1088,136 +1120,335 @@ export class InvoicingService {
     if (!existing) {
       throw new NotFoundException(`Invoice ${id} not found`);
     }
+    if (existing.isVoided) {
+      throw new BadRequestException('This document is voided and can no longer be edited.');
+    }
 
-    if (dto.lines && dto.lines.length > 0) {
-      if (existing.docType === 'tax_invoice' || existing.docType === 'sez_invoice') {
-        throw new BadRequestException('Invoice lines are locked after issuance. Changes must use a credit note.');
+    const docType = existing.docType || 'tax_invoice';
+    const isIssued = ['tax_invoice', 'sez_invoice', 'credit_note', 'debit_note', 'bill_of_supply'].includes(docType);
+    const isSez = docType === 'sez_invoice' || !!existing.isSez;
+    const isDC = docType === 'delivery_challan';
+
+    if (dto.docType && dto.docType !== docType) {
+      throw new BadRequestException('The document type cannot be changed after saving. Please create a new document instead.');
+    }
+    if (dto.applyAdvance || Number(dto.recordPaymentNow?.amount) > 0) {
+      throw new BadRequestException('Payments cannot be added while editing a document. Save your changes, then use "Record Payment" on the document.');
+    }
+    if (dto.advanceAdjusted !== undefined && Math.abs(Number(dto.advanceAdjusted) - Number(existing.advanceAdjusted || 0)) > 0.01) {
+      throw new BadRequestException('The advance cannot be changed while editing a document. Please use "Record Payment" instead.');
+    }
+
+    // ── Header checks ──
+    const customerName = dto.customerName !== undefined ? dto.customerName.trim() : existing.customerName;
+    if (dto.customerName !== undefined && customerName !== existing.customerName && (!customerName || isPlaceholderCustomerName(customerName))) {
+      throw new BadRequestException({
+        message: 'Please enter a real customer name.',
+        fieldErrors: { customerName: 'A real customer name is required.' },
+      });
+    }
+
+    const parseDate = (value: string | undefined, current: Date | null, field: string, label: string): Date | null => {
+      if (value === undefined) return current;
+      if (!value) return null;
+      const d = new Date(value);
+      if (isNaN(d.getTime())) {
+        throw new BadRequestException({ message: `Please enter a valid ${label}.`, fieldErrors: { [field]: `Please enter a valid ${label}.` } });
+      }
+      return d;
+    };
+    const toIstDay = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    const parsedInvoiceDate = parseDate(dto.invoiceDate, existing.invoiceDate, 'invoiceDate', 'document date') || existing.invoiceDate;
+    // Same calendar day: keep the stored time, so an unrelated edit never moves the ledger entry
+    const dateChanged = toIstDay(parsedInvoiceDate) !== toIstDay(existing.invoiceDate);
+    const invoiceDate = dateChanged ? parsedInvoiceDate : existing.invoiceDate;
+    const dueDate = parseDate(dto.dueDate, existing.dueDate, 'dueDate', 'due date');
+    const poDate = parseDate(dto.poDate, existing.poDate, 'poDate', 'PO date');
+    if ((dto.dueDate || dateChanged) && dueDate && toIstDay(dueDate) < toIstDay(invoiceDate)) {
+      throw new BadRequestException({
+        message: 'Due date cannot be earlier than the document date.',
+        fieldErrors: { dueDate: 'Due date cannot be earlier than the document date.' },
+      });
+    }
+    if (dateChanged && isIssued && getIndianFinancialYear(invoiceDate) !== getIndianFinancialYear(existing.invoiceDate)) {
+      throw new BadRequestException({
+        message: 'The document date must stay in the same financial year as its number.',
+        fieldErrors: { invoiceDate: 'The date must stay in the same financial year.' },
+      });
+    }
+
+    const invoiceNumber = dto.invoiceNumber?.trim() || existing.invoiceNumber;
+    const numberChanged = invoiceNumber !== existing.invoiceNumber;
+    if (numberChanged && !isTenantAdminRole(user.role)) {
+      throw new ForbiddenException('Only administrators can change a document number.');
+    }
+    if (docType === 'credit_note' && dto.referenceNo !== undefined && dto.referenceNo.trim() !== (existing.referenceNo || '')) {
+      throw new BadRequestException('The original invoice of a credit note cannot be changed. Void this credit note and create a new one.');
+    }
+
+    // ── Customer link ──
+    const currentPartyId = existing.customerId || existing.companyId || null;
+    const requestedPartyId = dto.customerId || dto.companyId || currentPartyId;
+    const partyChanged = requestedPartyId !== currentPartyId;
+
+    if (partyChanged) {
+      const company = await this.prisma.company.findFirst({
+        where: { id: requestedPartyId as string, tenantId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!company) {
+        throw new BadRequestException({
+          message: 'The selected customer was not found.',
+          fieldErrors: { customerName: 'The selected customer was not found.' },
+        });
       }
     }
 
-    const docType = dto.docType || existing.docType || 'tax_invoice';
-    const isSez = docType === 'sez_invoice' || (dto.isSez !== undefined ? !!dto.isSez : !!existing.isSez);
+    const creditNoteCount = (partyChanged || numberChanged) && isIssued && docType !== 'credit_note'
+      ? await this.prisma.invoice.count({
+          where: { tenantId, docType: 'credit_note', isVoided: false, referenceNo: { in: [existing.invoiceNumber, existing.id] } },
+        })
+      : 0;
+    if (creditNoteCount > 0) {
+      throw new BadRequestException(`The ${partyChanged ? 'customer' : 'number'} cannot be changed because a credit note already refers to this invoice.`);
+    }
+    if (partyChanged) {
+      const paymentCount =
+        (await this.prisma.paymentRecord.count({ where: { tenantId, invoiceId: id } })) +
+        (await this.prisma.paymentAllocation.count({ where: { tenantId, invoiceId: id } }));
+      if (paymentCount > 0 || docType === 'credit_note') {
+        throw new BadRequestException(
+          docType === 'credit_note'
+            ? 'The customer of a credit note cannot be changed.'
+            : 'The customer cannot be changed because a payment is already recorded on this document.',
+        );
+      }
+    }
+
+    // ── Items ──
+    const sentLines = dto.lines && dto.lines.length > 0 ? dto.lines : dto.items && dto.items.length > 0 ? dto.items : undefined;
     const customerState = dto.customerState || existing.customerState || 'Karnataka';
+
+    if (isIssued && sentLines) {
+      const key = (l: any) =>
+        JSON.stringify([(l.description || '').trim(), Number(l.quantity), Number(l.unitPrice), Number(l.taxRate ?? 18), (l.hsnCode || '').trim()]);
+      const stored = existing.lines.map(key).sort();
+      const sent = sentLines.map(key).sort();
+      if (stored.length !== sent.length || stored.some((k, i) => k !== sent[i])) {
+        throw new BadRequestException('The items and rates of an issued document are locked. Please use a credit note to change them.');
+      }
+    }
+
+    const replaceLines = !isIssued && !!sentLines;
+    const splitChanged = isIssued && !isSez && customerState !== existing.customerState;
+    const recalc = !isIssued && (replaceLines || customerState !== existing.customerState);
+
+    if (replaceLines) {
+      const badQty = sentLines!.findIndex((l) => !Number.isInteger(Number(l.quantity)));
+      if (badQty >= 0) {
+        throw new BadRequestException({
+          message: `Line ${badQty + 1}: quantity must be a whole number.`,
+          fieldErrors: { [`line_${badQty}_qty`]: 'Quantity must be a whole number' },
+        });
+      }
+      const badRate = isDC ? -1 : sentLines!.findIndex((l) => !(Number(l.unitPrice) > 0));
+      if (badRate >= 0) {
+        throw new BadRequestException({
+          message: `Line ${badRate + 1}: unit rate must be greater than 0.`,
+          fieldErrors: { [`line_${badRate}_rate`]: 'Unit rate must be greater than 0' },
+        });
+      }
+    }
+
+    let validSkuIds = new Set<string>();
+    if (replaceLines) {
+      const skuIds = sentLines!.map((l) => l.skuId).filter((s): s is string => !!s);
+      if (skuIds.length > 0) {
+        const skus = await this.prisma.sku.findMany({ where: { id: { in: skuIds }, tenantId }, select: { id: true } });
+        validSkuIds = new Set(skus.map((s) => s.id));
+      }
+    }
 
     let subtotal = 0;
     let totalCgst = 0;
     let totalSgst = 0;
     let totalIgst = 0;
-
-    const linesToProcess = dto.lines || existing.lines;
-
-    const lineItemsData = linesToProcess.map((line) => {
-      const lineTaxable = Number((line.quantity * line.unitPrice).toFixed(2));
-      const taxRate = docType === 'delivery_challan' ? 0 : (line.taxRate ?? 18.0);
+    const sourceLines: any[] = replaceLines ? sentLines! : existing.lines;
+    const taxedLines = sourceLines.map((line) => {
+      const lineTaxable = Number((Number(line.quantity) * Number(line.unitPrice)).toFixed(2));
+      const taxRate = isDC ? 0 : (line.taxRate ?? 18.0);
       const taxCalc = calculateGst(lineTaxable, customerState, taxRate, isSez);
-
       subtotal += lineTaxable;
       totalCgst += taxCalc.cgstAmount;
       totalSgst += taxCalc.sgstAmount;
       totalIgst += taxCalc.igstAmount;
-
       return {
-        skuId: line.skuId || undefined,
-        hsnCode: line.hsnCode || (docType === 'delivery_challan' ? '-' : '85312000'),
-        description: line.description,
-        unit: (line as any).unit || "No's",
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
+        line,
         taxRate,
-        cgstRate: taxCalc.cgstRate,
-        cgstAmount: taxCalc.cgstAmount,
-        sgstRate: taxCalc.sgstRate,
-        sgstAmount: taxCalc.sgstAmount,
-        igstRate: taxCalc.igstRate,
-        igstAmount: taxCalc.igstAmount,
-        lineTotal: docType === 'delivery_challan' ? lineTaxable : taxCalc.grandTotal,
+        tax: {
+          cgstRate: taxCalc.cgstRate,
+          cgstAmount: taxCalc.cgstAmount,
+          sgstRate: taxCalc.sgstRate,
+          sgstAmount: taxCalc.sgstAmount,
+          igstRate: taxCalc.igstRate,
+          igstAmount: taxCalc.igstAmount,
+        },
+        lineTotal: isDC ? lineTaxable : taxCalc.grandTotal,
       };
     });
 
-    const totalAmount = docType === 'delivery_challan'
-      ? subtotal
-      : roundInvoiceTotal(isSez ? subtotal : subtotal + totalCgst + totalSgst + totalIgst);
-
     const advancePercent = dto.advancePercent !== undefined ? dto.advancePercent : existing.advancePercent;
-    const advanceAmount = advancePercent ? Number(((totalAmount * advancePercent) / 100).toFixed(2)) : undefined;
-    const advanceAdjusted = dto.advanceAdjusted !== undefined ? Number(dto.advanceAdjusted) : (existing.advanceAdjusted || 0);
-    if (advanceAdjusted > Number(totalAmount.toFixed(2))) {
-      throw new BadRequestException(
-        `Advance payment (₹${advanceAdjusted.toFixed(2)}) cannot exceed the invoice total amount of ₹${totalAmount.toFixed(2)}.`
+    const amounts: Prisma.InvoiceUncheckedUpdateInput = {};
+    if (splitChanged) {
+      // Same items and same total: only the CGST+SGST / IGST split follows the customer's state
+      amounts.cgstAmount = Number(totalCgst.toFixed(2));
+      amounts.sgstAmount = Number(totalSgst.toFixed(2));
+      amounts.igstAmount = Number(totalIgst.toFixed(2));
+    }
+    let finalTotal = Number(existing.totalAmount);
+    if (recalc) {
+      finalTotal = Number(
+        (isDC ? subtotal : roundInvoiceTotal(isSez ? subtotal : subtotal + totalCgst + totalSgst + totalIgst)).toFixed(2),
       );
-    }
-    const balanceDue = Math.max(0, Number((totalAmount - advanceAdjusted).toFixed(2)));
-    let paymentStatus = dto.paymentStatus || (dto.status as string) || existing.paymentStatus;
-    if (!dto.paymentStatus && !dto.status) {
-      if (advanceAdjusted >= totalAmount - 0.5 && totalAmount > 0) {
-        paymentStatus = 'paid';
-      } else if (advanceAdjusted > 0) {
-        paymentStatus = 'partial';
+
+      let highValueThreshold = 10_000_000;
+      const hvSetting = await this.prisma.systemSetting
+        .findUnique({ where: { key: `tenant:${tenantId}:highValueThreshold` } })
+        .catch(() => null);
+      if (Number(hvSetting?.value) > 0) highValueThreshold = Number(hvSetting!.value);
+      const limitCheck = validateDocumentAmountLimits({
+        totalAmount: finalTotal,
+        lines: sourceLines,
+        warningDocumentAmount: highValueThreshold,
+        confirmedHighAmount: Boolean(dto.confirmedHighAmount || dto.confirmHighAmount),
+      });
+      if (!limitCheck.valid) throw new BadRequestException(limitCheck.error);
+      if (limitCheck.needsConfirmation) throw new BadRequestException(limitCheck.warning);
+
+      // Keep what has already been paid on this document
+      const settled = existing.paymentStatus === 'unpaid'
+        ? 0
+        : Math.max(0, Number((Number(existing.totalAmount) - Number(existing.balanceDue || 0)).toFixed(2)));
+      if (settled > finalTotal + 0.01) {
+        throw new BadRequestException(
+          `₹${settled.toFixed(2)} is already paid on this document, so the new total (₹${finalTotal.toFixed(2)}) cannot be lower than that.`,
+        );
       }
+      const balanceDue = Math.max(0, Number((finalTotal - settled).toFixed(2)));
+      Object.assign(amounts, {
+        subtotal: Number(subtotal.toFixed(2)),
+        cgstAmount: Number(totalCgst.toFixed(2)),
+        sgstAmount: Number(totalSgst.toFixed(2)),
+        igstAmount: Number(totalIgst.toFixed(2)),
+        totalAmount: finalTotal,
+        balanceDue,
+        paymentStatus: finalTotal <= 0 || settled <= 0.01 ? 'unpaid' : balanceDue <= 0.01 ? 'paid' : 'partial',
+      });
     }
+    if (!isIssued) {
+      amounts.advancePercent = advancePercent;
+      amounts.advanceAmount = advancePercent ? Number(((finalTotal * advancePercent) / 100).toFixed(2)) : null;
+    }
+
+    const text = (value: string | undefined, current: string | null) => (value !== undefined ? value : current);
 
     return this.prisma.$transaction(async (tx) => {
-      // Delete existing lines and recreate updated lines
-      await tx.invoiceLine.deleteMany({
-        where: { invoiceId: id },
-      });
+      // A locked accounting period may not lose or gain a document
+      if (isIssued) {
+        const lock = await tx.ledgerLock.findUnique({ where: { tenantId } });
+        if (lock?.lockedUntil && existing.invoiceDate <= new Date(lock.lockedUntil)) {
+          throw new BadRequestException(
+            `Accounting period locked up to ${new Date(lock.lockedUntil).toISOString().slice(0, 10)}. This document can no longer be edited.`,
+          );
+        }
+      }
 
-      // Re-create updated invoice; tenantId verified on line 550 (existing.tenantId)
-      const updated = await tx.invoice.update({
-        where: { id },
-        data: {
-          invoiceNumber: dto.invoiceNumber?.trim() || existing.invoiceNumber,
-          docType,
-          invoiceDate: dto.invoiceDate ? new Date(dto.invoiceDate) : existing.invoiceDate,
-          dueDate: dto.dueDate ? new Date(dto.dueDate) : existing.dueDate,
-          poDate: dto.poDate ? new Date(dto.poDate) : existing.poDate,
-          buyerOrderNo: dto.buyerOrderNo !== undefined ? dto.buyerOrderNo : existing.buyerOrderNo,
-          referenceNo: dto.referenceNo !== undefined ? dto.referenceNo : existing.referenceNo,
-          paymentTerms: dto.paymentTerms || existing.paymentTerms,
-          customerName: dto.customerName || existing.customerName,
-          customerPhone: dto.customerPhone || existing.customerPhone,
-          customerEmail: dto.customerEmail !== undefined ? dto.customerEmail : existing.customerEmail,
-          customerGstin: dto.customerGstin !== undefined ? dto.customerGstin : existing.customerGstin,
-          customerState,
-          billingAddress: dto.billingAddress !== undefined ? dto.billingAddress : existing.billingAddress,
-          deliveryAddress: dto.deliveryAddress !== undefined ? dto.deliveryAddress : existing.deliveryAddress,
-          lutBondNo: dto.lutBondNo || existing.lutBondNo,
-          lutValidity: dto.lutValidity || existing.lutValidity,
-          isSez,
-          advancePercent,
-          advanceAmount,
-          advanceAdjusted,
-          balanceDue,
-          paymentStatus,
-          paymentMethod: dto.paymentMethod || existing.paymentMethod,
-          transactionRef: dto.transactionRef !== undefined ? dto.transactionRef : existing.transactionRef,
-          subtotal: Number(subtotal.toFixed(2)),
-          cgstAmount: Number(totalCgst.toFixed(2)),
-          sgstAmount: Number(totalSgst.toFixed(2)),
-          igstAmount: Number(totalIgst.toFixed(2)),
-          totalAmount: Number(totalAmount.toFixed(2)),
-          notes: dto.notes !== undefined ? sanitizeHtml(dto.notes) : existing.notes,
-          lines: {
-            create: lineItemsData,
+      if (replaceLines) {
+        await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
+        await tx.invoiceLine.createMany({
+          data: taxedLines.map(({ line, taxRate, tax, lineTotal }) => ({
+            invoiceId: id,
+            skuId: line.skuId && validSkuIds.has(line.skuId) ? line.skuId : null,
+            hsnCode: line.hsnCode || (isDC ? '-' : '85312000'),
+            description: line.description,
+            unit: line.unit || "No's",
+            quantity: Number(line.quantity),
+            unitPrice: Number(line.unitPrice) || 0,
+            taxRate,
+            ...tax,
+            lineTotal,
+          })),
+        });
+      } else if (splitChanged || recalc) {
+        for (const { line, tax, lineTotal } of taxedLines) {
+          await tx.invoiceLine.update({ where: { id: line.id }, data: { ...tax, lineTotal } });
+        }
+      }
+
+      let updated: any;
+      try {
+        updated = await tx.invoice.update({
+          where: { id },
+          data: {
+            invoiceNumber,
+            invoiceDate,
+            dueDate,
+            poDate,
+            buyerOrderNo: text(dto.buyerOrderNo, existing.buyerOrderNo),
+            referenceNo: text(dto.referenceNo, existing.referenceNo),
+            deliverySchedule: docType === 'purchase_order' ? text(dto.deliverySchedule, existing.deliverySchedule) : existing.deliverySchedule,
+            paymentTerms: dto.paymentTerms || existing.paymentTerms,
+            ...(partyChanged ? { customerId: requestedPartyId, companyId: requestedPartyId } : {}),
+            customerName,
+            customerPhone: dto.customerPhone || existing.customerPhone,
+            customerEmail: text(dto.customerEmail, existing.customerEmail),
+            customerGstin: text(dto.customerGstin, existing.customerGstin),
+            customerState,
+            billingAddress: text(dto.billingAddress, existing.billingAddress),
+            deliveryAddress: text(dto.deliveryAddress, existing.deliveryAddress),
+            lutBondNo: isSez ? dto.lutBondNo || existing.lutBondNo : existing.lutBondNo,
+            lutValidity: isSez ? dto.lutValidity || existing.lutValidity : existing.lutValidity,
+            notes: dto.notes !== undefined ? sanitizeHtml(dto.notes) : existing.notes,
+            ...amounts,
           },
-        },
-        include: {
-          lines: { include: { sku: true } },
-          order: true,
-          payments: true,
-          createdBy: { select: { id: true, name: true, employeeCode: true } },
-        },
-      });
+          include: {
+            lines: { include: { sku: true } },
+            order: true,
+            payments: true,
+            createdBy: { select: { id: true, name: true, employeeCode: true } },
+          },
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          throw new BadRequestException({
+            message: `Document number "${invoiceNumber}" already exists in the system.`,
+            fieldErrors: { invoiceNumber: `Document number "${invoiceNumber}" already exists` },
+          });
+        }
+        throw err;
+      }
 
       // Record Audit Log within tx
+      const auditView = (inv: any) => ({
+        invoiceNumber: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate,
+        customerId: inv.customerId,
+        customerName: inv.customerName,
+        customerGstin: inv.customerGstin,
+        customerState: inv.customerState,
+        totalAmount: inv.totalAmount,
+        balanceDue: inv.balanceDue,
+        paymentStatus: inv.paymentStatus,
+      });
       await this.auditService.log({
+        tenantId,
         actorId: user.id,
         actorName: user.employeeCode,
         action: 'UPDATE',
         entityName: 'Invoice',
         entityId: updated.id,
-        beforeState: { invoiceNumber: existing.invoiceNumber, totalAmount: existing.totalAmount },
-        afterState: { invoiceNumber: updated.invoiceNumber, totalAmount: updated.totalAmount },
+        beforeState: auditView(existing),
+        afterState: auditView(updated),
       }, tx);
 
       // Automated LUT Validity Verification for SEZ Invoices
@@ -1225,6 +1456,7 @@ export class InvoicingService {
         const lutStatus = validateLutStatus(updated.lutBondNo || '', updated.lutValidity || '', updated.invoiceDate);
         if (lutStatus.isExpired || lutStatus.isExpiringSoon) {
           await this.auditService.log({
+            tenantId,
             actorId: user.id,
             actorName: user.employeeCode,
             action: 'SEZ_LUT_WARNING',
@@ -1240,14 +1472,25 @@ export class InvoicingService {
               severity: lutStatus.severity,
               warningMessage: lutStatus.warningMessage,
               daysRemaining: lutStatus.daysRemaining,
-              acknowledgedByUser: !!(dto as any).lutAcknowledged,
+              acknowledgedByUser: !!dto.lutAcknowledged,
             },
           }, tx);
         }
       }
 
-      // Post update to ledger within tx if applicable
-      await this.postingService?.postInvoice(updated, user, tx);
+      // Ledger: make sure the entry exists, then keep its date, number and customer in step.
+      // The amount never changes for an issued document.
+      const entry = await this.postingService?.postInvoice(updated, user, tx);
+      if (entry && (partyChanged || numberChanged || dateChanged)) {
+        await tx.ledgerEntry.update({
+          where: { id: entry.id },
+          data: {
+            ...(partyChanged ? { partyId: requestedPartyId as string } : {}),
+            voucherNo: updated.invoiceNumber,
+            entryDate: updated.invoiceDate,
+          },
+        });
+      }
 
       return updated;
     });
@@ -1269,12 +1512,12 @@ export class InvoicingService {
 
     if (query?.search) {
       const searchOR = [
-        { invoiceNumber: { contains: query.search } },
-        { customerName: { contains: query.search } },
-        { customerPhone: { contains: query.search } },
-        { customerEmail: { contains: query.search } },
-        { customerGstin: { contains: query.search } },
-        { buyerOrderNo: { contains: query.search } },
+        { invoiceNumber: { contains: query.search, mode: 'insensitive' as const } },
+        { customerName: { contains: query.search, mode: 'insensitive' as const } },
+        { customerPhone: { contains: query.search, mode: 'insensitive' as const } },
+        { customerEmail: { contains: query.search, mode: 'insensitive' as const } },
+        { customerGstin: { contains: query.search, mode: 'insensitive' as const } },
+        { buyerOrderNo: { contains: query.search, mode: 'insensitive' as const } },
       ];
       if (scope.OR) {
         where.AND = [{ OR: scope.OR }, { OR: searchOR }];
@@ -1528,6 +1771,11 @@ export class InvoicingService {
       },
       include: {
         lines: { include: { sku: true } },
+        // shipments this document went with (courier + AWB)
+        shipments: {
+          select: { id: true, shipmentNumber: true, courierName: true, trackingNumber: true, dispatchedAt: true, status: true },
+          orderBy: { dispatchedAt: 'asc' },
+        },
         company: {
           include: {
             contacts: {
@@ -1778,6 +2026,37 @@ export class InvoicingService {
         }
       }
 
+      // Voiding a credit note gives its applied credit back to the invoice it reduced.
+      // Applied = total − what is still left on the note − any receipts wrongly allocated to it (older data).
+      if (invoice.docType === 'credit_note' && invoice.referenceNo) {
+        const cnTotal = Number(invoice.totalAmount || 0);
+        const cnLeft = invoice.balanceDue != null && invoice.balanceDue >= 0 ? Number(invoice.balanceDue) : cnTotal;
+        const applied = Math.max(0, Number((cnTotal - cnLeft - totalActiveAllocated).toFixed(2)));
+        if (applied > 0.01) {
+          const ref = await tx.invoice.findFirst({
+            where: {
+              tenantId,
+              OR: [{ id: invoice.referenceNo }, { invoiceNumber: invoice.referenceNo }],
+              docType: { in: ['tax_invoice', 'sez_invoice'] },
+              isVoided: false,
+            },
+          });
+          if (ref) {
+            const refDue = ref.balanceDue != null && ref.balanceDue >= 0 ? Number(ref.balanceDue) : Number(ref.totalAmount);
+            const restored = Math.min(Number(ref.totalAmount), Number((refDue + applied).toFixed(2)));
+            await tx.invoice.update({
+              where: { id: ref.id },
+              data: {
+                balanceDue: restored,
+                paymentStatus: restored >= Number(ref.totalAmount) - 0.01
+                  ? (ref.dueDate && new Date(ref.dueDate) < new Date() ? 'overdue' : 'unpaid')
+                  : 'partial',
+              },
+            });
+          }
+        }
+      }
+
       await tx.invoice.updateMany({
         where: { id, tenantId },
         data: {
@@ -1836,7 +2115,11 @@ export class InvoicingService {
     options?: { copyLabel?: string; paperSize?: 'A4' | 'A5' },
   ) {
     const invoice = await this.findOne(id, user);
-    const activeDocType = templateType || invoice.docType || 'tax_invoice';
+    // A document is always printed in its own format; a requested template only switches
+    // between the two forms of a tax invoice (regular / SEZ), never into another document type.
+    const ownType = invoice.docType || 'tax_invoice';
+    const activeDocType =
+      ownType === 'tax_invoice' && templateType === 'sez_invoice' && (invoice as any).isSez ? 'sez_invoice' : ownType;
 
     const documentTitle =
       activeDocType === 'delivery_challan'
@@ -1925,7 +2208,7 @@ export class InvoicingService {
       ? 'Tax Invoice (SEZ / LUT)'
       : 'Tax Invoice';
 
-    const effectiveTotal = isDC || isSez ? invoice.subtotal : invoice.totalAmount;
+    const effectiveTotal = isDC ? invoice.subtotal : invoice.totalAmount;
 
     const formatDateDMY = (d: Date | string) => {
       if (!d) return '-';

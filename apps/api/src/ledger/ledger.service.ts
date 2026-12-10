@@ -518,7 +518,8 @@ export class LedgerService {
       }
 
       const invoices = await this.prisma.invoice.findMany({
-        where: whereClause,
+        // credit notes are owed TO the customer: a receipt must never be allocated to one
+        where: { ...whereClause, docType: { in: ['tax_invoice', 'sez_invoice', 'debit_note', 'bill_of_supply'] } },
         orderBy: [{ invoiceDate: 'asc' }, { dueDate: 'asc' }, { invoiceNumber: 'asc' }],
       });
 

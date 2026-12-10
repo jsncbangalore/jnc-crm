@@ -298,6 +298,7 @@ export default function OrdersPage() {
         </div>
         <select
           className="input w-44 text-xs"
+          aria-label="Filter orders by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
         >
@@ -449,10 +450,10 @@ export default function OrdersPage() {
                 return (
                   <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-crm-amber border border-amber-500/30 whitespace-nowrap">
-                      Adv: ₹{order.paidAmount.toLocaleString('en-IN')}
+                      Adv: ₹{order.paidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
-                    <div className="text-[9.5px] text-slate-400 font-mono whitespace-nowrap">
-                      Bal: ₹{bal.toLocaleString('en-IN')}
+                    <div className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
+                      Bal: ₹{bal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                   </div>
                 );

@@ -11,6 +11,7 @@ export type DocumentSeriesType =
   | 'proforma'
   | 'delivery_challan'
   | 'credit_note'
+  | 'purchase_order'
   | 'receipt'
   | 'payment';
 
@@ -24,6 +25,7 @@ export const DEFAULT_SERIES_PREFIXES: Record<string, string> = {
   proforma_invoice: 'PF',
   delivery_challan: 'DC',
   credit_note: 'CN',
+  purchase_order: 'PO',
   receipt: 'REC',
   payment: 'PAY',
 };

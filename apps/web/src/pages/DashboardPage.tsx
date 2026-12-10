@@ -45,17 +45,18 @@ import CreateItemModal from '../components/inventory/CreateItemModal';
 
 // ── Known Source Palette ──────────────────────────────────────────────────────
 const KNOWN_SOURCE_COLORS: Record<string, { label: string; color: string }> = {
-  indiamart: { label: 'IndiaMART', color: '#F97316' },
+  indiamart: { label: 'IndiaMART', color: '#C2410C' },
   web: { label: 'Website', color: '#2563EB' },
   website: { label: 'Website', color: '#2563EB' },
-  whatsapp: { label: 'WhatsApp', color: '#10B981' },
-  manual: { label: 'Manual', color: '#6366F1' },
-  facebook: { label: 'Facebook', color: '#EC4899' },
-  instagram: { label: 'Instagram', color: '#8B5CF6' },
-  lead_ads: { label: 'Lead Ads', color: '#06B6D4' },
+  whatsapp: { label: 'WhatsApp', color: '#047857' },
+  manual: { label: 'Manual', color: '#4F46E5' },
+  facebook: { label: 'Facebook', color: '#BE185D' },
+  instagram: { label: 'Instagram', color: '#7C3AED' },
+  lead_ads: { label: 'Lead Ads', color: '#0E7490' },
 };
 
-const EXTRA_PALETTE = ['#0EA5E9', '#14B8A6', '#F59E0B', '#64748B', '#A855F7', '#D946EF'];
+// Darker shades so white chip text stays readable (contrast 4.5:1 or better)
+const EXTRA_PALETTE = ['#0369A1', '#0F766E', '#B45309', '#475569', '#7E22CE', '#A21CAF'];
 
 function getSourceMeta(src: string, index: number) {
   const lower = src.toLowerCase().trim();

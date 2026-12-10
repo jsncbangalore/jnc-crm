@@ -249,10 +249,17 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
 
       // Interstate check
       const custStateLower = (invoice.customerState || '').toLowerCase().trim();
+      // Follow what the document actually charged; fall back to comparing GSTIN state codes, then state names
+      const ownGstinCode = ((profile as any).gstin || '').trim().slice(0, 2);
+      const custGstinCode = (invoice.customerGstin || '').trim().slice(0, 2);
       const isInterState =
-        custStateLower !== 'karnataka' &&
-        custStateLower !== 'ka' &&
-        custStateLower !== '29';
+        Number(invoice.igstAmount) > 0
+          ? true
+          : Number(invoice.cgstAmount) > 0 || Number(invoice.sgstAmount) > 0
+          ? false
+          : /^dd$/.test(ownGstinCode) && /^dd$/.test(custGstinCode)
+          ? ownGstinCode !== custGstinCode
+          : custStateLower !== '' && custStateLower !== companyState.toLowerCase();
 
       // Customer state code
       const custGstin = (invoice.customerGstin || '').trim();
@@ -662,11 +669,12 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
         const cols = isDC
           ? [
               { key: 'sl', title: 'Sl No', width: 28, align: 'center' as const },
-              { key: 'desc', title: 'Description of Goods', width: 240.58, align: 'left' as const },
+              { key: 'desc', title: 'Description of Goods', width: 190.58, align: 'left' as const },
+              { key: 'hsn', title: 'HSN/SAC', width: 50, align: 'center' as const },
               { key: 'unit', title: 'Unit', width: 45, align: 'center' as const },
               { key: 'qty', title: 'Qty', width: 45, align: 'center' as const },
-              { key: 'rate', title: 'Remarks / Rate', width: 90, align: 'right' as const },
-              { key: 'amt', title: `Amount (${currencySymbol})`, width: 90, align: 'right' as const },
+              { key: 'rate', title: 'Rate', width: 90, align: 'right' as const },
+              { key: 'amt', title: `Value (${currencySymbol})`, width: 90, align: 'right' as const },
             ]
           : [
               { key: 'sl', title: 'Sl No', width: 28, align: 'center' as const },
@@ -933,7 +941,7 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
             doc
               .font(fontRegular)
               .fontSize(7)
-              .text('Nill - IGST 0% (Under LUT/Bond) :', startX + 6, currentY + 3.5, {
+              .text('IGST Nil (supply under LUT/Bond) :', startX + 6, currentY + 3.5, {
                 width: totalLabelsW,
                 align: 'right',
               });
@@ -1085,9 +1093,11 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
         doc.fillColor('#000000');
         doc.moveTo(totalValX, currentY).lineTo(totalValX, currentY + grandTotalH).stroke('#000000');
 
-        const totalLabel = isDC ? 'Total Units :' : `Total (${currencySymbol}) :`;
+        const totalLabel = isDC
+          ? (effectiveTotal > 0 ? `Total (${formatQuantity(totalQuantitySum)} Nos) :` : 'Total Units :')
+          : `Total (${currencySymbol}) :`;
         const totalValFormatted = isDC
-          ? `${formatQuantity(totalQuantitySum)} Nos`
+          ? (effectiveTotal > 0 ? formatIndianCurrency(effectiveTotal) : `${formatQuantity(totalQuantitySum)} Nos`)
           : formatIndianCurrency(effectiveTotal);
 
         doc

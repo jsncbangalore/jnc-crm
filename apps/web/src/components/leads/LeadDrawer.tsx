@@ -342,7 +342,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           {error && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center justify-between">
               <span>{error}</span>
-              <button type="button" onClick={() => setError(null)}>
+              <button aria-label="Close" type="button" onClick={() => setError(null)}>
                 <X size={14} />
               </button>
             </div>
@@ -589,7 +589,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                           <div className="text-[11px] text-slate-400 capitalize">Status: {q.status}</div>
                         </div>
                         <div className="font-bold text-slate-900 dark:text-white">
-                          ₹{Number(q.totalAmount || 0).toLocaleString('en-IN')}
+                          ₹{Number(q.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                       </div>
                     ))}

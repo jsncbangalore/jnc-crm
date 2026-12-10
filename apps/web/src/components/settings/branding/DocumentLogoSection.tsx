@@ -45,7 +45,7 @@ export default function DocumentLogoSection({
         <div className="md:col-span-6 flex flex-col p-4 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#1E2230]/60 text-left shadow-xs">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center justify-between">
             <span>Invoice Header Preview</span>
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">PDF / PRINT</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">PDF / PRINT</span>
           </div>
 
           {/* White Document Paper Sheet for High Contrast Preview in Light & Dark mode */}
@@ -67,7 +67,7 @@ export default function DocumentLogoSection({
                 )}
               </div>
               {!logoPreview && (
-                <p className="text-[9.5px] text-slate-500 italic leading-tight">
+                <p className="text-[10px] text-slate-500 italic leading-tight">
                   Upload your company logo to display it on invoices and quotes
                 </p>
               )}

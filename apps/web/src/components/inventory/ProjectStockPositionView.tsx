@@ -875,7 +875,7 @@ export default function ProjectStockPositionView() {
                     Configure component parameters & calculate whether to collect from store or buy from supplier
                   </p>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowModal(false)}
                   className="p-1.5 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
                 >

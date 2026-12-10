@@ -395,7 +395,7 @@ const escapeSnippetHtml = (val: unknown): string =>
           )}
 
           {isModal && onClose && (
-            <button type="button"
+            <button aria-label="Close" type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
             >

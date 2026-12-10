@@ -197,7 +197,7 @@ export default function UnlinkedInvoicesModal({
               </p>
             </div>
           </div>
-          <button type="button"
+          <button aria-label="Close" type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >

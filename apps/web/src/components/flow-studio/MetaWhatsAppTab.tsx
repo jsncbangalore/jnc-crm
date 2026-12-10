@@ -29,7 +29,8 @@ export default function MetaWhatsAppTab() {
   const [customDomain, setCustomDomain] = useState(() => localStorage.getItem('crm_custom_webhook_domain') || '');
 
   // Tenant Webhook Key states
-  const [tenantKey, setTenantKey] = useState(() => localStorage.getItem('crm_tenant_webhook_key') || '');
+  // Always the company's key from the server (never typed in or kept in the browser)
+  const [tenantKey, setTenantKey] = useState('');
   const [showTenantKey, setShowTenantKey] = useState(false);
   const [isRegeneratingKey, setIsRegeneratingKey] = useState(false);
   const [showRegenerateWarning, setShowRegenerateWarning] = useState(false);
@@ -41,7 +42,9 @@ export default function MetaWhatsAppTab() {
   // Meta Graph API Credentials
   const [phoneNumberId, setPhoneNumberId] = useState(() => localStorage.getItem('crm_meta_phone_id') || '');
   const [wabaId, setWabaId] = useState(() => localStorage.getItem('crm_meta_waba_id') || '');
-  const [accessToken, setAccessToken] = useState(() => localStorage.getItem('crm_meta_token') || '');
+  // The Meta token is kept only on the server (encrypted). The box starts empty; typing a value replaces the saved one.
+  const [accessToken, setAccessToken] = useState('');
+  const [hasMetaToken, setHasMetaToken] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSavingCreds, setIsSavingCreds] = useState(false);
@@ -109,10 +112,8 @@ export default function MetaWhatsAppTab() {
     try {
       const res = await webhooksApi.getConfig();
       if (res.data) {
-        if (res.data.webhookKey && !tenantKey) {
-          setTenantKey(res.data.webhookKey);
-          localStorage.setItem('crm_tenant_webhook_key', res.data.webhookKey);
-        }
+        setHasMetaToken(Boolean(res.data.hasMetaToken));
+        if (res.data.webhookKey) setTenantKey(res.data.webhookKey);
         setLiveConfig({
           hasWebhookKey: Boolean(res.data.hasWebhookKey),
           tenantCode: res.data.tenantCode,
@@ -124,7 +125,8 @@ export default function MetaWhatsAppTab() {
           stats: {
             whatsappCount: res.data.stats?.whatsappCount || 0,
             lastLeadAt: res.data.stats?.lastLeadAt || null,
-            lastLeadName: res.data.stats?.lastLeadName || null,
+            // only name the latest lead when it came from Meta / WhatsApp
+            lastLeadName: ['whatsapp', 'meta', 'facebook_lead_ads', 'instagram_lead_ads'].includes(res.data.stats?.lastLeadSource) ? res.data.stats?.lastLeadName || null : null,
           },
         });
       }
@@ -134,6 +136,8 @@ export default function MetaWhatsAppTab() {
   };
 
   useEffect(() => {
+    // Older builds kept the Meta token in the browser; remove it.
+    try { ['crm_meta_token', 'crm_tenant_webhook_key'].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
     fetchTenantConfig();
     const interval = setInterval(fetchTenantConfig, 15000);
     return () => clearInterval(interval);
@@ -155,7 +159,6 @@ export default function MetaWhatsAppTab() {
       const res = await webhooksApi.regenerateKey();
       if (res.data?.webhookKey) {
         setTenantKey(res.data.webhookKey);
-        localStorage.setItem('crm_tenant_webhook_key', res.data.webhookKey);
         if (res.data.verifyToken) {
           setNewlyGeneratedVerifyToken(res.data.verifyToken);
         }
@@ -217,7 +220,6 @@ export default function MetaWhatsAppTab() {
     try {
       localStorage.setItem('crm_meta_phone_id', phoneNumberId.trim());
       localStorage.setItem('crm_meta_waba_id', wabaId.trim());
-      localStorage.setItem('crm_meta_token', accessToken.trim());
       if (domainMode === 'custom') {
         localStorage.setItem('crm_custom_webhook_domain', customDomain.trim());
       } else {
@@ -231,6 +233,9 @@ export default function MetaWhatsAppTab() {
           wabaId: wabaId.trim() || undefined,
           phoneNumberId: phoneNumberId.trim() || undefined,
         });
+        setHasMetaToken(true);
+        setAccessToken('');
+        setShowToken(false);
       }
 
       setSaveSuccess(true);
@@ -242,7 +247,7 @@ export default function MetaWhatsAppTab() {
     }
   };
 
-  const hasCredentialsStored = Boolean(phoneNumberId.trim() && accessToken.trim());
+  const hasCredentialsStored = Boolean(phoneNumberId.trim() && (hasMetaToken || accessToken.trim()));
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12 antialiased">
@@ -562,11 +567,9 @@ export default function MetaWhatsAppTab() {
               <input
                 type={showTenantKey ? 'text' : 'password'}
                 value={tenantKey}
-                onChange={(e) => {
-                  setTenantKey(e.target.value.trim());
-                  localStorage.setItem('crm_tenant_webhook_key', e.target.value.trim());
-                }}
-                placeholder="whk_xxxxxxxxxxxxxxxxxxxxxxxx"
+                readOnly
+                aria-label="Company webhook key"
+                placeholder="Loading…"
                 className="flex-1 text-xs font-mono bg-white dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200 outline-none"
               />
               <button
@@ -747,12 +750,12 @@ export default function MetaWhatsAppTab() {
                 type={showToken ? 'text' : 'password'}
                 value={accessToken}
                 onChange={(e) => setAccessToken(e.target.value)}
-                placeholder="EAAG...paste your system user token"
+                placeholder={hasMetaToken ? 'Saved on the server – paste a new token only to replace it' : 'EAAG...paste your system user token'}
                 className="w-full text-xs font-mono rounded-xl border border-slate-200/90 dark:border-[#22293A] bg-slate-50 dark:bg-[#0B0D13] pl-9 pr-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none focus:border-crm-blue"
               />
             </div>
             <p className="text-[10px] text-slate-400">
-              Stored securely with AES-256-GCM encryption per tenant. Used to fetch form fields for <code>leadgen</code> events.
+              {hasMetaToken ? 'A token is saved on the server (encrypted). It is not shown or kept in this browser.' : 'Saved only on the server, encrypted. Used to fetch form fields for leadgen events.'}
             </p>
           </div>
 

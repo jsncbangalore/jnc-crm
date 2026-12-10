@@ -207,6 +207,11 @@ export default function InvoicesPage() {
   const navigate = useNavigate();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [totalInvoices, setTotalInvoices] = useState(0);
+  const [listPage, setListPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const listKeyRef = useRef('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ status?: number; message: string; isNetworkError: boolean; referenceId?: string; code?: string; supportCode?: string } | null>(null);
   const [search, setSearch] = useState(() => searchParams.get('search') || searchParams.get('invoiceNumber') || '');
@@ -350,17 +355,45 @@ export default function InvoicesPage() {
     }
   };
 
+  const listParams = () => ({
+    search: search.trim() || undefined,
+    docType: docTypeFilter !== 'all' ? docTypeFilter : undefined,
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 100,
+  });
+
+  // The server sends at most 100 documents at a time; this adds the next 100 older ones to the list
+  const loadMoreInvoices = async () => {
+    const params = listParams();
+    const key = JSON.stringify(params);
+    listKeyRef.current = key;
+    try {
+      setLoadingMore(true);
+      const { data } = await invoicesApi.list({ ...params, page: listPage + 1 });
+      if (listKeyRef.current !== key) return; // the filter changed or the list was refreshed meanwhile
+      setInvoices((prev) => {
+        const seen = new Set(prev.map((i) => i.id));
+        return [...prev, ...(data.items || []).filter((i: Invoice) => !seen.has(i.id))];
+      });
+      setTotalInvoices(data.total || 0);
+      setListPage((p) => p + 1);
+    } catch {
+      setLoadMoreError('Could not load more documents. Please try again.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const fetchInvoices = async () => {
     try {
       setLoading(true);
-      const { data } = await invoicesApi.list({
-        search: search.trim() || undefined,
-        docType: docTypeFilter !== 'all' ? docTypeFilter : undefined,
-        status: statusFilter !== 'all' ? statusFilter : undefined,
-        limit: 100,
-      });
+      listKeyRef.current = '';
+      setLoadMoreError(null);
+      const { data } = await invoicesApi.list(listParams());
       const items = data.items || [];
       setInvoices(items);
+      setTotalInvoices(data.total || items.length);
+      setListPage(1);
       setError(null);
 
       // Auto-open requested invoice if open=1 or invoiceId matches
@@ -608,6 +641,7 @@ export default function InvoicesPage() {
 
           <select
             className="input py-1.5 text-xs w-28"
+            aria-label="Filter documents by payment status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
@@ -641,7 +675,7 @@ export default function InvoicesPage() {
                     {inv.invoiceNumber}
                   </span>
                   {inv.isVoided && (
-                    <span className="px-1.5 py-0.2 rounded text-[9.5px] bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-crm-coral font-bold uppercase">
+                    <span className="px-1.5 py-0.2 rounded text-[10px] bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-crm-coral font-bold uppercase">
                       VOID
                     </span>
                   )}
@@ -688,7 +722,7 @@ export default function InvoicesPage() {
                       PO: {inv.buyerOrderNo || '—'}
                     </span>
                     {isUnlinked && (
-                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30 uppercase shrink-0">
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30 uppercase shrink-0">
                         Unlinked
                       </span>
                     )}
@@ -726,16 +760,21 @@ export default function InvoicesPage() {
               const isSez = inv.docType === 'sez_invoice' || inv.isSez;
               const effectiveTotal = isDC ? inv.subtotal : inv.totalAmount;
               const storedGst = (inv.igstAmount || 0) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0);
-              const gstVal = isDC ? 0 : (isSez ? (inv.igstAmount || 0) : (storedGst > 0 ? storedGst : Math.max(0, (inv.totalAmount || 0) - (inv.subtotal || 0))));
+              const gstVal = isDC ? 0 : (isSez ? Math.max(0, Math.round((inv.totalAmount || 0) - (inv.subtotal || 0))) : (storedGst > 0 ? storedGst : Math.max(0, (inv.totalAmount || 0) - (inv.subtotal || 0))));
 
               return (
                 <div className="flex flex-col items-end">
                   <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                    {isDC ? '-' : `₹${Number(effectiveTotal || 0).toLocaleString('en-IN')}`}
+                    {isDC ? '-' : `₹${Number(effectiveTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                   </span>
                   <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    Taxable: ₹{Number(inv.subtotal || 0).toLocaleString('en-IN')} | GST: {isDC ? '—' : `₹${Number(gstVal || 0).toLocaleString('en-IN')}`}
+                    Taxable: ₹{Number(inv.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
+                  {!isDC && (
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      GST: {isSez && gstVal === 0 ? '0% (LUT)' : `₹${Number(gstVal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    </span>
+                  )}
                 </div>
               );
             },
@@ -754,6 +793,19 @@ export default function InvoicesPage() {
                   </span>
                 );
               }
+              // A credit note is applied to its invoice, not paid: show what that means
+              if (inv.docType === 'credit_note') {
+                const left = Number(inv.balanceDue ?? 0);
+                return left > 0.01 ? (
+                  <span title="Part of this credit was left over after its invoice was cleared: refund it to the customer" className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 border border-sky-300 dark:border-sky-500/30">
+                    Refund due ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                ) : (
+                  <span title="Applied to the original invoice" className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 border border-sky-300 dark:border-sky-500/30">
+                    Adjusted
+                  </span>
+                );
+              }
               if (inv.paymentStatus === 'paid') {
                 return (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-emerald-50 text-emerald-700 dark:bg-green-500/15 dark:text-green-400 border border-emerald-300 dark:border-green-500/30">
@@ -763,12 +815,14 @@ export default function InvoicesPage() {
               }
               if (inv.paymentStatus === 'partial' || (inv as any).paymentStatus === 'partially_paid') {
                 return (
-                  <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30"
-                    title={`Balance Due: ₹${Number(inv.balanceDue ?? 0).toLocaleString('en-IN')}`}
-                  >
-                    Partly paid <span className="font-mono text-[9.5px]">(Bal ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
-                  </span>
+                  <div className="flex flex-col items-start gap-0.5" title={`Balance Due: ₹${Number(inv.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30">
+                      Partly paid
+                    </span>
+                    <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                      Due ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
                 );
               }
               return (
@@ -806,7 +860,7 @@ export default function InvoicesPage() {
             sortAccessor: (inv) => Number(inv.subtotal || 0),
             cell: (inv) => (
               <span className="font-mono text-xs text-slate-800 dark:text-slate-300 whitespace-nowrap">
-                ₹{Number(inv.subtotal || 0).toLocaleString('en-IN')}
+                ₹{Number(inv.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             ),
           },
@@ -824,13 +878,13 @@ export default function InvoicesPage() {
               const isDC = inv.docType === 'delivery_challan';
               const isSez = inv.docType === 'sez_invoice' || inv.isSez;
               const storedGst = (inv.igstAmount || 0) + (inv.cgstAmount || 0) + (inv.sgstAmount || 0);
-              const gstVal = isDC ? 0 : (isSez ? (inv.igstAmount || 0) : (storedGst > 0 ? storedGst : Math.max(0, (inv.totalAmount || 0) - (inv.subtotal || 0))));
+              const gstVal = isDC ? 0 : (isSez ? Math.max(0, Math.round((inv.totalAmount || 0) - (inv.subtotal || 0))) : (storedGst > 0 ? storedGst : Math.max(0, (inv.totalAmount || 0) - (inv.subtotal || 0))));
 
               if (isDC) return <span className="text-slate-400">—</span>;
               if (isSez && gstVal === 0) return <span className="text-purple-600 dark:text-purple-400 text-[10.5px] font-bold">LUT (0%)</span>;
               return (
                 <span className="font-mono text-xs text-amber-700 dark:text-crm-amber whitespace-nowrap">
-                  ₹{Number(gstVal || 0).toLocaleString('en-IN')}
+                  ₹{Number(gstVal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               );
             },
@@ -901,8 +955,7 @@ export default function InvoicesPage() {
 
         const renderInvoiceCard = (inv: Invoice) => {
           const isDC = inv.docType === 'delivery_challan';
-          const isSez = inv.docType === 'sez_invoice' || inv.isSez;
-          const effectiveTotal = isDC || isSez ? inv.subtotal : inv.totalAmount;
+          const effectiveTotal = isDC ? inv.subtotal : inv.totalAmount;
 
           return (
             <div
@@ -939,7 +992,7 @@ export default function InvoicesPage() {
                 {!isDC && (
                   <div className="text-right">
                     <span className="text-base font-bold font-mono text-emerald-700 dark:text-emerald-400 block">
-                      ₹{Number(effectiveTotal || 0).toLocaleString('en-IN')}
+                      ₹{Number(effectiveTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                     <span className="text-[10px] text-slate-500 font-medium">Incl. Taxes</span>
                   </div>
@@ -951,13 +1004,17 @@ export default function InvoicesPage() {
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-crm-coral">
                     Void
                   </span>
+                ) : inv.docType === 'credit_note' ? (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    {Number(inv.balanceDue ?? 0) > 0.01 ? <>Refund due ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</> : 'Adjusted'}
+                  </span>
                 ) : inv.paymentStatus === 'paid' ? (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 dark:bg-green-500/15 dark:text-green-400">
                     Paid
                   </span>
                 ) : (inv.paymentStatus === 'partial' || (inv as any).paymentStatus === 'partially_paid') ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
-                    Partly paid <span className="font-mono text-[9px]">(Bal ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN')})</span>
+                    Partly paid <span className="font-mono text-[10px]">(Bal ₹{Number(inv.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-400">
@@ -1003,6 +1060,21 @@ export default function InvoicesPage() {
         );
       })()}
 
+      {!loading && !error && invoices.length > 0 && totalInvoices > invoices.length && (
+        <div className="flex flex-col items-center gap-2 py-2 text-xs text-slate-600 dark:text-slate-400">
+          <span>Showing the newest {invoices.length} of {totalInvoices} documents</span>
+          <button
+            type="button"
+            onClick={loadMoreInvoices}
+            disabled={loadingMore}
+            className="btn-secondary text-xs px-4 py-2 disabled:opacity-60"
+          >
+            {loadingMore ? 'Loading…' : 'Load older documents'}
+          </button>
+          {loadMoreError && <span className="text-red-600 dark:text-red-400 font-medium">{loadMoreError}</span>}
+        </div>
+      )}
+
       {/* ─── DOCUMENT PREVIEW & EMAIL MODAL ──────────────────────────── */}
       {selectedInvoice && (
         <InvoiceModal
@@ -1029,7 +1101,7 @@ export default function InvoicesPage() {
           fetchInvoices();
           setSelectedInvoice(newDoc);
           setEditingInvoice(null);
-          setSuccessToast(`Document #${newDoc.invoiceNumber} generated & saved successfully!`);
+          setSuccessToast(`Document #${newDoc.invoiceNumber} saved.`);
           setTimeout(() => setSuccessToast(null), 5000);
         }}
       />
@@ -1045,7 +1117,7 @@ export default function InvoicesPage() {
           >
             <CheckCircle2 size={16} />
             <span>{successToast}</span>
-            <button type="button"
+            <button aria-label="Close" type="button"
               onClick={() => setSuccessToast(null)}
               className="p-1 hover:bg-emerald-700/60 rounded text-emerald-100 hover:text-white"
             >

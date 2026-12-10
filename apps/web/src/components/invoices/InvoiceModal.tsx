@@ -39,6 +39,18 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
     invoice?.companyProfile || null
   );
 
+  // Shipments this document went with (courier + AWB), shown under the title
+  const [sentWith, setSentWith] = useState<Array<{ id: string; courierName: string; trackingNumber: string; dispatchedAt: string }>>([]);
+  React.useEffect(() => {
+    setSentWith([]);
+    if (!invoice?.id) return;
+    let alive = true;
+    invoicesApi.get(invoice.id)
+      .then((res) => { if (alive) setSentWith(Array.isArray(res.data?.shipments) ? res.data.shipments : []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [invoice?.id]);
+
   React.useEffect(() => {
     if (invoice?.companyProfile) {
       setCompanyProfile(invoice.companyProfile);
@@ -51,10 +63,10 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
     }
   }, [invoice]);
 
-  // Template Type Switcher State (Defaults to invoice's saved docType)
-  const [activeTemplate, setActiveTemplate] = useState<DocumentType>(
-    invoice?.docType || (invoice?.isSez ? 'sez_invoice' : 'tax_invoice')
-  );
+  // A document always shows in its own format: a PO prints as a PO, a DC as a DC, never as another type.
+  // (Derived on every render, so opening another document never keeps the previous one's format.)
+  const activeTemplate: DocumentType =
+    (invoice?.docType as DocumentType) || (invoice?.isSez ? 'sez_invoice' : 'tax_invoice');
 
   // Emailing State
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -111,6 +123,8 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
   if (!invoice) return null;
 
   const isCreditNote = activeTemplate === 'credit_note';
+  // a purchase order (we pay the supplier, via Bills) and a delivery challan carry no customer receipt
+  const isNonReceivable = activeTemplate === 'purchase_order' || activeTemplate === 'delivery_challan';
   const isPO = activeTemplate === 'purchase_order';
   const isDC = activeTemplate === 'delivery_challan';
   const isProforma = activeTemplate === 'proforma_invoice';
@@ -265,11 +279,9 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
 
   const effectiveTotal = isDC
     ? effectiveSubtotal
-    : isSEZ
-    ? effectiveSubtotal
     : (invoice.totalAmount && invoice.totalAmount > 0
         ? invoice.totalAmount
-        : (effectiveSubtotal + (invoice.igstAmount || 0) + (invoice.cgstAmount || 0) + (invoice.sgstAmount || 0)));
+        : (isSEZ ? effectiveSubtotal : effectiveSubtotal + (invoice.igstAmount || 0) + (invoice.cgstAmount || 0) + (invoice.sgstAmount || 0)));
 
   const amountInWords = numberToIndianWords(effectiveTotal);
 
@@ -314,7 +326,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto print:static print:p-0 print:m-0 print:bg-white print:overflow-visible">
+      <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto print:static print:p-0 print:m-0 print:bg-white print:overflow-visible">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -332,7 +344,14 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               <div>
                 <h3 className="text-sm font-bold text-slate-950 dark:text-white flex items-center gap-2">
                   <span>{isDC ? 'Delivery Challan' : isProforma ? 'Proforma Invoice' : isCreditNote ? 'Credit Note' : isPO ? 'Purchase Order' : isSEZ ? 'SEZ / Export Invoice' : 'Tax Invoice'}</span>: <span className="font-mono text-amber-700 dark:text-crm-amber">{invoice.invoiceNumber}</span>
-                  {!isDC && (
+                  {!isDC && isCreditNote && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase border bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 border-sky-300 dark:border-sky-500/30">
+                      {Number(invoice.balanceDue ?? 0) > 0.01
+                        ? `Refund due ₹${Number(invoice.balanceDue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : 'Adjusted'}
+                    </span>
+                  )}
+                  {!isDC && !isCreditNote && (
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
                         invoice.paymentStatus === 'paid'
@@ -352,32 +371,14 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                   )}
                 </h3>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">Official GST Format (Full Width A4 Printable)</p>
+                {sentWith.length > 0 && (
+                  <p className="text-[11px] text-slate-700 dark:text-slate-300 font-medium mt-0.5">
+                    Sent via {sentWith.map((s) => `${s.courierName} · AWB ${s.trackingNumber} (${new Date(s.dispatchedAt).toLocaleDateString('en-IN')})`).join('; ')}
+                  </p>
+                )}
               </div>
             </div>
 
-            {/* Template Switcher Tabs */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#141722] p-1 rounded-xl border border-slate-200 dark:border-[#2A3042] overflow-x-auto">
-              {[
-                { id: 'tax_invoice', label: 'Tax Invoice' },
-                { id: 'sez_invoice', label: 'SEZ / LUT (0%)' },
-                { id: 'proforma_invoice', label: 'Proforma' },
-                { id: 'delivery_challan', label: 'Delivery Challan' },
-                { id: 'credit_note', label: 'Credit Note' },
-                { id: 'purchase_order', label: 'Purchase Order' },
-              ].map((t) => (
-                <button type="button"
-                  key={t.id}
-                  onClick={() => setActiveTemplate(t.id as DocumentType)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                    activeTemplate === t.id
-                      ? 'bg-crm-blue text-white shadow-glow-blue font-bold'
-                      : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/5 font-bold'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
               {/* Print */}
@@ -401,7 +402,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               </button>
 
               {/* Mark as fully paid */}
-              {!invoice.isVoided && invoice.paymentStatus !== 'paid' && ((invoice.balanceDue ?? invoice.totalAmount) > 0.01) && (
+              {!invoice.isVoided && !isCreditNote && !isNonReceivable && invoice.paymentStatus !== 'paid' && ((invoice.balanceDue ?? invoice.totalAmount) > 0.01) && (
                 <button type="button"
                   onClick={() => setShowPaymentModal(true)}
                   className="btn bg-green-600 hover:bg-green-700 text-white text-xs gap-1.5 py-1.5 shadow-sm font-bold whitespace-nowrap"
@@ -412,7 +413,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               )}
 
               {/* Record Payment */}
-              {!invoice.isVoided && (
+              {!invoice.isVoided && !isNonReceivable && (
                 <button type="button"
                   onClick={() => setShowPaymentModal(true)}
                   className="btn bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-emerald-800 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 text-xs gap-1.5 py-1.5 shadow-sm font-bold whitespace-nowrap"
@@ -502,7 +503,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               </div>
 
               {/* Close Button */}
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center ml-1"
@@ -657,7 +658,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
           {/* Footer Bar */}
           <div className="p-3 border-t border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex justify-between items-center print:hidden text-xs text-slate-400 shrink-0">
             <span className="font-mono">
-              {isDC ? 'DC' : 'Invoice'} #{invoice.invoiceNumber} {!isDC && `| Total: ₹${effectiveTotal.toLocaleString('en-IN')}`}
+              {isDC ? 'DC' : 'Invoice'} #{invoice.invoiceNumber} {!isDC && `| Total: ₹${effectiveTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
             <div className="flex items-center gap-3">
               <div className="flex items-center bg-slate-200/80 dark:bg-[#141722] rounded-lg p-0.5 border border-slate-300 dark:border-[#2A3042]">
@@ -722,7 +723,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                   <Mail size={18} className="text-crm-blue" />
                   <h3 className="text-sm font-bold text-slate-950 dark:text-white">Email Document to Customer</h3>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowEmailModal(false)}
                   className="p-1 rounded hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
                 >
@@ -747,7 +748,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                   {!isDC && (
                     <div className="flex justify-between text-slate-400">
                       <span>Total Amount:</span>
-                      <strong className="text-emerald-400 font-mono">₹{effectiveTotal.toLocaleString('en-IN')}</strong>
+                      <strong className="text-emerald-400 font-mono">₹{effectiveTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                     </div>
                   )}
                 </div>

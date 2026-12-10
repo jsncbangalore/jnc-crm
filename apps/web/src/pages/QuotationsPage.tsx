@@ -357,8 +357,8 @@ export default function QuotationsPage() {
 
       {/* ─── CONTROLS & FILTER ─────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-3 flex-1 max-w-xl">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-3 flex-1 max-w-xl min-w-0">
+          <div className="relative flex-1 min-w-[200px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               className="input pl-9 text-xs"
@@ -369,6 +369,7 @@ export default function QuotationsPage() {
             {search && (
               <button type="button"
                 onClick={() => setSearch('')}
+                aria-label="Clear search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-950 dark:hover:text-white"
               >
                 <X size={13} />
@@ -376,7 +377,7 @@ export default function QuotationsPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#141722] p-1 rounded-xl border border-slate-200 dark:border-[#2A3042]">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#141722] p-1 rounded-xl border border-slate-200 dark:border-[#2A3042] max-w-full overflow-x-auto">
             {['all', 'draft', 'sent', 'approved', 'rejected'].map((st) => (
               <button type="button"
                 key={st}
@@ -522,10 +523,10 @@ export default function QuotationsPage() {
             cell: (q) => (
               <div className="flex flex-col items-end">
                 <span className="text-xs font-mono font-bold text-amber-700 dark:text-crm-amber whitespace-nowrap">
-                  ₹{Number(q.totalAmount || 0).toLocaleString('en-IN')}
+                  ₹{Number(q.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                  Sub: ₹{Number(q.subtotal || 0).toLocaleString('en-IN')}
+                  Sub: ₹{Number(q.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             ),
@@ -683,7 +684,7 @@ export default function QuotationsPage() {
                   </span>
                 </div>
                 <span className="text-xs font-mono font-bold text-amber-700 dark:text-crm-amber">
-                  ₹{Number(q.totalAmount || 0).toLocaleString('en-IN')}
+                  ₹{Number(q.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">

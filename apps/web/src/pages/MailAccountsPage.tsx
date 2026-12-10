@@ -593,7 +593,7 @@ export default function MailAccountsPage() {
                     </p>
                   </div>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowModal(false)}
                   className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
                 >

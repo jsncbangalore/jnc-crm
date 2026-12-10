@@ -115,6 +115,31 @@ export class WebhooksController {
     return this.webhooksService.getTenantWebhookConfig(tenantId);
   }
 
+  /**
+   * This company's IndiaMART push token (created the first time). Lead setup access only.
+   */
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('lead_setup')
+  @Roles('tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'developer_lead', 'developer')
+  @Get('indiamart-token')
+  async getIndiaMartToken(@CurrentUser() user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+    return { token: await this.webhooksService.getTenantIndiaMartToken(tenantId) };
+  }
+
+  /**
+   * Make a new IndiaMART push token; the old push link stops working.
+   */
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('lead_setup')
+  @Roles('tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'developer_lead', 'developer')
+  @HttpCode(HttpStatus.OK)
+  @Post('regenerate-indiamart-token')
+  async regenerateIndiaMartToken(@CurrentUser() user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+    return { token: await this.webhooksService.regenerateTenantIndiaMartToken(tenantId) };
+  }
+
   // ─── TENANT-KEYED WEBHOOK ROUTES (/webhooks/<provider>/<key>) ──────────────
 
   /**
@@ -136,14 +161,17 @@ export class WebhooksController {
     // 1. Resolve tenant by key hash (returns 404 if not found)
     const tenant = await this.webhooksService.findTenantByWebhookKey(key);
 
-    const configuredToken = process.env.INDIAMART_WEBHOOK_SECRET || (process.env.NODE_ENV !== 'production' ? 'dev_indiamart_secret' : undefined);
-    if (!configuredToken) {
-      this.logger.warn('IndiaMART webhook integration is not configured on server (INDIAMART_WEBHOOK_SECRET unset).');
-      throw new ServiceUnavailableException('IndiaMART webhook integration is not configured on this server.');
+    // Accepted: this company's own token (setup page), or the older shared server secret
+    const sharedToken = process.env.INDIAMART_WEBHOOK_SECRET || (process.env.NODE_ENV !== 'production' ? 'dev_indiamart_secret' : undefined);
+    const tenantToken = await this.webhooksService.peekTenantIndiaMartToken(tenant.id);
+    const acceptable = [tenantToken, sharedToken].filter((t): t is string => Boolean(t && t.trim()));
+    if (acceptable.length === 0) {
+      this.logger.warn(`IndiaMART push for tenant ${tenant.code} rejected: no token set up yet.`);
+      throw new ServiceUnavailableException('IndiaMART is not set up for this company yet. Open Lead setup → IndiaMART to get the push link.');
     }
 
     const providedToken = tokenHeader || queryToken;
-    if (!timingSafeTokenMatch(providedToken, configuredToken)) {
+    if (!acceptable.some((t) => timingSafeTokenMatch(providedToken, t))) {
       this.logger.warn(`Unauthorized IndiaMART push attempt for tenant ${tenant.code}: invalid or missing token.`);
       throw new UnauthorizedException('Invalid or missing IndiaMART webhook secret token.');
     }

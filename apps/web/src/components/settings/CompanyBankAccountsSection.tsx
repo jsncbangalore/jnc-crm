@@ -257,7 +257,7 @@ export default function CompanyBankAccountsSection() {
       {error && (
         <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between">
           <span>{toPlainText(error)}</span>
-          <button type="button" onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700"><X size={14} /></button>
+          <button aria-label="Close" type="button" onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700"><X size={14} /></button>
         </div>
       )}
 
@@ -267,7 +267,7 @@ export default function CompanyBankAccountsSection() {
             <CheckCircle2 size={14} className="text-emerald-500" />
             <span>{success}</span>
           </div>
-          <button type="button" onClick={() => setSuccess(null)} className="text-emerald-500 hover:text-emerald-700"><X size={14} /></button>
+          <button aria-label="Close" type="button" onClick={() => setSuccess(null)} className="text-emerald-500 hover:text-emerald-700"><X size={14} /></button>
         </div>
       )}
 
@@ -316,12 +316,12 @@ export default function CompanyBankAccountsSection() {
                     </div>
                     <div className="flex flex-wrap gap-1 mt-1">
                       {acc.isDocumentDefault && (
-                        <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                           <FileText size={10} /> Invoices & PDFs
                         </span>
                       )}
                       {acc.isDefault && (
-                        <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                           <CheckCircle2 size={10} /> Default Receipt
                         </span>
                       )}
@@ -427,7 +427,7 @@ export default function CompanyBankAccountsSection() {
                 <Building2 size={16} className="text-emerald-500" />
                 {editingId ? 'Edit Bank Account' : 'Add Company Bank Account'}
               </h3>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setShowModal(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"

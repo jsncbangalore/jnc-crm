@@ -800,7 +800,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Total SKUs
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         Master Catalog
                       </span>
                     </div>
@@ -820,7 +820,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Stocked SKUs
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate" title={stockByUnitSummary}>
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate" title={stockByUnitSummary}>
                         {stockByUnitSummary}
                       </span>
                     </div>
@@ -840,7 +840,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Active BOMs
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         Loaded Boards
                       </span>
                     </div>
@@ -870,7 +870,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Shortages
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         {shortageOnly ? 'Filter Active' : 'Deficit Alert'}
                       </span>
                     </div>
@@ -909,6 +909,7 @@ export default function InventoryPage() {
 
               {/* Project Filter */}
               <select
+                aria-label="Filter by project"
                 value={projectFilter}
                 onChange={(e) => setProjectFilter(e.target.value)}
                 className="input text-xs font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-[#1E2230] max-w-[220px]"
@@ -1181,7 +1182,7 @@ export default function InventoryPage() {
                               </div>
                             )}
                             {item.isLowStock && (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300 border border-red-300 dark:border-red-500/30 font-bold">
+                              <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300 border border-red-300 dark:border-red-500/30 font-bold">
                                 Deficit: {item.shortage}
                               </span>
                             )}
@@ -1325,7 +1326,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         In Cart
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         Queued for PO
                       </span>
                     </div>
@@ -1345,7 +1346,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Base Total
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         Excl. GST
                       </span>
                     </div>
@@ -1365,7 +1366,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         GST Total
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         Input Tax Credit
                       </span>
                     </div>
@@ -1385,7 +1386,7 @@ export default function InventoryPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
                         Grand Total
                       </span>
-                      <span className="text-[9.5px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
                         PO Commitment
                       </span>
                     </div>
@@ -1735,7 +1736,7 @@ export default function InventoryPage() {
                   <Receipt size={18} className="text-crm-blue" />
                   <h3 className="text-sm font-bold text-slate-950 dark:text-white truncate">{previewDocTitle}</h3>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={handleClosePreview}
                   className="p-1 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
                 >
@@ -1967,7 +1968,7 @@ export default function InventoryPage() {
                     </p>
                   </div>
                 </div>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowShareCartModal(false)}
                   className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
                 >

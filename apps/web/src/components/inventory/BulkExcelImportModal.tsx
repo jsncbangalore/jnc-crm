@@ -460,7 +460,7 @@ export const BulkExcelImportModal: React.FC<BulkExcelImportModalProps> = ({
                       <span className="text-slate-900 dark:text-white truncate font-medium">{r.name}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="px-1.5 py-0.2 rounded text-[9.5px] bg-blue-50 dark:bg-crm-blue/20 text-blue-700 dark:text-crm-blue border border-blue-200 dark:border-crm-blue/30 font-semibold">
+                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-blue-50 dark:bg-crm-blue/20 text-blue-700 dark:text-crm-blue border border-blue-200 dark:border-crm-blue/30 font-semibold">
                         {r.project}
                       </span>
                       <span className="text-slate-500 dark:text-slate-400 text-[10px]">{r.packageType}</span>

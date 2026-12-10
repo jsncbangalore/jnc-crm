@@ -453,6 +453,7 @@ export default function SharedCartPage() {
           <div className="flex items-center gap-2 flex-wrap">
             {projectsList.length > 1 && (
               <select
+                aria-label="Filter by project"
                 value={projectFilter}
                 onChange={(e) => setProjectFilter(e.target.value)}
                 className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 dark:border-[#2A3042] bg-white dark:bg-[#141824] text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"

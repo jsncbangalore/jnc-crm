@@ -18,6 +18,7 @@ import {
   IsBoolean,
   ValidateNested,
   ArrayMaxSize,
+  ValidateIf,
 } from 'class-validator';
 import {
   SanitizeText,
@@ -68,6 +69,8 @@ export class InvoiceLineItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(100000000)
+  // A rate of 0 is allowed here only for delivery challans, which carry no prices; the service rejects 0 for every other type
+  @ValidateIf((o) => o.unitPrice !== 0)
   @IsValidUnitRate()
   unitPrice: number;
 
@@ -124,6 +127,11 @@ export class CreateDirectInvoiceDto {
   @IsString()
   @IsOptional()
   docType?: string;
+
+  /** Sales order this document is made for (e.g. from Create Shipment) */
+  @IsString()
+  @IsOptional()
+  orderId?: string;
 
   @IsString()
   @IsOptional()
@@ -426,11 +434,17 @@ export class UpdateInvoiceDto {
 
   @IsArray()
   @IsOptional()
-  lines?: any[];
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceLineItemDto)
+  lines?: InvoiceLineItemDto[];
 
   @IsArray()
   @IsOptional()
-  items?: any[];
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => InvoiceLineItemDto)
+  items?: InvoiceLineItemDto[];
 
   @IsNumber()
   @IsOptional()
@@ -439,6 +453,36 @@ export class UpdateInvoiceDto {
   @IsNumber()
   @IsOptional()
   shippingCharges?: number;
+
+  @IsString()
+  @IsOptional()
+  customerId?: string;
+
+  @IsString()
+  @IsOptional()
+  companyId?: string;
+
+  // Accepted because the form sends them; updateDocument explains that payments go through Record Payment
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RecordPaymentNowDto)
+  recordPaymentNow?: RecordPaymentNowDto;
+
+  @IsBoolean()
+  @IsOptional()
+  applyAdvance?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  confirmedHighAmount?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  confirmHighAmount?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isManualNumber?: boolean;
 }
 
 export class CompanyProfileDto {

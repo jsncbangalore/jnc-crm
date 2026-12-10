@@ -414,7 +414,7 @@ function DashboardMock() {
             >
               <div className="flex items-center justify-between">
                 <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">{l}</p>
-                <span className="text-[9.5px] font-mono text-slate-400 dark:text-slate-500">Sample data</span>
+                <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">Sample data</span>
               </div>
               <p className="mt-1 text-lg font-bold text-slate-950 dark:text-white sm:text-2xl">{v}</p>
               <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{t}</p>
@@ -425,7 +425,7 @@ function DashboardMock() {
           <div className="rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#1E2230] p-3 text-left sm:col-span-3 shadow-xs">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">Sales performance</p>
-              <span className="text-[9.5px] font-mono text-slate-400 dark:text-slate-500">Sample data</span>
+              <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">Sample data</span>
             </div>
             <svg
               viewBox="0 0 288 90"

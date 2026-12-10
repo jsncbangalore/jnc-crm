@@ -12,6 +12,7 @@ import {
   validateAddress,
   toPlainText,
 } from '@crm/shared-validation';
+import { checkGstinMatchesState } from '../../utils/taxValidation';
 import { NameField, PhoneField, StateCityField } from './forms';
 
 export interface CustomerData {
@@ -55,6 +56,20 @@ const INDIAN_STATES = [
   'Goa',
 ];
 
+const toCustomerData = (c: any): CustomerData => ({
+  id: c.id,
+  name: c.name,
+  contactPerson: c.contacts?.[0]?.name || c.contactPerson || '',
+  phone: c.phone || (c.contacts && c.contacts[0]?.phone) || '',
+  email: c.billingEmail || c.email || (c.contacts && c.contacts[0]?.email) || '',
+  gstin: c.gstin || '',
+  address: c.address || '',
+  city: c.city || '',
+  state: c.state || 'Karnataka',
+  deliveryAddress: c.deliveryAddress || c.shippingAddress || c.address || '',
+  paymentTerms: c.paymentTerms || '',
+});
+
 export default function CustomerSelectWithModal({
   selectedCustomerId,
   onSelectCustomer,
@@ -72,23 +87,29 @@ export default function CustomerSelectWithModal({
     loadCustomers();
   }, []);
 
+  // The list endpoint returns at most 100 customers (A to Z), so typed text is searched on the server
+  // as well; otherwise customers further down the alphabet could never be picked.
+  const [remoteMatches, setRemoteMatches] = useState<CustomerData[] | null>(null);
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) { setRemoteMatches(null); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const res = await companiesApi.list({ search: q });
+        if (!cancelled) setRemoteMatches((res.data?.items || res.data || []).map(toCustomerData));
+      } catch {
+        if (!cancelled) setRemoteMatches(null);
+      }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [search]);
+
   const loadCustomers = async () => {
     setLoading(true);
     try {
       const res = await companiesApi.list();
-      const list = (res.data?.items || res.data || []).map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        contactPerson: c.contacts?.[0]?.name || c.contactPerson || '',
-        phone: c.phone || (c.contacts && c.contacts[0]?.phone) || '',
-        email: c.billingEmail || c.email || (c.contacts && c.contacts[0]?.email) || '',
-        gstin: c.gstin || '',
-        address: c.address || '',
-        city: c.city || '',
-        state: c.state || 'Karnataka',
-        deliveryAddress: c.deliveryAddress || c.shippingAddress || c.address || '',
-        paymentTerms: c.paymentTerms || '',
-      }));
+      const list = (res.data?.items || res.data || []).map(toCustomerData);
       setCustomers(list);
     } catch (err) {
       console.error('Failed to load customers:', err);
@@ -98,20 +119,23 @@ export default function CustomerSelectWithModal({
   };
 
   const selectedCustomer = useMemo(
-    () => customers.find((c) => c.id === selectedCustomerId),
-    [customers, selectedCustomerId]
+    () => customers.find((c) => c.id === selectedCustomerId) || remoteMatches?.find((c) => c.id === selectedCustomerId),
+    [customers, remoteMatches, selectedCustomerId]
   );
 
   const filtered = useMemo(() => {
     if (!search.trim()) return customers;
     const q = search.toLowerCase();
-    return customers.filter(
+    const local = customers.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         (c.gstin && c.gstin.toLowerCase().includes(q)) ||
         (c.phone && c.phone.includes(q))
     );
-  }, [customers, search]);
+    if (!remoteMatches) return local;
+    const seen = new Set(local.map((c) => c.id));
+    return [...local, ...remoteMatches.filter((c) => !seen.has(c.id))];
+  }, [customers, remoteMatches, search]);
 
   return (
     <div className="relative">
@@ -185,7 +209,7 @@ export default function CustomerSelectWithModal({
               onChange={(e) => setSearch(e.target.value)}
               className="w-full text-xs bg-transparent border-none focus:outline-none text-slate-900 dark:text-white"
             />
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => setIsOpen(false)}
               className="text-slate-400 hover:text-slate-600 p-1"
@@ -217,6 +241,8 @@ export default function CustomerSelectWithModal({
                   key={c.id}
                   type="button"
                   onClick={() => {
+                    // keep a customer found by the server search, so it still shows once the search is cleared
+                    setCustomers((prev) => (prev.some((p) => p.id === c.id) ? prev : [c, ...prev]));
                     onSelectCustomer(c);
                     setIsOpen(false);
                   }}
@@ -424,7 +450,7 @@ function CreateCustomerModal({
             <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">Create New Customer</h3>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -560,7 +586,10 @@ function CreateCustomerModal({
                 }}
                 className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono uppercase outline-none focus:border-indigo-500"
               />
-              {errors.gstin && <p className="text-rose-500 text-[10px] mt-0.5">{toPlainText(errors.gstin)}</p>}
+              {errors.gstin && <p className="text-red-600 dark:text-red-400 text-[11px] font-medium mt-0.5">{toPlainText(errors.gstin)}</p>}
+              {gstin.length >= 2 && checkGstinMatchesState(gstin, state) && (
+                <p className="text-amber-600 dark:text-amber-400 text-[10px] mt-0.5">{checkGstinMatchesState(gstin, state)}</p>
+              )}
             </div>
 
             <div>

@@ -375,7 +375,10 @@ export default function SuppliersPage() {
                   </button>
                   <button type="button"
                     onClick={() => toggleHistory(sup.id)}
-                    className={`btn text-[11px] gap-1 border border-white/10 hover:bg-white/5 ${expandedHistory === sup.id ? 'text-crm-blue bg-crm-blue/10' : 'text-slate-400'}`}
+                    aria-label={expandedHistory === sup.id ? 'Hide purchase history' : 'Show purchase history'}
+                    aria-expanded={expandedHistory === sup.id}
+                    title={expandedHistory === sup.id ? 'Hide purchase history' : 'Show purchase history'}
+                    className={`btn text-[11px] gap-1 border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 ${expandedHistory === sup.id ? 'text-crm-blue bg-crm-blue/10' : 'text-slate-500 dark:text-slate-400'}`}
                   >
                     <Receipt size={12} />
                     {expandedHistory === sup.id ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
@@ -398,8 +401,8 @@ export default function SuppliersPage() {
                       <Package size={10} className="text-slate-500 mt-0.5 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-[10px] font-mono text-crm-blue truncate">{mov.sku?.skuCode}</p>
-                        <p className="text-[9.5px] text-slate-400 truncate">{mov.sku?.name} · Qty: {mov.quantity}</p>
-                        <p className="text-[9px] text-slate-500">{new Date(mov.createdAt).toLocaleDateString('en-IN')}</p>
+                        <p className="text-[10px] text-slate-400 truncate">{mov.sku?.name} · Qty: {mov.quantity}</p>
+                        <p className="text-[10px] text-slate-500">{new Date(mov.createdAt).toLocaleDateString('en-IN')}</p>
                       </div>
                       {mov.documentUrl && (
                         <a
@@ -447,7 +450,7 @@ export default function SuppliersPage() {
                 <h2 className="text-base font-bold text-slate-950 dark:text-white flex items-center gap-2">
                   <Building2 size={16} className="text-crm-violet" /> Add New Supplier Company
                 </h2>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowAddModal(false)}
                   className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center"
                 >
@@ -651,7 +654,7 @@ export default function SuppliersPage() {
                 <h2 className="text-base font-bold text-slate-950 dark:text-white flex items-center gap-2">
                   <Edit3 size={16} className="text-crm-blue" /> Edit Supplier: {editingSupplier.name}
                 </h2>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setEditingSupplier(null)}
                   className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center justify-center"
                 >

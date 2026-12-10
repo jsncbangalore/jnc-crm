@@ -207,6 +207,10 @@ export default function UnifiedInboxTab() {
   };
 
   return (
+    <>
+    <div className="mb-3 px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-xs text-blue-900 dark:text-blue-200" role="note" data-testid="inbox-preview-banner">
+      <strong>Preview with sample conversations.</strong> These are not real customers, and replies typed here are not sent. The real inbox will show your WhatsApp and email messages.
+    </div>
     <div className="h-[calc(100vh-140px)] min-h-[600px] flex bg-white dark:bg-[#151824] border border-slate-200 dark:border-[#2A3042] rounded-2xl overflow-hidden shadow-sm">
       {/* ─── LEFT: INBOUND LEADS LIST PANE ─── */}
       <div className="w-80 sm:w-96 border-r border-slate-200 dark:border-[#2A3042] flex flex-col bg-slate-50/50 dark:bg-[#11141E] shrink-0">
@@ -285,7 +289,7 @@ export default function UnifiedInboxTab() {
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
-                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${badge.color}`}>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badge.color}`}>
                     {badge.label}
                   </span>
                   <span className="text-[10px] font-mono text-slate-400">{lead.stage}</span>
@@ -508,5 +512,6 @@ export default function UnifiedInboxTab() {
         </form>
       </div>
     </div>
+    </>
   );
 }

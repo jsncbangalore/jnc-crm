@@ -2407,6 +2407,12 @@ export class InventoryService {
         data: { deletedAt: new Date() },
       });
 
+      // A deleted courier bill frees its shipments' charges so they can be billed again
+      await tx.shipment.updateMany({
+        where: { tenantId, courierBillId: bill.id },
+        data: { courierBillId: null },
+      });
+
       // Post reversal to party ledger within tx
       await this.postingService?.postPurchaseBillVoid(bill, 'Bill Deleted', user, tx);
 

@@ -533,11 +533,17 @@ export class QuotationsService {
       }
     }
     if (query.search) {
-      const searchOR = [
-        { quoteNumber: { contains: query.search } },
-        { lead: { customerName: { contains: query.search } } },
-        { lead: { customerPhone: { contains: query.search } } },
-        { contact: { name: { contains: query.search } } },
+      // the quotation keeps its own client details; quotes made without a lead were not found before
+      const q = query.search.trim();
+      const searchOR: any[] = [
+        { quoteNumber: { contains: q, mode: 'insensitive' } },
+        { customerName: { contains: q, mode: 'insensitive' } },
+        { customerPhone: { contains: q } },
+        { customerEmail: { contains: q, mode: 'insensitive' } },
+        { customer: { name: { contains: q, mode: 'insensitive' } } },
+        { lead: { customerName: { contains: q, mode: 'insensitive' } } },
+        { lead: { customerPhone: { contains: q } } },
+        { contact: { name: { contains: q, mode: 'insensitive' } } },
       ];
       if (scope.OR) {
         where.AND = [{ OR: scope.OR }, { OR: searchOR }];

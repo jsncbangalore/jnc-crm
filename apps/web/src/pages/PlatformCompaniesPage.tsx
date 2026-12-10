@@ -1242,7 +1242,7 @@ export default function PlatformCompaniesPage() {
                     <form onSubmit={handleAddEmp} className="p-3 bg-slate-50 dark:bg-[#1E2230] rounded-xl border border-slate-200 dark:border-[#2A3042] space-y-3 text-xs mb-4">
                       <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center justify-between">
                         <span>Add New Employee to {viewingTenant.name}</span>
-                        <button type="button" onClick={() => setShowAddEmpModal(false)} className="text-slate-400 hover:text-slate-600">
+                        <button aria-label="Close" type="button" onClick={() => setShowAddEmpModal(false)} className="text-slate-400 hover:text-slate-600">
                           <X size={14} />
                         </button>
                       </div>
@@ -1785,7 +1785,7 @@ export default function PlatformCompaniesPage() {
                   <Trash2 size={18} />
                   <span>Permanently Delete Company Workspace</span>
                 </div>
-                <button type="button"
+                <button aria-label="Remove" type="button"
                   onClick={() => setPermanentDeleteTenant(null)}
                   className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white"
                 >

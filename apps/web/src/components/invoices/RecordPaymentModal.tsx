@@ -162,11 +162,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   <span>Record Payment Receipt</span>
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
-                  {isInvoice ? 'Invoice' : 'Order'} #{doc.invoiceNumber || doc.orderNumber} • Total: ₹{totalAmount.toLocaleString('en-IN')}
+                  {isInvoice ? 'Invoice' : 'Order'} #{doc.invoiceNumber || doc.orderNumber} • Total: ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
             </div>
-            <button type="button"
+            <button aria-label="Close" type="button"
               onClick={onClose}
               className="p-2 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white rounded-lg hover:bg-white/5 transition-colors"
             >
@@ -206,15 +206,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             <div className="grid grid-cols-3 gap-2 p-3 bg-slate-100 dark:bg-[#12151E] rounded-xl border border-slate-200 dark:border-[#2A3042] text-center">
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-400 tracking-wider">Total</span>
-                <p className="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">₹{totalAmount.toLocaleString('en-IN')}</p>
+                <p className="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-400 tracking-wider">Already Paid</span>
-                <p className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{existingPaid.toLocaleString('en-IN')}</p>
+                <p className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{existingPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-400 tracking-wider">Balance Due</span>
-                <p className="text-xs font-mono font-bold text-amber-600 dark:text-crm-amber mt-0.5">₹{currentBalance.toLocaleString('en-IN')}</p>
+                <p className="text-xs font-mono font-bold text-amber-600 dark:text-crm-amber mt-0.5">₹{currentBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
             </div>
 
@@ -230,7 +230,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   }}
                   className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-[#222738] hover:bg-slate-200 dark:hover:bg-[#2D3349] text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-[#343B52] transition-colors"
                 >
-                  50% Advance (₹{recommendedAdvance.toLocaleString('en-IN')})
+                  50% Advance (₹{recommendedAdvance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                 </button>
                 <button
                   type="button"
@@ -240,7 +240,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   }}
                   className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-[#222738] hover:bg-slate-200 dark:hover:bg-[#2D3349] text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-[#343B52] transition-colors"
                 >
-                  Full Balance (₹{currentBalance.toLocaleString('en-IN')})
+                  Full Balance (₹{currentBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                 </button>
               </div>
             </div>
@@ -368,7 +368,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 Remaining Balance after this payment:
               </span>
               <span className={`font-mono font-bold text-sm ${remainingAfterPayment === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-crm-amber'}`}>
-                ₹{remainingAfterPayment.toLocaleString('en-IN')}
+                ₹{remainingAfterPayment.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
 

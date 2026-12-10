@@ -471,7 +471,7 @@ export const RecordComponentPurchaseModal: React.FC<RecordComponentPurchaseModal
                   Base Amount
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-slate-100 text-sm">
-                  ₹{baseAmount.toLocaleString('en-IN')}
+                  ₹{baseAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
               <div className="bg-amber-50 dark:bg-amber-500/10 p-2 rounded-lg border border-amber-200 dark:border-amber-500/30 shadow-xs">
@@ -479,7 +479,7 @@ export const RecordComponentPurchaseModal: React.FC<RecordComponentPurchaseModal
                   GST ({taxRate}%)
                 </span>
                 <span className="font-mono font-bold text-amber-700 dark:text-amber-300 text-sm">
-                  + ₹{gstAmount.toLocaleString('en-IN')}
+                  + ₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
               <div className="bg-emerald-50 dark:bg-emerald-500/10 p-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 shadow-xs">
@@ -487,7 +487,7 @@ export const RecordComponentPurchaseModal: React.FC<RecordComponentPurchaseModal
                   Total with GST
                 </span>
                 <span className="font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm">
-                  ₹{grandTotal.toLocaleString('en-IN')}
+                  ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>

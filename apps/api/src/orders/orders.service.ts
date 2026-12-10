@@ -28,7 +28,11 @@ import {
   ValidateNested,
   ArrayMinSize,
   ArrayMaxSize,
+  IsBoolean,
+  IsIn,
+  IsDateString,
 } from 'class-validator';
+import { CourierChargesService, COURIER_GST_RATES } from './courier-charges.service';
 import {
   SanitizeText,
   TrimString,
@@ -249,6 +253,83 @@ export class CreateShipmentDto {
   @IsOptional()
   @MaxLength(1000)
   notes?: string;
+
+  // ── Courier charge (what we pay the courier) ──
+  @IsString()
+  @IsOptional()
+  courierSupplierId?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(1000000)
+  courierCharge?: number;
+
+  @Type(() => Number)
+  @IsIn(COURIER_GST_RATES)
+  @IsOptional()
+  courierGstRate?: number;
+
+  // ── Tax invoice / DC sent with the goods ──
+  @IsString()
+  @IsOptional()
+  invoiceId?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  chargePaidNow?: boolean;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(30)
+  chargePaymentMethod?: string;
+
+  @TrimString()
+  @IsString()
+  @IsOptional()
+  @MaxLength(60)
+  chargeReference?: string;
+}
+
+export class CreateCourierBillDto {
+  @IsString()
+  @IsNotEmpty()
+  supplierId: string;
+
+  @TrimString()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  invoiceNumber: string;
+
+  @IsDateString()
+  @IsOptional()
+  invoiceDate?: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  shipmentIds: string[];
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(10000000)
+  grandTotal?: number;
+
+  @Type(() => Number)
+  @IsIn(COURIER_GST_RATES)
+  @IsOptional()
+  gstRate?: number;
+
+  @SanitizeText()
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  notes?: string;
 }
 
 export class UpdateShipmentStatusDto {
@@ -286,6 +367,28 @@ export class UpdateShipmentDto {
   @IsOptional()
   @MaxLength(1000)
   notes?: string;
+
+  // ── Courier charge (what we pay the courier) ──
+  @IsString()
+  @IsOptional()
+  courierSupplierId?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(1000000)
+  courierCharge?: number;
+
+  @Type(() => Number)
+  @IsIn(COURIER_GST_RATES)
+  @IsOptional()
+  courierGstRate?: number;
+
+  // ── Tax invoice / DC sent with the goods ──
+  @IsString()
+  @IsOptional()
+  invoiceId?: string;
 }
 
 export class VerifyLiveTrackingUrlDto {
@@ -354,7 +457,26 @@ export class OrdersService {
     private liveTracker: LiveCourierTrackerService,
     private paymentsService: PaymentsService,
     private documentSeriesService: DocumentSeriesService,
+    private courierCharges: CourierChargesService,
   ) {}
+
+  /** The invoice / DC sent with a shipment must be a live sales document of the same order or customer. */
+  private async assertShipmentDocument(tenantId: string, invoiceId: string | null | undefined, order: { id: string; companyId?: string | null }) {
+    if (!invoiceId) return null;
+    const doc = await this.prisma.invoice.findFirst({
+      where: { id: invoiceId, tenantId },
+      select: { id: true, orderId: true, companyId: true, docType: true, isVoided: true, invoiceNumber: true },
+    });
+    if (!doc) throw new BadRequestException('The invoice / DC chosen for this shipment was not found.');
+    if (doc.isVoided) throw new BadRequestException(`${doc.invoiceNumber} is void and cannot go with a shipment.`);
+    if (!['tax_invoice', 'sez_invoice', 'bill_of_supply', 'delivery_challan'].includes(doc.docType)) {
+      throw new BadRequestException('Only a tax invoice, SEZ invoice, bill of supply or delivery challan can go with a shipment.');
+    }
+    const sameOrder = doc.orderId === order.id;
+    const sameCustomer = Boolean(doc.companyId && order.companyId && doc.companyId === order.companyId);
+    if (!sameOrder && !sameCustomer) throw new BadRequestException(`${doc.invoiceNumber} belongs to a different customer.`);
+    return doc.id;
+  }
 
   /**
    * Serializes user notes and structured live tracking into notes field
@@ -915,8 +1037,12 @@ export class OrdersService {
       this.logger.warn(`Initial live tracking probe failed: ${e.message}`);
     }
 
+    const charge = await this.courierCharges.resolveCharge(dto, dto.courierName, user);
+    const invoiceId = await this.assertShipmentDocument(tenantId, dto.invoiceId, order as any);
+
     const serializedNotes = this.serializeShipmentNotes(dto.notes, initialLiveTracking);
-    const initialStatus = initialLiveTracking?.status || 'dispatched';
+    // only a status the courier page actually showed moves the shipment past Dispatched
+    const initialStatus = initialLiveTracking?.verified === false ? 'dispatched' : (initialLiveTracking?.status || 'dispatched');
 
     const shipment = await this.prisma.shipment.create({
       data: {
@@ -929,8 +1055,15 @@ export class OrdersService {
         notes: serializedNotes,
         status: initialStatus,
         dispatchedAt: new Date(),
+        courierCharge: charge.courierCharge,
+        courierGstRate: charge.courierGstRate,
+        courierSupplierId: charge.courierSupplierId,
+        invoiceId,
       },
     });
+
+    // Courier charge paid on the spot: bill it to the courier's ledger and record the payment
+    const chargeResult = await this.courierCharges.afterShipmentSaved(shipment.id, dto, user);
 
     // Update order status to dispatched
     await this.updateStatus(dto.orderId, { status: 'dispatched', note: `Dispatched via ${dto.courierName} (${dto.trackingNumber})` }, user);
@@ -982,7 +1115,8 @@ export class OrdersService {
       },
     });
 
-    return this.formatShipmentWithLiveTracking(shipment);
+    const saved = await this.prisma.shipment.findFirst({ where: { id: shipment.id, tenantId } });
+    return { ...this.formatShipmentWithLiveTracking(saved || shipment), courierChargeResult: chargeResult };
   }
 
   async updateShipmentStatus(shipmentId: string, status: string, user: ScopedUser) {
@@ -1065,6 +1199,26 @@ export class OrdersService {
     if (dto.trackingUrl !== undefined) updateData.trackingUrl = dto.trackingUrl.trim() || null;
     if (dto.notes !== undefined) updateData.notes = dto.notes;
 
+    const chargeTouched = dto.courierCharge !== undefined || dto.courierGstRate !== undefined || dto.courierSupplierId !== undefined;
+    if (chargeTouched) {
+      if (shipment.courierBillId) {
+        throw new BadRequestException('This courier charge is already on a bill. Delete that bill first to change the charge.');
+      }
+      const charge = await this.courierCharges.resolveCharge(
+        {
+          courierCharge: dto.courierCharge !== undefined ? dto.courierCharge : shipment.courierCharge,
+          courierGstRate: dto.courierGstRate !== undefined ? dto.courierGstRate : shipment.courierGstRate,
+          courierSupplierId: dto.courierSupplierId !== undefined ? dto.courierSupplierId : shipment.courierSupplierId,
+        },
+        dto.courierName ?? shipment.courierName,
+        user,
+      );
+      Object.assign(updateData, charge);
+    }
+    if (dto.invoiceId !== undefined) {
+      updateData.invoiceId = await this.assertShipmentDocument(tenantId, dto.invoiceId || null, shipment.order as any);
+    }
+
     if (dto.status !== undefined && dto.status !== shipment.status) {
       updateData.status = dto.status;
       if (dto.status === 'delivered') {
@@ -1144,6 +1298,9 @@ export class OrdersService {
               createdBy: { select: { id: true, name: true, employeeCode: true } },
             },
           },
+          courierSupplier: { select: { id: true, name: true } },
+          courierBill: { select: { id: true, invoiceNumber: true, paymentStatus: true, grandTotal: true } },
+          invoice: { select: { id: true, invoiceNumber: true, docType: true, isVoided: true } },
         },
       }),
       this.prisma.shipment.count({ where }),
@@ -1203,7 +1360,8 @@ export class OrdersService {
     // BUG-26: the live tracker falls back to "in_transit" when it can't read the courier page —
     // never let that downgrade a shipment already confirmed as delivered.
     const alreadyDelivered = oldStatus === 'delivered' || Boolean(shipment.deliveredAt);
-    const newStatus = alreadyDelivered ? 'delivered' : liveResult.status;
+    // an unreadable or unrecognised courier page keeps the current status instead of guessing one
+    const newStatus = alreadyDelivered ? 'delivered' : liveResult.verified === false ? oldStatus : liveResult.status;
 
     let updatedDeliveredAt = shipment.deliveredAt;
     if (newStatus === 'delivered' && !shipment.deliveredAt) {

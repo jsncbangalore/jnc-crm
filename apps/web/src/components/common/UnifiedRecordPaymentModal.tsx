@@ -169,6 +169,8 @@ export default function UnifiedRecordPaymentModal({
   // BUG-19: the field is auto-focused before the amount arrives, so the select-on-focus can miss.
   // Until the user types, the first click into the field selects the whole amount.
   const amountSelectPendingRef = useRef(true);
+  // true while the amount was filled in by ticking documents (not typed): further ticks keep adding up
+  const amountFromTicksRef = useRef(false);
   const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const { user } = useAuth();
   const canAddBankAccount = Boolean(
@@ -262,6 +264,7 @@ export default function UnifiedRecordPaymentModal({
         setShowRegisterCustomerStep(false);
       }
       setAmountInput(defaultAmount ? String(defaultAmount) : '');
+      amountFromTicksRef.current = false;
       setIsAmountFocused(false);
       setPaymentDate(new Date().toISOString().slice(0, 10));
       setPaymentMethod('NEFT');
@@ -659,21 +662,37 @@ export default function UnifiedRecordPaymentModal({
   };
 
   const handleToggleRow = (documentId: string) => {
+    // The amount received is what the user typed. Ticking a row must never change it: the row gets
+    // whatever is still unallocated (up to its due). Only when no amount has been typed yet does
+    // ticking fill the amount from the ticked rows, as a shortcut.
+    const fillFromTicks = totalSettlementPaise <= 0 || amountFromTicksRef.current;
+    const typedSettlementPaise = fillFromTicks ? 0 : totalSettlementPaise;
     setAllocations((prev) => {
       const target = prev.find((r) => r.documentId === documentId);
       if (!target) return prev;
       const nextSelected = !target.selected;
+      const otherAllocatedPaise = prev
+        .filter((r) => r.selected && r.documentId !== documentId)
+        .reduce((s, r) => s + toPaise(r.allocatedAmount), 0);
+      const duePaise = toPaise(target.balanceDue);
+      const givePaise = typedSettlementPaise > 0
+        ? Math.max(0, Math.min(duePaise, typedSettlementPaise - otherAllocatedPaise))
+        : duePaise;
+
       const updated = prev.map((r) => {
         if (r.documentId !== documentId) return r;
         return {
           ...r,
-          selected: nextSelected,
-          allocatedAmount: nextSelected ? r.balanceDue : 0,
+          selected: nextSelected && givePaise > 0,
+          allocatedAmount: nextSelected ? fromPaise(givePaise) : 0,
         };
       });
 
-      const newTotalPaise = updated.filter((r) => r.selected).reduce((s, r) => s + toPaise(r.allocatedAmount), 0);
-      setAmountInput(newTotalPaise > 0 ? (newTotalPaise / 100).toFixed(2) : '');
+      if (fillFromTicks) {
+        const newTotalPaise = updated.filter((r) => r.selected).reduce((s, r) => s + toPaise(r.allocatedAmount), 0);
+        setAmountInput(newTotalPaise > 0 ? (newTotalPaise / 100).toFixed(2) : '');
+        amountFromTicksRef.current = newTotalPaise > 0;
+      }
       return updated;
     });
   };
@@ -1045,7 +1064,7 @@ export default function UnifiedRecordPaymentModal({
               </p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -1138,6 +1157,7 @@ export default function UnifiedRecordPaymentModal({
                         // Typing always means "editing": never re-format mid-entry (that turned 2065 into 2.02)
                         setIsAmountFocused(true);
                         amountSelectPendingRef.current = false;
+                        amountFromTicksRef.current = false;
                         const raw = e.target.value.replace(/,/g, '');
                         if (/^\d*\.?\d{0,2}$/.test(raw)) setAmountInput(raw);
                       }}
@@ -1807,7 +1827,7 @@ export default function UnifiedRecordPaymentModal({
                   <CreditCard className="w-4 h-4 text-indigo-600" />
                   Add Company Bank Account
                 </h4>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setShowAddBankModal(false)}
                   className="text-slate-400 hover:text-slate-600"

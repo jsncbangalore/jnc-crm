@@ -1562,7 +1562,7 @@ export default function UsersPage() {
                 <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <UserPlus size={18} className="text-crm-blue" /> Create New CRM User
                 </h2>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowCreateModal(false)}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
                 >
@@ -1858,7 +1858,7 @@ export default function UsersPage() {
                 <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Edit3 size={18} className="text-crm-blue" /> Edit User: {editingUser.employeeCode}
                 </h2>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setEditingUser(null)}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
                 >
@@ -2302,7 +2302,7 @@ export default function UsersPage() {
                 <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Upload size={18} className="text-crm-blue" /> Bulk Onboard Client Users
                 </h2>
-                <button type="button"
+                <button aria-label="Close" type="button"
                   onClick={() => setShowImportModal(false)}
                   className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
                 >
@@ -2515,7 +2515,7 @@ export default function UsersPage() {
                     Page Access Migration — Dry Run
                   </h3>
                 </div>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setDryRunData(null)}
                   className="w-7 h-7 rounded-lg hover:bg-white/20 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"

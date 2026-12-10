@@ -135,7 +135,7 @@ export default function QuickAddComponentForm({ preselectedProduct, onClose, onS
           </p>
         </div>
         {onClose && (
-          <button type="button" onClick={onClose} className="btn-ghost p-2 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
+          <button aria-label="Close" type="button" onClick={onClose} className="btn-ghost p-2 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
             <X size={16} />
           </button>
         )}
@@ -235,7 +235,7 @@ export default function QuickAddComponentForm({ preselectedProduct, onClose, onS
                     onBlur={() => setTimeout(() => setShowProductDrop(false), 200)}
                   />
                   {selectedProduct && (
-                    <button
+                    <button aria-label="Clear"
                       type="button"
                       onClick={() => { setForm(f => ({ ...f, productId: '' })); setProductSearch(''); }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
@@ -333,7 +333,7 @@ export default function QuickAddComponentForm({ preselectedProduct, onClose, onS
                   onBlur={() => setTimeout(() => setShowSupplierDrop(false), 200)}
                 />
                 {selectedSupplier && (
-                  <button
+                  <button aria-label="Clear"
                     type="button"
                     onClick={() => { setForm(f => ({ ...f, preferredSupplierId: '' })); setSupplierSearch(''); }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"

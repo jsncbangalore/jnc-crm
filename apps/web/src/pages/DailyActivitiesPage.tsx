@@ -1187,7 +1187,7 @@ export default function DailyActivitiesPage() {
                                 {isManager && (
                                   <td className="px-3 py-2.5 font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap align-top">
                                     {e.user?.name}
-                                    {e.userId === user?.id && <span className="ml-1 text-[9px] font-bold text-crm-blue">(you)</span>}
+                                    {e.userId === user?.id && <span className="ml-1 text-[10px] font-bold text-crm-blue">(you)</span>}
                                   </td>
                                 )}
                                 <td className="px-3 py-2.5 text-slate-700 dark:text-slate-200 whitespace-pre-wrap align-top">{e.workDone}</td>
@@ -1297,7 +1297,7 @@ export default function DailyActivitiesPage() {
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="w-full max-w-md bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl shadow-2xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-slate-950 dark:text-white">{editingProject ? 'Edit Project' : 'New Project'}</h3>
-                <button type="button" onClick={() => setProjectModal(false)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
+                <button aria-label="Close" type="button" onClick={() => setProjectModal(false)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
               </div>
               <div className="space-y-3">
                 <div>
@@ -1338,7 +1338,7 @@ export default function DailyActivitiesPage() {
                   <h3 className="font-bold text-slate-950 dark:text-white flex items-center gap-2"><UserPlus size={18} className="text-crm-blue" /> Assign members</h3>
                   <p className="text-xs text-slate-400 mt-0.5">{assigningProject.name} · people who can open Daily Activities</p>
                 </div>
-                <button type="button" onClick={() => setAssignModal(false)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
+                <button aria-label="Close" type="button" onClick={() => setAssignModal(false)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
               </div>
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {assignableUsers.length === 0 ? (
@@ -1387,7 +1387,7 @@ export default function DailyActivitiesPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => exportRows(memberModal.rows, `${memberModal.member.name.replace(/[^\w-]+/g, '_')}_last_30_days.xlsx`)} className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20" title="Download Excel"><Download size={15} /></button>
-                  <button type="button" onClick={() => setMemberModal(null)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
+                  <button aria-label="Close" type="button" onClick={() => setMemberModal(null)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
                 </div>
               </div>
               <div className="overflow-auto">
@@ -1431,7 +1431,7 @@ export default function DailyActivitiesPage() {
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="w-full max-w-4xl max-h-[85vh] flex flex-col bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl shadow-2xl">
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-[#2A3042]">
                 <h3 className="font-bold text-slate-950 dark:text-white">{viewingUpload.fileName || 'Earlier upload'} · read-only</h3>
-                <button type="button" onClick={() => setViewingUpload(null)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
+                <button aria-label="Close" type="button" onClick={() => setViewingUpload(null)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 flex items-center justify-center"><X size={16} /></button>
               </div>
               <div className="overflow-auto p-4">
                 {(() => {

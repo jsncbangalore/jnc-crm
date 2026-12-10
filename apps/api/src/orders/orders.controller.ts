@@ -12,7 +12,9 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ScopedUser } from '../auth/scoping.service';
+import { CourierChargesService } from './courier-charges.service';
 import {
+  CreateCourierBillDto,
   OrdersService,
   CreateOrderDto,
   UpdateOrderDto,
@@ -28,7 +30,10 @@ import {
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @PageAccess('orders')
 export class OrdersController {
-  constructor(private ordersService: OrdersService) {}
+  constructor(
+    private ordersService: OrdersService,
+    private courierCharges: CourierChargesService,
+  ) {}
 
   @Post()
   create(@Body() dto: CreateOrderDto, @CurrentUser() user: ScopedUser) {
@@ -94,6 +99,20 @@ export class OrdersController {
     @Query('limit') limit?: number,
   ) {
     return this.ordersService.listShipments(user, { status, search, page, limit });
+  }
+
+  /** Courier charges not yet covered by a courier bill (optionally for one courier). */
+  @Get('shipments/courier-charges/unbilled')
+  @PageAccess('shipments', 'bills')
+  listUnbilledCourierCharges(@CurrentUser() user: ScopedUser, @Query('supplierId') supplierId?: string) {
+    return this.courierCharges.listUnbilled(user, supplierId || undefined);
+  }
+
+  /** One courier bill (freight expense) for the ticked shipments; posts to the courier's ledger. */
+  @Post('shipments/courier-bill')
+  @PageAccess('shipments', 'bills')
+  createCourierBill(@Body() dto: CreateCourierBillDto, @CurrentUser() user: ScopedUser) {
+    return this.courierCharges.createCourierBill(dto, user);
   }
 
   @Post('shipments')
