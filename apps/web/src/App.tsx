@@ -402,7 +402,7 @@ export default function App() {
       <AuthProvider>
         <BrandingProvider>
           <PopupProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <BrowserRouter>
               <NavigationExposer />
               <RobotsMetaHandler />
               <ReconnectingBanner />

@@ -166,6 +166,9 @@ async function bootstrap() {
   const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
   const trustProxyHops = parseTrustProxy(process.env.TRUST_PROXY, isProd);
   expressApp.set('trust proxy', trustProxyHops);
+  // Express 5 defaults to the "simple" query parser; keep Express 4's "extended" (qs) parsing
+  // so nested/bracket query params (e.g. filter[status]=x) parse exactly as before.
+  expressApp.set('query parser', 'extended');
   expressApp.disable('x-powered-by');
 
   // Strip server signatures & ensure security headers on all responses

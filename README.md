@@ -140,7 +140,7 @@ npm run db:push:test
 ```bash
 # Production Build
 cd apps/api
-node ../../node_modules/@nestjs/cli/bin/nest.js build
+node scripts/nest.js build
 node dist/src/main.js
 ```
 The REST API is live at `http://localhost:3333/api/v1`.

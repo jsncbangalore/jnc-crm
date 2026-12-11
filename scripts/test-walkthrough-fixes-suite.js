@@ -281,7 +281,7 @@ async function runWalkthroughFixesSuite(assert) {
       custSelectCode.includes('type="button"') && custSelectCode.includes('onClick={handleSubmit}')
     );
 
-    const eslintConfig = fs.readFileSync(path.resolve(__dirname, '../apps/web/.eslintrc.cjs'), 'utf8');
+    const eslintConfig = fs.readFileSync(path.resolve(__dirname, '../apps/web/eslint.config.js'), 'utf8');
     assert(
       'Item 8: ESLint configuration enforces react/button-has-type as error',
       eslintConfig.includes("'react/button-has-type': 'error'")

@@ -139,7 +139,7 @@ async function runStep() {
 
   // STEP 6: Start API server in production mode on PORT 3336
   console.log(`--- [Step 6] Starting NestJS API server on port ${PORT} (NODE_ENV=production) ---`);
-  const serverProcess = spawn('node', ['../../node_modules/@nestjs/cli/bin/nest.js', 'start'], {
+  const serverProcess = spawn('node', ['scripts/nest.js', 'start'], {
     cwd: apiDir,
     env: {
       ...process.env,

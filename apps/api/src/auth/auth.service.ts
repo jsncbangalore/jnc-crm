@@ -20,7 +20,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -3452,7 +3452,7 @@ export class AuthService {
                 };
                 const accessToken = this.jwtService.sign(accessPayload, {
                   secret: process.env.JWT_SECRET,
-                  expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+                  expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'],
                   algorithm: 'HS256',
                   issuer: process.env.JWT_ISSUER || 'crm-api',
                   audience: process.env.JWT_AUDIENCE || 'crm-client',
@@ -3481,7 +3481,7 @@ export class AuthService {
               };
               const accessToken = this.jwtService.sign(accessPayload, {
                 secret: process.env.JWT_SECRET,
-                expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+                expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'],
                 algorithm: 'HS256',
                 issuer: process.env.JWT_ISSUER || 'crm-api',
                 audience: process.env.JWT_AUDIENCE || 'crm-client',
@@ -3647,7 +3647,7 @@ export class AuthService {
       };
       const impersonatedAccessToken = this.jwtService.sign(accessPayload, {
         secret: process.env.JWT_SECRET,
-        expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+        expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'],
         algorithm: 'HS256',
         issuer: process.env.JWT_ISSUER || 'crm-api',
         audience: process.env.JWT_AUDIENCE || 'crm-client',
@@ -4791,7 +4791,7 @@ export class AuthService {
 
     const accessToken = this.jwtService.sign(payload, {
       secret: process.env.JWT_SECRET,
-      expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+      expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtSignOptions['expiresIn'],
       algorithm: 'HS256',
       issuer: process.env.JWT_ISSUER || 'crm-api',
       audience: process.env.JWT_AUDIENCE || 'crm-client',
