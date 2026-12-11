@@ -21,7 +21,7 @@ export default function TrialBanner() {
   });
 
   const trialEndsAt = (user?.tenant as any)?.trialEndsAt as string | null | undefined;
-  if (!user?.tenantId || !trialEndsAt) return null;
+  if (!(user?.tenantId || user?.tenant?.id) || !trialEndsAt) return null;
 
   const msLeft = new Date(trialEndsAt).getTime() - Date.now();
   const daysLeft = Math.max(0, Math.ceil(msLeft / (24 * 60 * 60 * 1000)));

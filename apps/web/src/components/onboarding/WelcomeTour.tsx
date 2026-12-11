@@ -12,6 +12,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
+  UserPlus,
+  ClipboardList,
   FileText,
   Receipt,
   Truck,
@@ -42,49 +44,65 @@ interface TourStep {
 const STEPS: TourStep[] = [
   {
     icon: LayoutDashboard,
-    title: 'Dashboard',
-    text: 'Your day at a glance.',
-    points: ['New leads and follow-ups due', 'Quotes, orders and unpaid invoices', 'What your team did today'],
+    title: 'What is the dashboard?',
+    text: 'Your home screen. It sums up today\'s work in one place.',
+    points: ['New leads and follow-ups due today', 'Open quotations, orders and unpaid invoices', 'What your team did today'],
     to: '/dashboard',
     open: 'Open dashboard',
   },
   {
-    icon: Users,
-    title: 'Leads and customers',
-    text: 'Every inquiry, from first call to customer.',
-    points: ['Add leads by hand or import from Excel', 'Put a lead form on your website', 'Customers keep their contacts and GSTIN'],
+    icon: UserPlus,
+    title: 'What is a lead?',
+    text: 'A lead is a person or company that may buy from you: a phone call, an email, a website inquiry.',
+    points: ['Add a lead by hand, import from Excel, or get it from your website form', 'Give it a stage (new, contacted, quoted…) and a follow-up date', 'When they buy, the lead becomes a customer'],
     to: '/leads',
     open: 'Open leads',
   },
   {
+    icon: Users,
+    title: 'What is a customer?',
+    text: 'A customer is a company you sell to. One record keeps everything about them.',
+    points: ['Contacts, address, state and GSTIN', 'All their quotes, orders, invoices and payments', 'Their ledger: what they owe you'],
+    to: '/customers',
+    open: 'Open customers',
+  },
+  {
     icon: FileText,
-    title: 'Quotations and orders',
-    text: 'Send a priced quote, then turn it into an order.',
-    points: ['GST worked out for you', 'PDF and email in one click', 'Order follows the quote, no retyping'],
+    title: 'What is a quotation?',
+    text: 'A quotation is a priced offer you send before the sale.',
+    points: ['Pick items, quantity and price; GST is worked out for you', 'Send it as a PDF by email', 'When the customer agrees, turn it into an order in one click'],
     to: '/quotations',
     open: 'Open quotations',
   },
   {
+    icon: ClipboardList,
+    title: 'What is a sales order?',
+    text: 'A sales order is a confirmed sale you now have to deliver.',
+    points: ['Made from a quotation, so nothing is typed twice', 'Shows what is delivered and what is still pending', 'Becomes the invoice when you bill'],
+    to: '/orders',
+    open: 'Open orders',
+  },
+  {
     icon: Receipt,
-    title: 'GST invoices and payments',
-    text: 'Bill correctly and see who still has to pay.',
-    points: ['Tax invoice, proforma, challan, credit note', 'Automatic or manual invoice numbers', 'Record payments and advances'],
+    title: 'What is a GST invoice?',
+    text: 'The bill for what you sold, with the right GST. Payments are recorded against it.',
+    points: ['Tax invoice, proforma, delivery challan, credit note', 'Automatic or manual invoice numbers', 'Record payments and see what is overdue'],
     to: '/invoices',
     open: 'Open invoices',
   },
   {
     icon: Truck,
-    title: 'Shipments and stock',
-    text: 'Dispatch goods and keep stock right.',
-    points: ['Courier, AWB and tracking per shipment', 'Live stock by item and warehouse', 'Purchase bills update stock'],
+    title: 'What are shipments and stock?',
+    text: 'Shipments send goods to customers; stock tells you what you have.',
+    points: ['Courier, AWB and tracking number per shipment', 'Live stock by item and warehouse', 'Purchase bills from suppliers add stock'],
     to: '/shipments',
     open: 'Open shipments',
   },
   {
     icon: Settings,
     title: 'Your company and team',
-    text: 'Do this first: it appears on every document.',
-    points: ['Branding: logo, stamp, signatory, GSTIN', 'Users: invite your team with a role', 'Two-step sign-in for extra safety'],
+    text: 'Do this first: your details appear on every document.',
+    points: ['Branding: logo, stamp, signatory, GSTIN', 'Users: invite your team, each with a role', 'Two-step sign-in for extra safety'],
     to: '/settings/branding',
     open: 'Open branding',
   },
@@ -134,7 +152,8 @@ export default function WelcomeTour() {
   }, []);
 
   // First sign-in of a new user: open the welcome note once.
-  const notSeen = Boolean(user?.tenantId) && (user as any)?.onboardingSeenAt === null;
+  const hasCompany = Boolean(user?.tenantId || user?.tenant?.id);
+  const notSeen = hasCompany && (user as any)?.onboardingSeenAt === null;
   useEffect(() => {
     if (notSeen && !doneThisSession()) setStepIndex((s) => (s === null ? -1 : s));
   }, [notSeen]);
@@ -142,8 +161,20 @@ export default function WelcomeTour() {
   const close = useCallback(() => {
     clearFlag();
     setStepIndex(null);
-    if (notSeen) api.post('/auth/onboarding/seen').catch(() => {});
-  }, [notSeen]);
+    if (notSeen) {
+      api.post('/auth/onboarding/seen').catch(() => {});
+      // Keep the saved copy of the user in step, so a new tab does not open it again.
+      try {
+        const saved = localStorage.getItem('crm_user');
+        if (saved) {
+          const u = JSON.parse(saved);
+          if (u && u.id === user?.id) localStorage.setItem('crm_user', JSON.stringify({ ...u, onboardingSeenAt: new Date().toISOString() }));
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [notSeen, user?.id]);
 
   // Escape closes; focus the main button of each step
   useEffect(() => {
@@ -158,7 +189,7 @@ export default function WelcomeTour() {
     return () => window.removeEventListener('keydown', onKey);
   }, [stepIndex, close]);
 
-  if (stepIndex === null || !user || !user.tenantId) return null;
+  if (stepIndex === null || !user || !hasCompany) return null;
 
   const firstName = (user.name || '').trim().split(/\s+/)[0] || 'there';
   const trialEndsAt = (user.tenant as any)?.trialEndsAt as string | null | undefined;
@@ -193,9 +224,9 @@ export default function WelcomeTour() {
           <Sparkles size={26} />
         </span>
         <div>
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">Welcome, {firstName}!</h2>
+          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">Thank you for choosing {PRODUCT_NAME}!</h2>
           <p className="mt-2 leading-relaxed text-slate-600 dark:text-[#B8C2DE]">
-            <strong className="text-slate-900 dark:text-white">{companyName}</strong> is ready in {PRODUCT_NAME}.
+            Welcome, {firstName}. <strong className="text-slate-900 dark:text-white">{companyName}</strong> is ready.
             {trialEndsAt ? (
               <>
                 {' '}Your free trial runs until <strong className="text-slate-900 dark:text-white">{formatDate(trialEndsAt)}</strong>.
@@ -204,9 +235,7 @@ export default function WelcomeTour() {
           </p>
         </div>
         <ul className="flex flex-col gap-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700 dark:bg-[#0E1430] dark:text-[#C7D2F0]">
-          <li>1. Add your logo, stamp and GSTIN in Branding.</li>
-          <li>2. Add a customer and send your first quotation.</li>
-          <li>3. Invite your team from Users.</li>
+          <li>Next, a short tour shows what each part does, one step at a time: leads, customers, quotations, orders, invoices, shipments and stock.</li>
         </ul>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
@@ -222,7 +251,7 @@ export default function WelcomeTour() {
             onClick={() => setStepIndex(0)}
             className="rounded-full bg-[#2E5EFF] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1D4ED8]"
           >
-            Take a 1-minute tour
+            Show me around
           </button>
         </div>
       </div>,
