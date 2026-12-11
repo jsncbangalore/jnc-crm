@@ -25,6 +25,7 @@ import {
   getDefaultHomePageForRole,
   normalizeCompanyPageKey,
   sanitizeCompanyPageKeys,
+  ROLE_NORMALIZATION_MAP,
 } from '../common/roles-permissions';
 import { getEffectivePagesForUser, getLegacyPagesForRole, invalidateUserAccessCache } from '../auth/effective-page-access';
 import { ALL_COMPANY_PAGE_KEYS, isPlatformPageKey, isValidCompanyPageKey } from '../auth/page-registry';
@@ -513,7 +514,14 @@ export class UsersService {
     }
 
     if (query?.role) {
-      where.role = query.role;
+      // A role filter matches every stored code for that role (e.g. administrator also finds admin / tenant_admin).
+      const canonical = ROLE_NORMALIZATION_MAP[String(query.role).trim().toLowerCase()];
+      if (canonical) {
+        const codes = Object.keys(ROLE_NORMALIZATION_MAP).filter((code) => ROLE_NORMALIZATION_MAP[code] === canonical);
+        where.role = { in: Array.from(new Set([canonical, query.role, ...codes])) };
+      } else {
+        where.role = query.role;
+      }
     }
 
     if (query?.isActive !== undefined && query?.isActive !== '') {

@@ -17,7 +17,7 @@ import { format } from 'date-fns';
 import { NameField, PhoneField } from '../components/common/forms';
 import TeamsTab from './TeamsTab';
 import { getProductName } from '../config/brand';
-import { ROLE_RANKS, ROLE_LABELS, ROLE_DESCRIPTIONS, getAllowedAssignableRoles, isPlatformOwner } from '../utils/roles';
+import { ROLE_RANKS, ROLE_LABELS, ROLE_DESCRIPTIONS, ALL_ROLE_KEYS, getAllowedAssignableRoles, isPlatformOwner } from '../utils/roles';
 import {
   COMPANY_PAGE_REGISTRY,
   getLegacyPagesForRole,
@@ -1285,8 +1285,9 @@ export default function UsersPage() {
                 onChange={(e) => setRoleFilter(e.target.value)}
               >
                 <option value="">All Roles</option>
-                {Object.entries(ROLE_LABELS).map(([rKey, rLabel]) => (
-                  <option key={rKey} value={rKey}>{rLabel}</option>
+                {/* One entry per role: ROLE_LABELS also holds old alias codes with the same label */}
+                {ALL_ROLE_KEYS.map((rKey) => (
+                  <option key={rKey} value={rKey}>{ROLE_LABELS[rKey] || rKey}</option>
                 ))}
               </select>
 
