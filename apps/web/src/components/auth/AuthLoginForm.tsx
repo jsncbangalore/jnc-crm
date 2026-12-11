@@ -35,18 +35,20 @@ export const isSignInExitHeld = () => signInExitHeld;
 
 export interface AuthLoginFormProps {
   portal: 'company' | 'platform';
+  /** Email already typed on the get-started card; fills the identifier field. */
+  initialIdentifier?: string;
 }
 
 type Step = 'login' | 'select-company' | 'two-factor' | 'two-factor-setup';
 
-export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
+export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFormProps) {
   const isPlatform = portal === 'platform';
   const { login, platformLogin, selectCompany, logout, setupPass } = useAuth();
   const navigate = useNavigate();
 
 
   // ── Form fields ─────────────────────────────────────────────────────────────
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(initialIdentifier || '');
   const [password, setPassword] = useState('');
   const [companyCode, setCompanyCode] = useState('');
   const [showCompanyCode, setShowCompanyCode] = useState(false);
@@ -944,6 +946,16 @@ export default function AuthLoginForm({ portal }: AuthLoginFormProps) {
           </button>
         </div>
       </form>
+
+      {/* New companies: self sign-up with a 7-day trial */}
+      {!isPlatform && (
+        <div className="text-center text-[13px] text-slate-600 dark:text-slate-400">
+          New here?{' '}
+          <Link to="/get-started" className="font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
+            Start a 7-day free trial
+          </Link>
+        </div>
+      )}
 
       {/* Platform Cross-Link on Company Login */}
       {!isPlatform && (

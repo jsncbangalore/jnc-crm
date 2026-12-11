@@ -6,7 +6,7 @@
  * ----------------------------------------------------- */
 
 import React, { useEffect } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import AuthLoginForm, { isSignInExitHeld } from '../components/auth/AuthLoginForm';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,6 +17,8 @@ export { getRoleRedirectPath };
 
 export default function LoginPage() {
   const { isAuthenticated, user, isLoading } = useAuth();
+  const location = useLocation();
+  const prefillEmail = typeof (location.state as any)?.email === 'string' ? (location.state as any).email : undefined;
 
   // Clear stale tab keys when login page loads so stale cross-tab markers never block sign-in
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout>
-      <AuthLoginForm portal="company" />
+      <AuthLoginForm portal="company" initialIdentifier={prefillEmail} />
     </AuthLayout>
   );
 }

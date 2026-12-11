@@ -231,6 +231,8 @@ export function isPublicPath(path: string): boolean {
     p === '/pricing' ||
     p === '/landing' ||
     p === '/login' ||
+    p === '/get-started' ||
+    p === '/signup' ||
     p === '/platform/login' ||
     p === '/forgot-password' ||
     p.startsWith('/reset-password') ||

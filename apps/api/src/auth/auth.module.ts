@@ -15,6 +15,8 @@ import { JwtStrategy } from './jwt.strategy';
 import { RolesGuard } from './roles.guard';
 import { ScopingService } from './scoping.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SignupController } from './signup.controller';
+import { SignupService } from './signup.service';
 
 @Module({
   imports: [
@@ -25,8 +27,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
     }),
     forwardRef(() => NotificationsModule),
   ],
-  controllers: [AuthController, PlatformAuthController],
-  providers: [AuthService, JwtStrategy, RolesGuard, ScopingService],
+  controllers: [AuthController, PlatformAuthController, SignupController],
+  providers: [AuthService, JwtStrategy, RolesGuard, ScopingService, SignupService],
   exports: [AuthService, JwtStrategy, RolesGuard, ScopingService, PassportModule, JwtModule],
 })
 export class AuthModule {}

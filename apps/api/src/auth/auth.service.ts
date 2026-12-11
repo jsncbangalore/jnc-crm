@@ -55,6 +55,12 @@ import {
 } from './dto/login.dto';
 import { getRoleRedirectPath, getDefaultHomePageForRole } from './roles';
 import { validatePasswordPolicy, needsRehash, getPasswordPolicy, PasswordPolicyDto } from '../common/password-policy';
+import { isTrialExpired, formatTrialDate } from '../common/tenant-provisioning';
+
+function trialEndedMessage(tenant: { name?: string | null; code?: string | null; trialEndsAt?: Date | string | null }): string {
+  const when = tenant.trialEndsAt ? ` on ${formatTrialDate(tenant.trialEndsAt)}` : '';
+  return `The 7-day free trial for ${tenant.name || tenant.code} ended${when}. Contact us to activate your company; your data is kept.`;
+}
 import { isAllowedOrigin } from '../common/cors-config';
 import { parseDeviceLabel } from '../common/device.util';
 import {
@@ -371,6 +377,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
             isDemo: true,
@@ -520,6 +527,10 @@ export class AuthService {
         `Your company account (${matchedUser.tenant.name || matchedUser.tenant.code}) is ${matchedUser.tenant.status}. Please contact platform support.`,
       );
     }
+    if (matchedUser.tenant && isTrialExpired(matchedUser.tenant)) {
+      await this.recordLoginFailure(raw, matchedUser.tenantId, matchedUser.id, 'TRIAL_ENDED', 'company', ipAddress, userAgent);
+      throw new UnauthorizedException(trialEndedMessage(matchedUser.tenant));
+    }
 
     await this.resetFailedAttempts(matchedLockKey, matchedUser.id);
     return this._buildLoginResponse(matchedUser, ipAddress, loginDto.password, Boolean(loginDto.keepSignedIn), userAgent, 'company', false, trustedDeviceToken);
@@ -592,6 +603,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
             requireTwoFactor: true,
@@ -620,6 +632,10 @@ export class AuthService {
       throw new UnauthorizedException(
         `Your company account (${user.tenant.name || user.tenant.code}) is ${user.tenant.status}.`,
       );
+    }
+    if (user.tenant && isTrialExpired(user.tenant)) {
+      await this.recordLoginFailure(user.email || user.employeeCode, user.tenantId, user.id, 'TRIAL_ENDED', 'company', ipAddress, userAgent);
+      throw new UnauthorizedException(trialEndedMessage(user.tenant));
     }
 
     await this.resetFailedAttempts(lockKey, user.id);
@@ -3567,6 +3583,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
             deletedAt: true,
@@ -3595,7 +3612,7 @@ export class AuthService {
 
     if (
       user.tenant &&
-      (user.tenant.status !== 'active' || user.tenant.deletedAt !== null) &&
+      (user.tenant.status !== 'active' || user.tenant.deletedAt !== null || (isTrialExpired(user.tenant) && !isImpersonationRefresh)) &&
       user.role !== 'platform_super_admin'
     ) {
       throw new UnauthorizedException('Tenant is suspended or deactivated');
@@ -3769,6 +3786,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
             deletedAt: true,
@@ -3779,7 +3797,7 @@ export class AuthService {
     });
 
     if (!user || !user.isActive) return null;
-    if (user.tenant && (user.tenant.status !== 'active' || user.tenant.deletedAt !== null) && user.role !== 'platform_super_admin') {
+    if (user.tenant && (user.tenant.status !== 'active' || user.tenant.deletedAt !== null || isTrialExpired(user.tenant)) && user.role !== 'platform_super_admin') {
       return null;
     }
     return user;
@@ -3822,6 +3840,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
           },
@@ -3920,6 +3939,7 @@ export class AuthService {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
           },

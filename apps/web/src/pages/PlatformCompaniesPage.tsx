@@ -365,6 +365,29 @@ export default function PlatformCompaniesPage() {
     );
   };
 
+  /** Trial: extend by 7 days from today (or from the current end date if later), or end it (full account). */
+  const handleTrial = (tenant: Tenant, action: 'extend' | 'end') => {
+    const current = tenant.trialEndsAt ? new Date(tenant.trialEndsAt).getTime() : 0;
+    const base = Math.max(Date.now(), current);
+    const newEnd = new Date(base + 7 * 24 * 60 * 60 * 1000);
+    showConfirm(
+      action === 'extend'
+        ? `Extend the free trial for ${tenant.name} to ${format(newEnd, 'dd MMM yyyy')}?`
+        : `End the trial for ${tenant.name} and make it a full account? Its users can then sign in without a trial end date.`,
+      async () => {
+        try {
+          await platformApi.updateTenant(tenant.id, { trialEndsAt: action === 'extend' ? newEnd.toISOString() : null });
+          showAlert('Updated', action === 'extend' ? `Trial extended to ${format(newEnd, 'dd MMM yyyy')}.` : `${tenant.name} is now a full account.`, 'success');
+          fetchTenants();
+        } catch (err: any) {
+          showAlert('Update Failed', err?.response?.data?.message || 'Could not update the trial', 'error');
+        }
+      },
+      action === 'extend' ? 'Extend Trial' : 'Activate Full Account',
+      action === 'extend' ? 'Extend 7 days' : 'Activate'
+    );
+  };
+
   const handleImpersonate = (tenant: Tenant) => {
     showConfirm(
       `Switch to ${tenant.name} (${tenant.code}) workspace? You will be logged in as an administrator to help configure settings. You can return to Master Console at any time.`,
@@ -518,7 +541,9 @@ export default function PlatformCompaniesPage() {
       t.code.toLowerCase().includes(search.toLowerCase()) ||
       t.slug.toLowerCase().includes(search.toLowerCase());
 
-    const matchesStatus = statusFilter === '' || t.status === statusFilter;
+    const matchesStatus =
+      statusFilter === '' ||
+      (statusFilter === 'trial' ? Boolean(t.trialEndsAt) : statusFilter === 'self_signup' ? t.signupSource === 'self_signup' : t.status === statusFilter);
     const matchesDeactivated = showDeactivated ? true : !t.deletedAt;
     return matchesSearch && matchesStatus && matchesDeactivated;
   });
@@ -660,6 +685,8 @@ export default function PlatformCompaniesPage() {
             <option value="">All Statuses</option>
             <option value="active">Active</option>
             <option value="suspended">Suspended</option>
+            <option value="trial">On trial</option>
+            <option value="self_signup">Signed up themselves</option>
           </select>
 
           <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 font-medium cursor-pointer select-none px-3 py-2 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042]">
@@ -794,6 +821,20 @@ export default function PlatformCompaniesPage() {
                           {tenant.status}
                         </span>
                       )}
+                      {tenant.trialEndsAt && !tenant.deletedAt && (
+                        <div className="mt-1">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              new Date(tenant.trialEndsAt).getTime() <= Date.now()
+                                ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300'
+                                : 'bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300'
+                            }`}
+                            title={tenant.signupSource === 'self_signup' ? 'Signed up from the website' : undefined}
+                          >
+                            {new Date(tenant.trialEndsAt).getTime() <= Date.now() ? 'Trial ended' : 'Trial'} · {format(new Date(tenant.trialEndsAt), 'dd MMM yyyy')}
+                          </span>
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
@@ -802,6 +843,24 @@ export default function PlatformCompaniesPage() {
 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                        {tenant.trialEndsAt && !tenant.deletedAt && (
+                          <>
+                            <button type="button"
+                              onClick={() => handleTrial(tenant, 'extend')}
+                              className="btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 border border-sky-500/30 shadow-sm"
+                              title="Give this company 7 more days of trial"
+                            >
+                              Extend trial
+                            </button>
+                            <button type="button"
+                              onClick={() => handleTrial(tenant, 'end')}
+                              className="btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 border border-emerald-500/30 shadow-sm"
+                              title="End the trial and make this a full account"
+                            >
+                              Activate
+                            </button>
+                          </>
+                        )}
                         <button type="button"
                           onClick={() => handleImpersonate(tenant)}
                           className="btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/30 flex items-center gap-1 shadow-sm"

@@ -24,6 +24,7 @@ import { ResetTenantAdminPasswordDto, PermanentDeleteTenantDto } from './dto/pla
 import { validatePasswordPolicy } from '../common/password-policy';
 import { PRODUCT_NAME, BRAND } from '../common/brand';
 import { PlatformAuditService } from './platform-audit.service';
+import { provisionTenantRecords, formatIndianPhone } from '../common/tenant-provisioning';
 
 export interface CreateTenantDto {
   code: string;            // e.g. "VERTEX", "ACME"
@@ -58,6 +59,7 @@ export interface UpdateTenantDto {
   lutValidity?: string;
   invoicePrefix?: string;
   logoUrl?: string;
+  trialEndsAt?: string | null; // ISO date; null ends the trial (company becomes a normal paid company)
 }
 
 @Injectable()
@@ -191,58 +193,27 @@ export class PlatformService {
       tempPassword = generatedPass;
     }
     const passwordHash = await bcrypt.hash(tempPassword, 12);
-    const adminEmployeeCode = `${cleanCode}-SA-001`;
 
-    const cleanAdminPhone = dto.adminPhone && dto.adminPhone.trim() ? dto.adminPhone.trim() : null;
-    const formattedAdminPhone = cleanAdminPhone
-      ? (cleanAdminPhone.replace(/\D/g, '').length >= 10
-          ? `+91 ${cleanAdminPhone.replace(/\D/g, '').slice(-10)}`
-          : cleanAdminPhone)
-      : null;
+    const formattedAdminPhone = formatIndianPhone(dto.adminPhone);
 
-    // 2. Transactional creation of Tenant + Company Admin
+    // 2. Transactional creation of Tenant + Company Admin (+ main warehouse)
     const result = await this.prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          code: cleanCode,
-          name: dto.name.trim(),
-          slug: cleanSlug,
-          status: 'active',
-          planTier: dto.planTier || 'standard',
-          maxUsers: dto.maxUsers || 10,
-          phone: formattedAdminPhone,
-          email: adminEmail,
-          address: dto.address || null,
-          city: dto.city || null,
-          state: dto.state || 'Karnataka',
-          gstin: dto.gstin || null,
-          invoicePrefix: cleanCode,
-        },
-      });
-
-      const adminUser = await tx.user.create({
-        data: {
-          tenantId: tenant.id,
-          employeeCode: adminEmployeeCode,
-          name: dto.adminName.trim(),
-          email: adminEmail,
-          phone: formattedAdminPhone,
-          passwordHash,
-          role: 'tenant_admin',
-          isActive: true,
-          mustResetPassword: Boolean(!dto.adminPassword),
-        },
-      });
-
-      // Also create default Main Warehouse for tenant
-      await tx.warehouse.create({
-        data: {
-          tenantId: tenant.id,
-          code: `${cleanCode}-WH-MAIN`,
-          name: `${dto.name} Main Warehouse`,
-          city: dto.city || '',
-          isActive: true,
-        },
+      const { tenant, adminUser } = await provisionTenantRecords(tx, {
+        code: cleanCode,
+        slug: cleanSlug,
+        name: dto.name,
+        planTier: dto.planTier,
+        maxUsers: dto.maxUsers,
+        phone: formattedAdminPhone,
+        email: adminEmail,
+        address: dto.address,
+        city: dto.city,
+        state: dto.state,
+        gstin: dto.gstin,
+        adminName: dto.adminName,
+        passwordHash,
+        mustResetPassword: Boolean(!dto.adminPassword),
+        signupSource: 'platform',
       });
 
       await this.auditService.recordLog(tx, {
@@ -451,6 +422,18 @@ export class PlatformService {
       logoUrl,
     } = dto;
 
+    // Trial end date: an ISO date extends/sets the trial, null ends it (company becomes a normal paid company)
+    let trialEndsAtUpdate: { trialEndsAt: Date | null } | Record<string, never> = {};
+    if (dto.trialEndsAt !== undefined) {
+      if (dto.trialEndsAt === null || dto.trialEndsAt === '') {
+        trialEndsAtUpdate = { trialEndsAt: null };
+      } else {
+        const d = new Date(dto.trialEndsAt);
+        if (Number.isNaN(d.getTime())) throw new BadRequestException('Trial end date is not a valid date.');
+        trialEndsAtUpdate = { trialEndsAt: d };
+      }
+    }
+
     const updated = await this.prisma.tenant.update({
       where: { id },
       data: {
@@ -462,6 +445,7 @@ export class PlatformService {
         ...(email !== undefined ? { email: email?.trim() } : {}),
         ...(invoicePrefix !== undefined ? { invoicePrefix: invoicePrefix?.trim() } : {}),
         ...(logoUrl !== undefined ? { logoUrl } : {}),
+        ...trialEndsAtUpdate,
       },
     });
 
@@ -518,6 +502,11 @@ export class PlatformService {
     } else if (dto.status === 'active' && tenant.status !== 'active') {
       action = 'ACTIVATE_TENANT';
       summary = `Reactivated company workspace for ${updated.name} (${tenant.code})`;
+    } else if (dto.trialEndsAt !== undefined) {
+      action = dto.trialEndsAt ? 'EXTEND_TRIAL' : 'END_TRIAL';
+      summary = dto.trialEndsAt
+        ? `Set trial end date for ${updated.name} (${tenant.code}) to ${new Date(dto.trialEndsAt).toISOString().slice(0, 10)}`
+        : `Ended the trial for ${updated.name} (${tenant.code}); company is now a full account`;
     } else if (dto.planTier && dto.planTier !== tenant.planTier) {
       action = 'CHANGE_PLAN';
       summary = `Changed plan tier for ${updated.name} (${tenant.code}) from ${tenant.planTier} to ${dto.planTier}`;

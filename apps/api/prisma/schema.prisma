@@ -61,6 +61,11 @@ model Tenant {
   autoAllocateAdvance Boolean @default(true)
   webhookKeyHash      String? @unique
 
+  // Self sign-up trial (null trialEndsAt = not on trial)
+  trialEndsAt     DateTime?
+  signupSource    String? // "platform" | "self_signup"
+  termsAcceptedAt DateTime?
+
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   deletedAt             DateTime?

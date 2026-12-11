@@ -55,6 +55,10 @@ export interface Tenant {
   invoicePrefix?: string;
   requireTwoFactor?: boolean;
   isDemo?: boolean;
+  /** Set while the company is on a free trial; sign-in stops after this date. */
+  trialEndsAt?: string | null;
+  /** 'platform' (created by the platform owner) or 'self_signup'. */
+  signupSource?: string | null;
   isInternal?: boolean;
   deletedAt?: string | null;
   createdAt?: string;

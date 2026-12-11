@@ -290,6 +290,8 @@ export const isPublicRoute = (pathname?: string): boolean => {
     p === '/pricing' ||
     p === '/landing' ||
     p === '/login' ||
+    p === '/get-started' ||
+    p === '/signup' ||
     p === '/platform/login' ||
     p === '/forgot-password' ||
     p.startsWith('/reset-password') ||
@@ -1339,6 +1341,26 @@ export async function requestWithColdStartRetry<T>(
 }
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
+/** Public email-first entry and self sign-up (7-day trial). */
+export const signupApi = {
+  identify: (email: string, website?: string) =>
+    requestWithColdStartRetry(() => api.post('/auth/identify', { email, website }, { timeout: 60000 })),
+  requestCode: (email: string, website?: string) => api.post('/auth/signup/request-code', { email, website }),
+  verifyCode: (email: string, code: string) => api.post('/auth/signup/verify-code', { email, code }),
+  complete: (body: {
+    signupToken: string;
+    name: string;
+    phone: string;
+    password: string;
+    companyName: string;
+    companyCode: string;
+    state: string;
+    gstin?: string;
+    acceptTerms: boolean;
+    website?: string;
+  }) => api.post('/auth/signup', body, { timeout: 60000 }),
+};
+
 export const authApi = {
   getHealth: () => api.get('/health'),
   getPlatformHealth: () => api.get('/health/platform'),

@@ -60,7 +60,7 @@ async function runLandingPageTests() {
     const heroHeadline = await desktopPage.locator('h1').textContent();
     console.log('Hero Headline detected:', heroHeadline.trim());
     assert(
-      heroHeadline.includes('Manage leads. Close deals. Scale your business faster.'),
+      heroHeadline.includes('Sell, bill and ship from one workspace.'),
       'Hero headline renders intact'
     );
 

@@ -9,6 +9,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { isTrialExpired } from '../common/tenant-provisioning';
 import { getEffectivePagesForUser } from './effective-page-access';
 
 @Injectable()
@@ -54,6 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             name: true,
             slug: true,
             status: true,
+            trialEndsAt: true,
             logoUrl: true,
             currency: true,
             deletedAt: true,
@@ -72,6 +74,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     if (user.tenant && (user.tenant.status !== 'active' || user.tenant.deletedAt !== null) && user.role !== 'platform_super_admin') {
       throw new UnauthorizedException('Your company account is suspended or expired. Please contact support.');
+    }
+    if (user.tenant && isTrialExpired(user.tenant) && user.role !== 'platform_super_admin' && !payload.isImpersonating) {
+      throw new UnauthorizedException('The free trial for your company has ended. Contact us to activate your company.');
     }
 
     if (payload.isImpersonating) {

@@ -11,6 +11,7 @@ import { isPlatformOwner, getRoleRedirectPath } from './utils/roles';
 import { getImpersonationAccessToken } from './services/api';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
+import GetStartedPage from './pages/GetStartedPage';
 import DashboardPage from './pages/DashboardPage';
 import LeadsPage from './pages/LeadsPage';
 import StartSetupPage from './pages/StartSetupPage';
@@ -226,6 +227,8 @@ function AppRoutes() {
 
       {/* Public Pages */}
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/get-started" element={<GetStartedPage />} />
+      <Route path="/signup" element={<GetStartedPage />} />
       <Route path="/features" element={<FeaturesPage />} />
       <Route path="/solutions" element={<SolutionsPage />} />
       <Route path="/pricing" element={<PricingPage />} />
