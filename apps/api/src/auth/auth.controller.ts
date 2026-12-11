@@ -546,6 +546,14 @@ export class AuthController {
   }
 
   @UseGuards(AuthGuard('jwt'))
+  /** Welcome note / tour closed or finished by the signed-in user. */
+  @HttpCode(HttpStatus.OK)
+  @Post('onboarding/seen')
+  markOnboardingSeen(@CurrentUser() user: any) {
+    return this.authService.markOnboardingSeen(user.id);
+  }
+
+  @UseGuards(AuthGuard('jwt'))
   @Post('change-password')
   async changePassword(
     @CurrentUser() user: any,

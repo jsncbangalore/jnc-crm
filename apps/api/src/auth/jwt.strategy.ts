@@ -47,6 +47,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         phoneVerifiedAt: true,
         isActive: true,
         mustResetPassword: true,
+        onboardingSeenAt: true,
         tokenVersion: true,
         tenant: {
           select: {

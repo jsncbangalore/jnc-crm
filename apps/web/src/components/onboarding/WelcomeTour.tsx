@@ -2,8 +2,10 @@
  * First-visit welcome note and a short "what is what" tour, shown after self sign-up.
  *
  * Opens when:
+ *  - the signed-in user has not seen it yet (user.onboardingSeenAt === null, set by the API), or
  *  - sign-up sets sessionStorage 'crm_welcome_tour' = '1' (GetStartedPage), or
  *  - something dispatches window event 'crm:open-tour' (the trial banner's "Take the tour").
+ * Closing or finishing it tells the API (POST /auth/onboarding/seen), so it shows once per user.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -22,9 +24,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { PRODUCT_NAME } from '../../config/brand';
+import { api } from '../../services/api';
 
 export const WELCOME_TOUR_FLAG = 'crm_welcome_tour';
 export const OPEN_TOUR_EVENT = 'crm:open-tour';
+const DONE_THIS_SESSION = 'crm_onboarding_done';
 
 interface TourStep {
   icon: LucideIcon;
@@ -97,8 +101,17 @@ function readFlag(): boolean {
 function clearFlag() {
   try {
     sessionStorage.removeItem(WELCOME_TOUR_FLAG);
+    sessionStorage.setItem(DONE_THIS_SESSION, '1');
   } catch {
     /* ignore */
+  }
+}
+
+function doneThisSession(): boolean {
+  try {
+    return sessionStorage.getItem(DONE_THIS_SESSION) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -120,10 +133,17 @@ export default function WelcomeTour() {
     return () => window.removeEventListener(OPEN_TOUR_EVENT, open);
   }, []);
 
+  // First sign-in of a new user: open the welcome note once.
+  const notSeen = Boolean(user?.tenantId) && (user as any)?.onboardingSeenAt === null;
+  useEffect(() => {
+    if (notSeen && !doneThisSession()) setStepIndex((s) => (s === null ? -1 : s));
+  }, [notSeen]);
+
   const close = useCallback(() => {
     clearFlag();
     setStepIndex(null);
-  }, []);
+    if (notSeen) api.post('/auth/onboarding/seen').catch(() => {});
+  }, [notSeen]);
 
   // Escape closes; focus the main button of each step
   useEffect(() => {

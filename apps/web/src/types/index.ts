@@ -78,6 +78,8 @@ export interface User {
   id: string;
   tenantId?: string;
   tenant?: Tenant;
+  /** null = the welcome note and tour have not been shown to this user yet. */
+  onboardingSeenAt?: string | null;
   employeeCode: string;
   name: string;
   email: string;

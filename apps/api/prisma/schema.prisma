@@ -167,6 +167,7 @@ model User {
   failedLoginAttempts  Int       @default(0)
   lockoutUntil         DateTime?
   tokenVersion         Int       @default(0)
+  onboardingSeenAt     DateTime? // null = show the welcome note and tour at next sign-in
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt

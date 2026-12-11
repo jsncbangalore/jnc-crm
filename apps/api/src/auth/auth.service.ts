@@ -131,6 +131,8 @@ export function formatAuthUser(user: any, effectivePages?: string[], homePage?: 
     isDemo: Boolean(user.isDemo || user.tenant?.isDemo),
     lastPasswordChangeAt: user.lastPasswordChangeAt ?? null,
     createdAt: user.createdAt ?? null,
+    // null = show the welcome note and tour; undefined (not loaded) = do not show
+    onboardingSeenAt: user.onboardingSeenAt,
     tenant: user.tenant
       ? {
           id: user.tenant.id,
@@ -3438,6 +3440,7 @@ export class AuthService {
                 warehouseId: true,
                 isActive: true,
                 mustResetPassword: true,
+                onboardingSeenAt: true,
                 tokenVersion: true,
                 tenant: {
                   select: {
@@ -3576,6 +3579,7 @@ export class AuthService {
         warehouseId: true,
         isActive: true,
         mustResetPassword: true,
+        onboardingSeenAt: true,
         tokenVersion: true,
         tenant: {
           select: {
@@ -3740,6 +3744,12 @@ export class AuthService {
   /**
    * Validates an access token and returns user record if valid.
    */
+  /** The signed-in user closed or finished the welcome note / tour: do not show it again. */
+  async markOnboardingSeen(userId: string) {
+    await this.prisma.user.update({ where: { id: userId }, data: { onboardingSeenAt: new Date() } });
+    return { success: true };
+  }
+
   async validateAccessToken(accessToken: string) {
     if (!accessToken) return null;
     let payload: any;
@@ -3779,6 +3789,7 @@ export class AuthService {
         teamRef: { select: { id: true, name: true, allowedPages: true } },
         warehouseId: true,
         isActive: true,
+        onboardingSeenAt: true,
         tokenVersion: true,
         tenant: {
           select: {
