@@ -15,6 +15,8 @@ import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
 import BrandLogo from '../common/BrandLogo';
 import Footer from '../common/Footer';
 import SessionExpiredBanner from './SessionExpiredBanner';
+import TrialBanner from './TrialBanner';
+import WelcomeTour from '../onboarding/WelcomeTour';
 
 export default function AppLayout({ children }: { children?: React.ReactNode } = {}) {
   const { user, updateUser, logout, sessionExpired, exitImpersonation, isImpersonating } = useAuth();
@@ -169,7 +171,11 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
         </div>
       )}
 
+      {/* ─── FREE TRIAL BANNER (self sign-up companies) ───── */}
+      {!isImpersonating && <TrialBanner />}
+
       <Navbar />
+      {!isImpersonating && <WelcomeTour />}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
         <div className="p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto w-full min-w-0 overflow-x-hidden">
           {children || <Outlet />}

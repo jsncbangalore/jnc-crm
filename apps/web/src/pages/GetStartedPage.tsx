@@ -2,7 +2,8 @@
  * Email-first entry: one card for "sign in or start a 7-day trial".
  *
  *   email -> (has an account) password form (the normal sign-in, email filled in)
- *         -> (new)            6-digit email code -> company details -> signed in -> /start-setup
+ *         -> (new)            6-digit email code -> company details -> signed in -> home page,
+ *                             where a welcome note and a short tour open (WelcomeTour)
  *
  * Routes: /get-started and /signup. The index page passes the typed email in router state.
  */
@@ -17,6 +18,7 @@ import { signupApi, getApiErrorMessage } from '../services/api';
 import { GST_STATE_CODE_BY_NAME, checkGstinMatchesState } from '../utils/taxValidation';
 import { getRoleRedirectPath } from '../utils/roles';
 import { PRODUCT_NAME } from '../config/brand';
+import { WELCOME_TOUR_FLAG } from '../components/onboarding/WelcomeTour';
 
 type Step = 'email' | 'signin' | 'code' | 'company' | 'creating';
 
@@ -229,7 +231,12 @@ export default function GetStartedPage() {
       try {
         const result: any = await login(email, password, data.companyCode);
         if (result && !result.requiresCompanySelection && !result.requiresTwoFactor && !result.requiresTwoFactorSetup) {
-          navigate('/start-setup', { replace: true });
+          try {
+            sessionStorage.setItem(WELCOME_TOUR_FLAG, '1');
+          } catch {
+            /* ignore */
+          }
+          navigate(result.redirectPath || getRoleRedirectPath(result), { replace: true });
           return;
         }
       } catch {

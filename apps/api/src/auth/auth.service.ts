@@ -139,6 +139,7 @@ export function formatAuthUser(user: any, effectivePages?: string[], homePage?: 
           currency: user.tenant.currency || 'INR',
           logoUrl: user.tenant.logoUrl ?? null,
           isDemo: Boolean(user.tenant.isDemo),
+          trialEndsAt: user.tenant.trialEndsAt ?? null,
         }
       : null,
     teamId: user.teamId ?? null,
