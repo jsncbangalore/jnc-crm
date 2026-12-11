@@ -125,6 +125,11 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const [docType, setDocType] = useState<DocumentType>('tax_invoice');
   const [loadingNumber, setLoadingNumber] = useState(false);
   const [isManualNumber, setIsManualNumber] = useState(false);
+  // Read inside fetchNextNumber: a slow auto-number reply must never overwrite a number typed with Manual Override.
+  const isManualNumberRef = useRef(false);
+  isManualNumberRef.current = isManualNumber;
+  // Only the latest auto-number request may set the field (switching document type quickly starts several).
+  const numberRequestRef = useRef(0);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -230,6 +235,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
       setShowLargeAmountPrompt(false);
       setLargeAmountConfirmed(false);
       setIsManualNumber(false);
+      isManualNumberRef.current = false;
       setSezTaxTreatment('lut');
       setLutAcknowledged(false);
       setApplyAdvance(false);
@@ -392,16 +398,17 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
 
   const fetchNextNumber = async (type: DocumentType) => {
     if (editInvoice) return;
+    const requestId = ++numberRequestRef.current;
     try {
       setLoadingNumber(true);
       const { data } = await invoicesApi.getNextNumber(type);
-      if (data?.number) {
+      if (data?.number && requestId === numberRequestRef.current && !isManualNumberRef.current) {
         setInvoiceNumber(data.number);
       }
     } catch (err) {
       console.error('Failed to get sequential number', err);
     } finally {
-      setLoadingNumber(false);
+      if (requestId === numberRequestRef.current) setLoadingNumber(false);
     }
   };
 
@@ -1017,7 +1024,13 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   {isAdmin && !editInvoice && (
                     <button
                       type="button"
-                      onClick={() => setIsManualNumber(!isManualNumber)}
+                      onClick={() => {
+                        const nextManual = !isManualNumber;
+                        isManualNumberRef.current = nextManual;
+                        setIsManualNumber(nextManual);
+                        // Back to auto: show the number the server will assign, not the typed one.
+                        if (!nextManual) fetchNextNumber(docType);
+                      }}
                       className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                     >
                       {isManualNumber ? 'Use Auto Number' : 'Manual Override'}
