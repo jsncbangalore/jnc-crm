@@ -239,6 +239,7 @@ export function isPublicPath(path: string): boolean {
     p === '/inquiry' ||
     p === '/quote-request' ||
     p === '/shared-cart' ||
+    p.startsWith('/approve/') ||
     p === '/cart-share' ||
     p === '/cart' ||
     p === '/cookies' ||

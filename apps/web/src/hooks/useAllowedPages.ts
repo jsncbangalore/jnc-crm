@@ -21,6 +21,7 @@ import {
   getDefaultHomePageForRole,
 } from '../config/roles-permissions';
 import { isPlatformOwner } from '../utils/roles';
+import { PROJECTS_ON } from '../utils/business';
 import {
   LayoutDashboard,
   Users,
@@ -101,9 +102,9 @@ export const PAGE_SUB_ITEMS: Record<string, { label: string; to: string; isActio
     { label: '+ Record Payment', to: '/ledger?action=payment', isAction: true },
   ],
   inventory: [
-    { label: '+ Add Component / SKU', to: '/inventory?action=create', isAction: true },
-    { label: 'Project Stock Position', to: '/inventory?tab=stock' },
-    { label: 'Component Library', to: '/inventory?tab=library' },
+    { label: '+ New item', to: '/inventory?action=create', isAction: true },
+    { label: 'Low stock', to: '/inventory?tab=low' },
+    { label: 'Buying list', to: '/inventory?tab=buy' },
     { label: 'Purchase Bills Hub', to: '/bills' },
   ],
   bills: [
@@ -117,6 +118,7 @@ export const PAGE_SUB_ITEMS: Record<string, { label: string; to: string; isActio
     { label: 'Delivered', to: '/shipments?filter=delivered' },
   ],
   daily_activities: [
+    ...(PROJECTS_ON ? [{ label: 'Projects', to: '/projects' }] : []),
     { label: "Today's Task Logs", to: '/daily-activities' },
     { label: 'Developer Activity Feed', to: '/daily-activities?filter=dev' },
   ],
@@ -163,13 +165,18 @@ export function useAllowedPages() {
 
   const allowedKeys = effectiveAccess.pages;
 
-  const hasPage = (key: string): boolean => {
+  /** The person may open this page, also when the company left it out of the menu */
+  const mayOpen = (key: string): boolean => {
     if (!user) return false;
     if (isPlatform) {
       return key in PLATFORM_PAGE_REGISTRY || key.startsWith('platform');
     }
     return canAccessPage(effectiveAccess, key, 'view');
   };
+
+  /** Show this page in menus, buttons, search and links: the person may open it and the company uses it */
+  const hiddenPages = useMemo<string[]>(() => (!isPlatform && user?.tenant?.hiddenPages) || [], [isPlatform, user]);
+  const hasPage = (key: string): boolean => mayOpen(key) && !hiddenPages.includes(key);
 
   const canCreateEdit = (key: string): boolean => {
     if (!user) return false;
@@ -224,7 +231,7 @@ export function useAllowedPages() {
     const items: AllowedNavItem[] = [];
 
     for (const key of Object.keys(COMPANY_PAGE_REGISTRY)) {
-      if (allowedKeys.includes(key)) {
+      if (allowedKeys.includes(key) && !hiddenPages.includes(key)) {
         const def = COMPANY_PAGE_REGISTRY[key];
         const route = PAGE_KEY_TO_ROUTE[key] || def.frontendRoutes[0];
         if (route) {
@@ -242,7 +249,7 @@ export function useAllowedPages() {
     }
 
     return items;
-  }, [isPlatform, allowedKeys]);
+  }, [isPlatform, allowedKeys, hiddenPages]);
 
   const mobilePrimaryTabs = useMemo<AllowedNavItem[]>(() => {
     return navItems.slice(0, 4);
@@ -267,7 +274,7 @@ export function useAllowedPages() {
     if (user.homePage && hasPage(user.homePage)) return user.homePage;
     const roleDefaultHome = getDefaultHomePageForRole(user.role);
     if (roleDefaultHome && hasPage(roleDefaultHome)) return roleDefaultHome;
-    const nonNotif = allowedKeys.find((k) => k !== 'notifications');
+    const nonNotif = allowedKeys.find((k) => k !== 'notifications' && !hiddenPages.includes(k));
     return nonNotif || allowedKeys[0] || null;
   }, [isPlatform, user, allowedKeys]);
 
@@ -283,7 +290,7 @@ export function useAllowedPages() {
     }
     if (allowedKeys.length > 0) {
       for (const k of Object.keys(COMPANY_PAGE_REGISTRY)) {
-        if (k !== 'notifications' && allowedKeys.includes(k) && PAGE_KEY_TO_ROUTE[k]) {
+        if (k !== 'notifications' && hasPage(k) && PAGE_KEY_TO_ROUTE[k]) {
           return PAGE_KEY_TO_ROUTE[k];
         }
       }
@@ -307,6 +314,7 @@ export function useAllowedPages() {
     homePageKey,
     homePageRoute,
     hasPage,
+    mayOpen,
     hasAnyPage,
     canCreateEdit,
     canDelete,

@@ -19,6 +19,7 @@ import {
   IsIn,
   IsDateString,
   ValidateNested,
+  Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
@@ -27,7 +28,6 @@ import {
   IsValidName,
   IsValidSku,
   IsValidProductName,
-  IsValidUnitRate,
   IsValidGstin,
   CleanSku,
   CleanGstin,
@@ -98,6 +98,15 @@ export class RecordMovementDto {
 }
 
 export class CreateSkuDto {
+  /** A file uploaded through purchase-documents/upload; empty removes it */
+  @Matches(/^(\/api\/v1\/inventory\/purchase-documents\/[\w./-]+)?$/, { message: 'The datasheet file is not valid.' })
+  @IsOptional()
+  datasheetUrl?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isService?: boolean;
+
   @CleanSku()
   @TrimString()
   @IsString()
@@ -142,21 +151,18 @@ export class CreateSkuDto {
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   price?: number;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   unitPrice?: number;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   costPrice?: number;
 
   @IsNumber()
@@ -215,6 +221,15 @@ export class CreateSkuDto {
 }
 
 export class UpdateSkuDto {
+  /** A file uploaded through purchase-documents/upload; empty removes it */
+  @Matches(/^(\/api\/v1\/inventory\/purchase-documents\/[\w./-]+)?$/, { message: 'The datasheet file is not valid.' })
+  @IsOptional()
+  datasheetUrl?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isService?: boolean;
+
   @TrimString()
   @IsString()
   @CleanSku()
@@ -265,21 +280,18 @@ export class UpdateSkuDto {
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   price?: number;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   unitPrice?: number;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsOptional()
   @Min(0)
   @Max(100000000)
-  @IsValidUnitRate()
   costPrice?: number;
 
   @IsNumber()
@@ -369,11 +381,13 @@ export class TransferStockDto {
   destinationWarehouseId: string;
 
   @IsNumber()
-  @Min(1)
+  @Min(0.0001)
   quantity: number;
 
+  @SanitizeText()
   @IsString()
   @IsOptional()
+  @MaxLength(500)
   notes?: string;
 }
 

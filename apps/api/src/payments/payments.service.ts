@@ -187,7 +187,7 @@ export class PaymentsService {
           where: {
             tenantId,
             supplierId,
-            deletedAt: null,
+            deletedAt: null, status: { not: 'draft' },
             paymentStatus: { in: ['unpaid', 'partial'] },
           },
           include: { allocations: true },
@@ -387,7 +387,7 @@ export class PaymentsService {
             where: {
               tenantId,
               supplierId,
-              deletedAt: null,
+              deletedAt: null, status: { not: 'draft' },
               paymentStatus: { in: ['unpaid', 'partial'] },
             },
             include: { allocations: true } as any,
@@ -414,7 +414,7 @@ export class PaymentsService {
           const billId = alloc.billId || alloc.documentId || alloc.invoiceId;
           if (!billId) continue;
           const bill = await tx.purchaseBill.findFirst({
-            where: { id: billId, tenantId },
+            where: { id: billId, tenantId, deletedAt: null, status: { not: 'draft' } },
             include: { allocations: true },
           });
           if (bill) {

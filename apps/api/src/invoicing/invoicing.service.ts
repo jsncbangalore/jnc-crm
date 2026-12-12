@@ -14,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { PostingService } from '../ledger/posting.service';
 import { PaymentsService } from '../payments/payments.service';
 import { DocumentSeriesService } from '../common/document-series.service';
+import { StockEffect, StockService } from '../inventory/stock.service';
 import { getIndianFinancialYear, getFinancialYearDateBounds } from '../ledger/ledger.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
@@ -31,6 +32,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import { checkProjectId } from '../projects/project-link.util';
 const ptp = require('pdf-to-printer');
 
 @Injectable()
@@ -45,6 +47,7 @@ export class InvoicingService {
     private paymentsService: PaymentsService,
     private documentSeriesService: DocumentSeriesService,
     @Optional() private postingService?: PostingService,
+    @Optional() private stock?: StockService,
   ) {}
 
   /**
@@ -187,6 +190,7 @@ export class InvoicingService {
           tenantId: requireTenantId(user.tenantId || (order as any).tenantId),
           invoiceNumber,
           orderId: order.id,
+          projectId: order.projectId,
           quotationId: order.quotationId,
           customerId: order.customerId || customerCompany?.id || undefined,
           companyId: order.customerId || customerCompany?.id || undefined,
@@ -332,6 +336,8 @@ export class InvoicingService {
     dto: {
       docType?: string; // tax_invoice | sez_invoice | proforma_invoice | delivery_challan
       orderId?: string;
+      quotationId?: string;
+      projectId?: string;
       invoiceNumber?: string;
       invoiceDate?: string;
       dueDate?: string;
@@ -825,10 +831,28 @@ export class InvoicingService {
 
       // Link to its sales order when made for one (only sales documents, only this tenant's live orders)
       let linkedOrderId: string | undefined;
+      let projectId = await checkProjectId(tx, tenantId, dto.projectId);
       if (dto.orderId && ['tax_invoice', 'sez_invoice', 'bill_of_supply', 'delivery_challan', 'proforma_invoice'].includes(docType)) {
-        const ord = await tx.order.findFirst({ where: { id: dto.orderId, tenantId, deletedAt: null }, select: { id: true } });
+        const ord = await tx.order.findFirst({ where: { id: dto.orderId, tenantId, deletedAt: null }, select: { id: true, projectId: true } });
         if (!ord) throw new BadRequestException('The order this document is for was not found.');
         linkedOrderId = ord.id;
+        if (projectId === undefined) projectId = ord.projectId;
+      }
+      // Made straight from a quotation: once only, and not when an order already bills it
+      let linkedQuotationId: string | undefined;
+      if (dto.quotationId && !linkedOrderId && isTaxInvoice) {
+        await tx.$queryRaw`SELECT 1 FROM "Quotation" WHERE "id" = ${dto.quotationId} AND "tenantId" = ${tenantId} FOR UPDATE`; // two people at the same time
+        const quote = await tx.quotation.findFirst({
+          where: { id: dto.quotationId, tenantId, deletedAt: null },
+          select: { id: true, quoteNumber: true, status: true, projectId: true, order: { select: { orderNumber: true } } },
+        });
+        if (!quote) throw new BadRequestException('The quotation this invoice is for was not found.');
+        if (quote.order) throw new BadRequestException(`Quotation ${quote.quoteNumber} already became order ${quote.order.orderNumber}. Make the invoice from the order.`);
+        if (!['approved', 'accepted'].includes(quote.status)) throw new BadRequestException(`Quotation ${quote.quoteNumber} must be approved first.`);
+        const made = await tx.invoice.findFirst({ where: { tenantId, quotationId: quote.id, isVoided: false, docType: { in: ['tax_invoice', 'sez_invoice'] } }, select: { invoiceNumber: true } });
+        if (made) throw new BadRequestException(`Quotation ${quote.quoteNumber} already has invoice ${made.invoiceNumber}.`);
+        linkedQuotationId = quote.id;
+        if (projectId === undefined) projectId = quote.projectId;
       }
 
       let invoice;
@@ -837,6 +861,8 @@ export class InvoicingService {
           data: {
             tenantId,
             orderId: linkedOrderId,
+            quotationId: linkedQuotationId,
+            projectId,
             companyId: resolvedCompanyId || undefined,
             customerId: resolvedCompanyId || undefined,
             invoiceNumber,
@@ -900,6 +926,11 @@ export class InvoicingService {
           message: `Failed to create document: ${err.message || 'Database constraint violation'}`,
           fieldErrors: { general: err.message },
         });
+      }
+
+      // Goods on an invoice made without an order leave stock here; with an order, dispatching the order does it
+      if ((dto as any).moveStock && !linkedOrderId) {
+        await this.moveDocumentStock(tx, tenantId, invoice, user, Boolean((dto as any).allowNegativeStock));
       }
 
       // If advance was applied, create PaymentAllocation from existing advance payments (No double posting to ledger)
@@ -1398,6 +1429,7 @@ export class InvoicingService {
             referenceNo: text(dto.referenceNo, existing.referenceNo),
             deliverySchedule: docType === 'purchase_order' ? text(dto.deliverySchedule, existing.deliverySchedule) : existing.deliverySchedule,
             paymentTerms: dto.paymentTerms || existing.paymentTerms,
+            projectId: await checkProjectId(tx, tenantId, dto.projectId),
             ...(partyChanged ? { customerId: requestedPartyId, companyId: requestedPartyId } : {}),
             customerName,
             customerPhone: dto.customerPhone || existing.customerPhone,
@@ -1426,6 +1458,12 @@ export class InvoicingService {
           });
         }
         throw err;
+      }
+
+      // The document moved stock: take the old lines back and move the new ones
+      if (replaceLines && existing.stockApplied) {
+        await this.undoDocumentStock(tx, tenantId, existing, user, 'changed');
+        await this.moveDocumentStock(tx, tenantId, updated, user, false);
       }
 
       // Record Audit Log within tx
@@ -1972,6 +2010,51 @@ export class InvoicingService {
   /**
    * Void an invoice (Admin & Super Admin only)
    */
+  private static readonly STOCK_DOCS: Record<string, 1 | -1> = {
+    tax_invoice: -1,
+    sez_invoice: -1,
+    bill_of_supply: -1,
+    delivery_challan: -1,
+    credit_note: 1,
+  };
+
+  private async moveDocumentStock(tx: any, tenantId: string, doc: any, user: ScopedUser, allowNegative: boolean) {
+    const sign = InvoicingService.STOCK_DOCS[doc.docType];
+    if (!sign || !this.stock) return;
+    const want = new Map<string, number>();
+    for (const l of doc.lines) if (l.skuId) want.set(l.skuId, (want.get(l.skuId) || 0) + l.quantity);
+    const effects: StockEffect[] = [];
+    for (const [skuId, qty] of want) {
+      effects.push(
+        ...(await this.stock.move(tx, {
+          tenantId,
+          skuId,
+          change: sign * qty,
+          reason: sign > 0 ? 'Goods returned by customer' : doc.docType === 'delivery_challan' ? 'Sent with delivery challan' : 'Sold on invoice',
+          note: doc.invoiceNumber,
+          referenceType: 'invoice',
+          referenceId: doc.id,
+          user,
+          allowNegative: allowNegative && isTenantAdminRole(user.role),
+        })),
+      );
+    }
+    if (effects.length) await tx.invoice.update({ where: { id: doc.id }, data: { stockApplied: effects as any } });
+  }
+
+  private async undoDocumentStock(tx: any, tenantId: string, doc: any, user: ScopedUser, why: 'changed' | 'voided') {
+    if (!this.stock) return;
+    await this.stock.undo(tx, doc.stockApplied as StockEffect[], {
+      tenantId,
+      user,
+      reason: why === 'voided' ? 'Document voided: stock corrected' : 'Document changed: stock corrected',
+      note: doc.invoiceNumber,
+      referenceType: 'invoice',
+      referenceId: doc.id,
+    });
+    await tx.invoice.update({ where: { id: doc.id }, data: { stockApplied: Prisma.DbNull } });
+  }
+
   async voidInvoice(id: string, reason: string, user: ScopedUser, reversePayments = false) {
     const allowedNorm = ['platform_super_admin', 'platform_admin', 'administrator', 'sub_administrator', 'finance_specialist', 'accountant'];
     if (!allowedNorm.includes(normalizeRole(user.role))) {
@@ -2056,6 +2139,8 @@ export class InvoicingService {
           }
         }
       }
+
+      if (invoice.stockApplied) await this.undoDocumentStock(tx, tenantId, invoice, user, 'voided');
 
       await tx.invoice.updateMany({
         where: { id, tenantId },

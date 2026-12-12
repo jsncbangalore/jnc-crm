@@ -3,6 +3,7 @@ import {
   Globe, Copy, Check, ExternalLink, Code2, CheckCircle2, RefreshCw, Eye, Send, Plus, Trash2, Sliders, Palette, Package, AlertCircle, Pencil, X, RotateCcw, SlidersHorizontal,
 } from 'lucide-react';
 import { getPublicWebhookBaseUrl, webFormApi } from '../../services/api';
+import { askConfirm } from '../common/ConfirmDialog';
 import WebsiteConnectPanel from './WebsiteConnectPanel';
 
 interface ProductItem {
@@ -292,7 +293,7 @@ window.addEventListener('message', function(e) {
   };
 
   const handleRegenerateKey = async () => {
-    if (!window.confirm('Are you sure you want to regenerate your Webhook Key? Any existing embedded forms or integrations using the old key will stop working.')) {
+    if (!(await askConfirm({ title: 'Make a new webhook key?', text: 'Forms and integrations that use the old key stop working.', yes: 'Make new key', danger: true }))) {
       return;
     }
     setRegeneratingKey(true);

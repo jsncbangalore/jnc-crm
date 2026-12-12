@@ -33,6 +33,9 @@ const glassStepCss = `@keyframes glassStepIn{from{opacity:0;filter:blur(8px);tra
 let signInExitHeld = false;
 export const isSignInExitHeld = () => signInExitHeld;
 
+// Local computer only: production builds leave this out completely
+const DevLoginPanel = import.meta.env.DEV ? React.lazy(() => import('./DevLoginPanel')) : null;
+
 export interface AuthLoginFormProps {
   portal: 'company' | 'platform';
   /** Email already typed on the get-started card; fills the identifier field. */
@@ -955,6 +958,12 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
             Start a 7-day free trial
           </Link>
         </div>
+      )}
+
+      {import.meta.env.DEV && DevLoginPanel && !isPlatform && (
+        <React.Suspense fallback={null}>
+          <DevLoginPanel />
+        </React.Suspense>
       )}
 
       {/* Platform Cross-Link on Company Login */}

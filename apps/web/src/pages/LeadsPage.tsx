@@ -585,7 +585,7 @@ export default function LeadsPage() {
   }, [boardData.stages, summaryBoxFilter]);
 
   // Permissions check
-  const { canCreateEdit } = useAllowedPages();
+  const { canCreateEdit, hasPage } = useAllowedPages();
   const canCreate = canCreateEdit('leads');
   const canImport = canCreate;
 
@@ -1066,6 +1066,7 @@ export default function LeadsPage() {
         salesReps={boardData.salesReps}
         onCreateQuote={handleCreateQuote}
         canEditLead={canCreate}
+        hasOrderAccess={hasPage('orders')}
         onConvertToOrder={(lead) => {
           showAlert('Convert to Order', `Converting quotation for ${lead.customerName} to official Sales Order...`);
         }}

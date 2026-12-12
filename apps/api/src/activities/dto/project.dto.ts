@@ -5,9 +5,10 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { IsNotEmpty, IsOptional, IsString, IsArray, MaxLength, IsNumber, Min, Max, IsIn, Matches } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsArray, MaxLength, IsNumber, Min, Max, IsIn, Matches, IsBoolean } from 'class-validator';
 import { Type } from 'class-transformer';
 import { SanitizeText, IsValidName } from '../../common/validation.transformers';
+import { PROJECT_STATUSES } from '../../projects/projects.dto';
 
 export class CreateProjectDto {
   @SanitizeText()
@@ -24,7 +25,7 @@ export class CreateProjectDto {
   description?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(PROJECT_STATUSES)
   status?: string;
 }
 
@@ -43,7 +44,7 @@ export class UpdateProjectDto {
   description?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(PROJECT_STATUSES)
   status?: string;
 }
 
@@ -60,6 +61,17 @@ export class CreateWorkEntryDto {
   @IsString()
   @MaxLength(64)
   projectId?: string;
+
+  /** The support request of this project the time was spent on */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  requestId?: string;
+
+  /** The customer pays for these hours */
+  @IsOptional()
+  @IsBoolean()
+  chargeable?: boolean;
 
   @SanitizeText()
   @IsNotEmpty({ message: 'Please enter the work done.' })
@@ -85,6 +97,11 @@ export class CreateWorkEntryDto {
 }
 
 export class UpdateWorkEntryDto {
+  /** The customer pays for these hours */
+  @IsOptional()
+  @IsBoolean()
+  chargeable?: boolean;
+
   @SanitizeText()
   @IsOptional()
   @IsString()

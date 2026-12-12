@@ -5,10 +5,11 @@ import { useLocation } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import {
   LayoutDashboard, Users, FileText, ShoppingCart, Truck, Package, Building2, Receipt, BookOpen,
-  ClipboardList, User, Shield, Mail, Sliders, History, Contact,
+  ClipboardList, FolderKanban, User, Shield, Mail, Sliders, History, Contact,
 } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 import { normalizeRole } from '../config/roles-permissions';
+import { PROJECTS_ON, projectsWord } from '../utils/business';
 
 export interface NavLinkItem {
   key: string;
@@ -61,6 +62,7 @@ const COMPANY_GROUPS: Array<{ title: string | null; items: Array<NavLinkItem & {
   {
     title: 'Work',
     items: [
+      { key: 'projects', label: 'Projects', to: '/projects', icon: FolderKanban, needs: ['daily_activities'] },
       { key: 'daily_activities', label: 'Daily Activities', to: '/daily-activities', icon: ClipboardList, needs: ['daily_activities'] },
     ],
   },
@@ -74,7 +76,7 @@ const PHONE_PRIORITY: Record<string, string[]> = {
   finance_specialist: ['invoices', 'ledger', 'bills', 'customers'],
   developer: ['daily_activities', 'inventory'],
   developer_lead: ['daily_activities', 'inventory'],
-  project_manager: ['daily_activities', 'leads', 'orders', 'inventory'],
+  project_manager: ['projects', 'daily_activities', 'leads', 'orders'],
 };
 const DEFAULT_PHONE_PRIORITY = ['leads', 'quotations', 'orders', 'invoices', 'inventory', 'daily_activities'];
 
@@ -95,7 +97,9 @@ export function useNavModel() {
     }
     return COMPANY_GROUPS.map((g) => ({
       title: g.title,
-      items: g.items.filter((i) => hasAnyPage(i.needs)).map(({ needs: _needs, ...rest }) => rest),
+      items: g.items
+        .filter((i) => (PROJECTS_ON || i.key !== 'projects') && hasAnyPage(i.needs))
+        .map(({ needs: _needs, ...rest }) => (rest.key === 'projects' ? { ...rest, label: projectsWord(user?.tenant?.businessTypes) } : rest)),
     })).filter((g) => g.items.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlatform, navItems, user]);

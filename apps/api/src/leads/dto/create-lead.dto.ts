@@ -9,6 +9,11 @@ import { IsNotEmpty, IsString, IsOptional, IsNumber, IsIn, IsArray, IsBoolean, M
 import { SanitizeText, TrimString, IsValidName, IsValidContactName, IsValidPhone, IsValidEmail, IsValidQuantity, CleanPhone } from '../../common/validation.transformers';
 
 export class CreateLeadDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @SanitizeText()
   @IsNotEmpty()
   @IsString()
@@ -179,6 +184,11 @@ export class ImportLeadsDto {
 }
 
 export class UpdateLeadDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @SanitizeText()
   @IsOptional()
   @IsString()

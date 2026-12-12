@@ -193,11 +193,7 @@ export const resolveFileUrl = (url: string | null | undefined): string => {
   return `${apiBase}/${url}`;
 };
 
-export const fetchPrivateFileBlobUrl = async (url: string): Promise<string> => {
-  if (!url) return '';
-  if (url.startsWith('blob:') || url.startsWith('data:')) {
-    return url;
-  }
+export const fetchPrivateFile = async (url: string): Promise<Blob> => {
   let path = url;
   const apiBase = getApiBaseUrl();
   if (path.startsWith(apiBase)) {
@@ -210,7 +206,15 @@ export const fetchPrivateFileBlobUrl = async (url: string): Promise<string> => {
     path = '/' + path;
   }
   const res = await api.get(path, { responseType: 'blob' });
-  return URL.createObjectURL(res.data);
+  return res.data;
+};
+
+export const fetchPrivateFileBlobUrl = async (url: string): Promise<string> => {
+  if (!url) return '';
+  if (url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  return URL.createObjectURL(await fetchPrivateFile(url));
 };
 
 const STAFF_TOKEN_STORAGE_KEY = 'crm_staff_token';
@@ -300,6 +304,7 @@ export const isPublicRoute = (pathname?: string): boolean => {
     p === '/inquiry' ||
     p === '/quote-request' ||
     p === '/shared-cart' ||
+    p.startsWith('/approve/') ||
     p === '/cart-share' ||
     p === '/cart' ||
     p === '/help' ||
@@ -1356,6 +1361,7 @@ export const signupApi = {
     companyCode: string;
     state: string;
     gstin?: string;
+    businessTypes?: string[];
     acceptTerms: boolean;
     website?: string;
   }) => api.post('/auth/signup', body, { timeout: 60000 }),
@@ -1684,6 +1690,25 @@ export const quotationsApi = {
 // ─── Inventory ───────────────────────────────────────────────────────────────
 export const inventoryApi = {
   getStock: (params?: Record<string, any>) => api.get('/inventory/stock', { params }),
+  getItems: (params?: Record<string, any>) => api.get('/inventory/items', { params }),
+  getItem: (id: string) => api.get(`/inventory/items/${id}`),
+  deleteItem: (id: string) => api.delete(`/inventory/items/${id}`),
+  setItemPhoto: (id: string, data: string) => api.patch(`/inventory/items/${id}/photo`, { data }),
+  bulkItems: (data: Record<string, any>) => api.post('/inventory/items/bulk', data),
+  stockAction: (data: Record<string, any>) => api.post('/inventory/stock-actions', data),
+  getHistory: (params?: Record<string, any>) => api.get('/inventory/history', { params }),
+  getStockChecks: () => api.get('/inventory/stock-checks'),
+  resolveStockCheck: (id: string, quantity: number) => api.post(`/inventory/stock-checks/${id}`, { quantity }),
+  /** Products: items with a parts list */
+  getProductLists: () => api.get('/inventory/assemblies'),
+  saveProductParts: (id: string, parts: { skuId: string; quantity: number }[]) => api.put(`/inventory/assemblies/${id}`, { parts }),
+  makeProduct: (id: string, data: Record<string, any>) => api.post(`/inventory/assemblies/${id}/make`, data),
+  getBuyList: () => api.get('/inventory/buy-list'),
+  addToBuyList: (lines: { skuId: string; project?: string; quantity: number }[]) => api.post('/inventory/buy-list', { lines }),
+  setBuyQuantity: (id: string, quantity: number) => api.patch(`/inventory/buy-list/${id}`, { quantity }),
+  removeFromBuyList: (id: string) => api.post(`/inventory/buy-list/${id}/remove`),
+  clearBuyList: () => api.post('/inventory/buy-list/clear'),
+  updateWarehouse: (id: string, data: any) => api.patch(`/inventory/warehouses/${id}`, data),
   recordMovement: (data: any) => api.post('/inventory/movements', data),
   getReorderAlerts: () => api.get('/inventory/reorder-alerts'),
   getWarehouses: () => api.get('/inventory/warehouses'),
@@ -1724,14 +1749,10 @@ export const inventoryApi = {
   getProjectStockSummary: () => api.get('/inventory/project-stock/summary'),
   createProjectStock: (data: any) => api.post('/inventory/project-stock', data),
   createProjectStockPosition: (data: any) => api.post('/inventory/project-stock', data),
-  recordComponentPurchase: (data: any) =>
-    api.post('/inventory/project-stock/atomic-purchase', data),
   updateProjectStock: (id: string, data: any) => api.patch(`/inventory/project-stock/${id}`, data),
   updateProjectStockPosition: (id: string, data: any) => api.patch(`/inventory/project-stock/${id}`, data),
   deleteProjectStock: (id: string) => api.delete(`/inventory/project-stock/${id}`),
   deleteProjectStockPosition: (id: string) => api.delete(`/inventory/project-stock/${id}`),
-  recordProjectStockPurchase: (id: string, data: any) =>
-    api.post(`/inventory/project-stock/${id}/purchase`, data),
   bulkImportProjectStock: (rows: any[]) => api.post('/inventory/project-stock/bulk', { rows }),
   // No defaults: the caller must pass the typed company phrase and the user's current password
   clearAll: (confirmPhrase: string, password: string) =>
@@ -1745,11 +1766,13 @@ export const inventoryApi = {
     return api.post('/inventory/purchase-documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
   getSupplierPurchases: (supplierId: string) => api.get(`/inventory/suppliers/${supplierId}/purchases`),
-  recordSupplierPurchase: (supplierId: string, data: any) => api.post(`/inventory/suppliers/${supplierId}/purchase`, data),
   getPurchaseBills: (params?: Record<string, any>) => api.get('/inventory/purchase-bills', { params }),
   getPurchaseBill: (id: string) => api.get(`/inventory/purchase-bills/${id}`),
   createPurchaseBill: (data: any) => api.post('/inventory/purchase-bills', data),
-  deletePurchaseBill: (id: string) => api.delete(`/inventory/purchase-bills/${id}`),
+  updatePurchaseBill: (id: string, data: any) => api.patch(`/inventory/purchase-bills/${id}`, data),
+  cancelPurchaseBill: (id: string, reason?: string) => api.post(`/inventory/purchase-bills/${id}/cancel`, { reason }),
+  checkBillPayment: (id: string, paid: boolean) => api.post(`/inventory/purchase-bills/${id}/payment-check`, { paid }),
+  getBillFormData: () => api.get('/inventory/purchase-bills/form-data'),
   bulkEditComponents: (data: {
     items?: Array<{ id: string; skuId?: string; updates: Record<string, any> }>;
     ids?: string[];
@@ -1841,6 +1864,7 @@ export const invoicesApi = {
 
 // ─── Company Branding & Settings ───────────────────────────────────────────────
 export const brandingApi = {
+  saveBusiness: (data: { businessTypes: string[]; hiddenPages: string[] }) => api.put('/settings/business', data),
   get: (tenantId?: string) => api.get('/settings/branding', { params: tenantId ? { tenantId } : undefined }),
   update: (data: {
     companyDisplayName?: string;
@@ -1974,6 +1998,87 @@ export const auditApi = {
 };
 
 // ─── Daily Activities ─────────────────────────────────────────────────────────
+export const projectsApi = {
+  list: () => api.get('/projects'),
+  options: () => api.get('/projects/options'),
+  people: () => api.get('/projects/people'),
+  get: (id: string) => api.get(`/projects/${id}`),
+  create: (data: any) => api.post('/projects', data),
+  update: (id: string, data: any) => api.patch(`/projects/${id}`, data),
+  archive: (id: string) => api.post(`/projects/${id}/archive`),
+  restore: (id: string) => api.post(`/projects/${id}/restore`),
+  merge: (id: string, intoId: string) => api.post(`/projects/${id}/merge`, { intoId }),
+  remove: (id: string) => api.delete(`/projects/${id}`),
+  link: (id: string, kind: string, number: string) => api.post(`/projects/${id}/documents`, { kind, number }),
+  unlink: (id: string, kind: string, documentId: string) => api.post(`/projects/${id}/documents/remove`, { kind, id: documentId }),
+  addTask: (id: string, data: any) => api.post(`/projects/${id}/tasks`, data),
+  updateTask: (id: string, taskId: string, data: any) => api.patch(`/projects/${id}/tasks/${taskId}`, data),
+  removeTask: (id: string, taskId: string) => api.delete(`/projects/${id}/tasks/${taskId}`),
+  /** Items and products to choose from */
+  items: () => api.get('/projects/items'),
+  parts: (id: string) => api.get(`/projects/${id}/parts`),
+  addParts: (id: string, lines: { skuId?: string; skuCode?: string; quantity: number; group?: string }[], mode: 'add' | 'set' = 'add') => api.post(`/projects/${id}/parts`, { lines, mode }),
+  addProduct: (id: string, data: { skuId: string; quantity: number; group?: string }) => api.post(`/projects/${id}/parts/from-product`, data),
+  copyParts: (id: string, fromId: string) => api.post(`/projects/${id}/parts/copy`, { fromId }),
+  changePart: (id: string, partId: string, data: { quantity?: number; group?: string }) => api.patch(`/projects/${id}/parts/${partId}`, data),
+  removeParts: (id: string, ids: string[]) => api.post(`/projects/${id}/parts/remove`, { ids }),
+  moveStock: (id: string, data: Record<string, any>) => api.post(`/projects/${id}/parts/stock`, data),
+  buyMissing: (id: string) => api.post(`/projects/${id}/parts/buy`),
+  templates: () => api.get('/projects/templates'),
+  saveTemplate: (data: { projectId?: string; name: string; replace?: boolean; type?: string; tasks?: { title: string; day: number | null }[] }) => api.post('/projects/templates', data),
+  removeTemplate: (templateId: string) => api.post(`/projects/templates/${templateId}/remove`),
+  useTemplate: (id: string, templateId: string) => api.post(`/projects/${id}/template`, { templateId }),
+  /** Invoices to make, what ends soon, open support requests */
+  toDo: () => api.get('/projects/to-do'),
+  moneyOverview: () => api.get('/projects/money'),
+  staffCosts: () => api.get('/projects/staff-costs'),
+  saveStaffCost: (data: { userId: string; perHour: number | null; fromDay: string }) => api.put('/projects/staff-costs', data),
+  money: (id: string) => api.get(`/projects/${id}/money`),
+  addCharges: (id: string, charges: Record<string, any>[]) => api.post(`/projects/${id}/charges`, { charges }),
+  changeCharge: (id: string, chargeId: string, data: Record<string, any>) => api.patch(`/projects/${id}/charges/${chargeId}`, data),
+  removeCharge: (id: string, chargeId: string) => api.post(`/projects/${id}/charges/${chargeId}/remove`),
+  chargeDone: (id: string, chargeId: string, done: boolean) => api.post(`/projects/${id}/charges/${chargeId}/done`, { done }),
+  chargeInvoiceValues: (id: string, chargeId: string, period: string) => api.get(`/projects/${id}/charges/${chargeId}/invoice`, { params: { period } }),
+  settleCharge: (id: string, chargeId: string, data: { period: string; invoiceId?: string; skip?: boolean }) => api.post(`/projects/${id}/charges/${chargeId}/invoice`, data),
+  unskipCharge: (id: string, chargeId: string, period: string) => api.post(`/projects/${id}/charges/${chargeId}/unskip`, { period }),
+  setChargeable: (id: string, entryId: string, chargeable: boolean) => api.patch(`/projects/${id}/hours/${entryId}`, { chargeable }),
+  support: (id: string) => api.get(`/projects/${id}/support`),
+  addRequest: (id: string, data: Record<string, any>) => api.post(`/projects/${id}/support`, data),
+  changeRequest: (id: string, requestId: string, data: Record<string, any>) => api.patch(`/projects/${id}/support/${requestId}`, data),
+  removeRequest: (id: string, requestId: string) => api.post(`/projects/${id}/support/${requestId}/remove`),
+  addRenewal: (id: string, data: Record<string, any>) => api.post(`/projects/${id}/renewals`, data),
+  changeRenewal: (id: string, renewalId: string, data: Record<string, any>) => api.patch(`/projects/${id}/renewals/${renewalId}`, data),
+  renew: (id: string, renewalId: string, data: { endDay: string; charge?: boolean }) => api.post(`/projects/${id}/renewals/${renewalId}/renew`, data),
+  removeRenewal: (id: string, renewalId: string) => api.post(`/projects/${id}/renewals/${renewalId}/remove`),
+  content: (id: string) => api.get(`/projects/${id}/content`),
+  addContent: (id: string, data: Record<string, any>) => api.post(`/projects/${id}/content`, data),
+  changeContent: (id: string, contentId: string, data: Record<string, any>) => api.patch(`/projects/${id}/content/${contentId}`, data),
+  removeContent: (id: string, contentId: string) => api.post(`/projects/${id}/content/${contentId}/remove`),
+  savePackage: (id: string, lines: { kind: string; perMonth: number }[]) => api.put(`/projects/${id}/package`, { lines }),
+  approvalLink: (id: string, action: 'make' | 'renew' | 'stop') => api.post(`/projects/${id}/approval-link${action === 'make' ? '' : `/${action}`}`),
+  report: (id: string, data: { month: string; note?: string }) => api.post(`/projects/${id}/report`, data, { responseType: 'blob' }),
+  campaigns: (id: string) => api.get(`/projects/${id}/campaigns`),
+  addCampaign: (id: string, data: Record<string, any>) => api.post(`/projects/${id}/campaigns`, data),
+  changeCampaign: (id: string, campaignId: string, data: Record<string, any>) => api.patch(`/projects/${id}/campaigns/${campaignId}`, data),
+  removeCampaign: (id: string, campaignId: string) => api.post(`/projects/${id}/campaigns/${campaignId}/remove`),
+  saveFigures: (id: string, rows: Record<string, any>[]) => api.post(`/projects/${id}/campaigns/figures`, { rows }),
+  removeFigure: (id: string, figureId: string) => api.post(`/projects/${id}/campaigns/figures/${figureId}/remove`),
+  files: (id: string) => api.get(`/projects/${id}/files`),
+  addFile: (id: string, file: File, contentId?: string) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/projects/${id}/files`, fd, { params: contentId ? { contentId } : undefined, headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  removeFile: (id: string, fileId: string) => api.post(`/projects/${id}/files/${fileId}/remove`),
+};
+
+/** The customer's approval page. The secret in the link is the only key. */
+export const publicApprovalApi = {
+  page: (token: string) => api.get(`/public-approval/${encodeURIComponent(token)}`),
+  file: (token: string, fileId: string) => fetchPrivateFile(`/public-approval/${encodeURIComponent(token)}/files/${fileId}`),
+  answer: (token: string, contentId: string, data: { answer: 'approve' | 'change'; name: string; note?: string }) => api.post(`/public-approval/${encodeURIComponent(token)}/${contentId}`, data),
+};
+
 export const activitiesApi = {
   listProjects: () => api.get('/activities/projects'),
   createProject: (data: { name: string; description?: string; status?: string }) =>
@@ -1991,7 +2096,7 @@ export const activitiesApi = {
     api.get('/activities/entries', {
       params: { ...params, mine: params.mine === undefined ? undefined : String(params.mine) },
     }),
-  createEntry: (projectId: string, data: { workDone: string; hours: number; status?: string; remarks?: string }) =>
+  createEntry: (projectId: string, data: { workDone: string; hours: number; status?: string; remarks?: string; chargeable?: boolean; requestId?: string }) =>
     api.post(`/activities/projects/${projectId}/entries`, data),
   /** Your own row for today in your own folder; the project is optional. */
   createMyEntry: (data: { workDone: string; hours: number; status?: string; remarks?: string; projectId?: string }) =>

@@ -57,6 +57,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             slug: true,
             status: true,
             trialEndsAt: true,
+            businessTypes: true,
+            hiddenPages: true,
             logoUrl: true,
             currency: true,
             deletedAt: true,

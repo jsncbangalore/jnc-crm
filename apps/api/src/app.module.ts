@@ -28,6 +28,7 @@ import { QuotationsModule } from './quotations/quotations.module';
 import { BackupModule } from './backup/backup.module';
 import { SettingsModule } from './settings/settings.module';
 import { ActivitiesModule } from './activities/activities.module';
+import { ProjectsModule } from './projects/projects.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAuditModule } from './platform/platform-audit.module';
 import { LedgerModule } from './ledger/ledger.module';
@@ -62,6 +63,7 @@ import { ClientErrorsController } from './common/client-errors.controller';
     BackupModule,
     SettingsModule,
     ActivitiesModule,
+    ProjectsModule,
     PlatformModule,
     PlatformAuditModule,
     LedgerModule,

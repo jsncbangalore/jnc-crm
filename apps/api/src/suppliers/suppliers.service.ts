@@ -83,6 +83,12 @@ export class CreateSupplierDto {
   @Max(365)
   leadTimeDays?: number;
 
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(365)
+  paymentTermsDays?: number;
+
   @CleanPan()
   @TrimString()
   @IsString()
@@ -165,6 +171,12 @@ export class UpdateSupplierDto {
   @Max(365)
   leadTimeDays?: number;
 
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Max(365)
+  paymentTermsDays?: number;
+
   @CleanPan()
   @TrimString()
   @IsString()
@@ -215,6 +227,8 @@ export class SuppliersService {
         gstin: dto.gstin,
         address: dto.address,
         city: dto.city,
+        state: dto.state,
+        paymentTermsDays: dto.paymentTermsDays,
         // 0 is a valid lead time (ex-stock); only a missing value defaults to 7
         leadTimeDays: dto.leadTimeDays !== undefined && dto.leadTimeDays !== null ? Number(dto.leadTimeDays) : 7,
         notes: dto.notes,

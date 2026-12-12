@@ -19,6 +19,7 @@ import { isPlatformOwner } from '../auth/roles';
 import { normalizeToE164, comparePhoneNumbers } from '../common/shared-validation';
 import { DocumentSeriesService, getIndianFinancialYearCode } from '../common/document-series.service';
 import { ROLE_CANONICAL_MAP } from '../auth/data-visibility';
+import { checkProjectId } from '../projects/project-link.util';
 
 @Injectable()
 export class LeadsService {
@@ -259,6 +260,7 @@ export class LeadsService {
         leadNumber,
         source: dto.source || 'manual',
         status: 'new',
+        projectId: await checkProjectId(this.prisma, tenantId, dto.projectId),
         customerName: stripAllHtml(dto.customerName) || 'Lead',
         customerPhone: normPhone || stripAllHtml(dto.customerPhone) || '',
         customerEmail: stripAllHtml(dto.customerEmail),
@@ -617,6 +619,7 @@ export class LeadsService {
     const updated = await this.prisma.lead.update({
       where: { id },
       data: {
+        projectId: await checkProjectId(this.prisma, tenantId, dto.projectId),
         ...(dto.customerName !== undefined ? { customerName: dto.customerName } : {}),
         ...(dto.customerPhone !== undefined ? { customerPhone: phoneToSave } : {}),
         ...(dto.customerEmail !== undefined ? { customerEmail: dto.customerEmail || null } : {}),

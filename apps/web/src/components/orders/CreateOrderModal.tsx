@@ -3,6 +3,8 @@
  * FormField validation layer, and live totals calculation.
  * -------------------------------------------------------------------------- */
 
+import { ProjectSelect } from '../projects/ProjectSelect';
+import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect, useRef } from 'react';
 import { ShoppingCart, Plus, Trash2, AlertCircle } from 'lucide-react';
 import { ordersApi, inventoryApi } from '../../services/api';
@@ -69,6 +71,7 @@ export default function CreateOrderModal({
   const [customerEmail, setCustomerEmail] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [notes, setNotes] = useState('');
+  const [projectId, setProjectId] = useState('');
 
   const [lines, setLines] = useState<OrderLineItem[]>([{ ...DEFAULT_LINE }]);
   const [submitting, setSubmitting] = useState(false);
@@ -90,6 +93,7 @@ export default function CreateOrderModal({
     setCustomerEmail('');
     setShippingAddress('');
     setNotes('');
+    setProjectId('');
     setLines([{ ...DEFAULT_LINE }]);
     setErrors({});
     setTouched({});
@@ -205,6 +209,7 @@ export default function CreateOrderModal({
       setSubmitting(true);
       const payload = {
         customerId: customerId || undefined,
+        projectId: projectId || undefined,
         customerName: sanitizeText(customerName),
         customerPhone: customerPhone.trim(),
         customerEmail: customerEmail.trim() || undefined,
@@ -382,6 +387,11 @@ export default function CreateOrderModal({
             maxLength={300}
           />
         </div>
+
+        {PROJECTS_ON && <div>
+          <label htmlFor="orderProject" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Project (optional)</label>
+          <ProjectSelect id="orderProject" value={projectId} onChange={setProjectId} className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 outline-none focus:border-crm-blue dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-white" />
+        </div>}
 
         {/* Line Items */}
         <div className="pt-2">

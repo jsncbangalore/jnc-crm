@@ -6,6 +6,7 @@ import {
   ChevronUp, Check, X, Info, Zap, ArrowRight, Activity, Send
 } from 'lucide-react';
 import { mailAccountsApi } from '../services/api';
+import { askConfirm } from '../components/common/ConfirmDialog';
 import { MailAccount, DomainHealthResult } from '../types';
 
 export default function MailAccountsPage() {
@@ -267,7 +268,7 @@ export default function MailAccountsPage() {
   };
 
   const handleDeleteAccount = async (id: string, accEmail: string) => {
-    if (!window.confirm(`Are you sure you want to remove mail account for ${accEmail}?`)) return;
+    if (!(await askConfirm({ title: 'Remove this mail account?', text: accEmail, yes: 'Remove account', danger: true }))) return;
 
     try {
       await mailAccountsApi.delete(id);

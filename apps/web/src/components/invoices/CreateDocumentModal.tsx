@@ -1,4 +1,7 @@
+import { ProjectSelect } from '../projects/ProjectSelect';
+import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect, useRef } from 'react';
+import { GstinInput } from '../common/GstinInput';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -8,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DocumentType, Invoice } from '../../types';
 import { invoicesApi, inventoryApi, companiesApi, paymentsApi, bankAccountsApi, notificationsApi } from '../../services/api';
+import { withStockConfirm } from '../inventory/inventoryUi';
 import CustomerSelectWithModal, { CustomerData } from '../common/CustomerSelectWithModal';
 import { numberToIndianWords } from './InvoiceModal';
 import { validateLutStatus } from '../../utils/lut-validator';
@@ -68,10 +72,12 @@ export const calculateDueDateFromTerms = (terms: string, docDate: string): strin
   return due.toISOString().split('T')[0];
 };
 
-/** Starting values for a new document made from a sales order (e.g. from Create Shipment). */
+/** Starting values for a new document made from a sales order (e.g. from Create Shipment) or for a project. */
 export interface DocumentPrefill {
   docType: 'tax_invoice' | 'delivery_challan';
-  orderId: string;
+  orderId?: string;
+  quotationId?: string;
+  projectId?: string;
   customerId?: string | null;
   customerName?: string;
   customerPhone?: string;
@@ -124,6 +130,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const [adminNotifiedMsg, setAdminNotifiedMsg] = useState<string | null>(null);
   const [docType, setDocType] = useState<DocumentType>('tax_invoice');
   const [loadingNumber, setLoadingNumber] = useState(false);
+  /** null = the usual choice for this kind of document */
+  const [moveStockChoice, setMoveStockChoice] = useState<boolean | null>(null);
   const [isManualNumber, setIsManualNumber] = useState(false);
   // Read inside fetchNextNumber: a slow auto-number reply must never overwrite a number typed with Manual Override.
   const isManualNumberRef = useRef(false);
@@ -164,6 +172,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const [poDate, setPoDate] = useState('');
   const [buyerOrderNo, setBuyerOrderNo] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
+  const [projectId, setProjectId] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Due on Receipt / Immediate');
   const [isCustomPaymentTerms, setIsCustomPaymentTerms] = useState(false);
   const paymentTermsInputRef = useRef<HTMLInputElement>(null);
@@ -198,7 +207,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerGstin, setCustomerGstin] = useState('');
-  const customerGstinInputRef = useRef<HTMLInputElement>(null);
+  const customerGstinInputRef = useRef<HTMLDivElement>(null);
   const [customerState, setCustomerState] = useState('Karnataka');
   const [billingAddress, setBillingAddress] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -252,6 +261,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         setPoDate(editInvoice.poDate ? new Date(editInvoice.poDate).toISOString().split('T')[0] : '');
         setBuyerOrderNo(editInvoice.buyerOrderNo || '');
         setReferenceNo(editInvoice.referenceNo || '');
+        setProjectId(editInvoice.projectId || '');
         const terms = editInvoice.paymentTerms || '';
         setPaymentTerms(terms);
         setIsCustomPaymentTerms(!!terms && !PAYMENT_TERMS_OPTIONS.includes(terms));
@@ -287,6 +297,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           );
         }
       } else {
+        setProjectId('');
         if (prefill) setDocType(prefill.docType);
         fetchNextNumber(prefill ? prefill.docType : docType);
         setLutBondNo('');
@@ -312,6 +323,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         setAdvanceAdjusted(0);
         setAdvanceRef('');
         setNotes('');
+        setMoveStockChoice(null);
         setLines([
           {
             id: '1',
@@ -325,6 +337,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         ]);
         if (prefill) {
           setCustomerId(prefill.customerId || null);
+          if (prefill.projectId) setProjectId(prefill.projectId);
           setCustomerName(prefill.customerName || '');
           setCustomerPhone(prefill.customerPhone || '');
           setCustomerEmail(prefill.customerEmail || '');
@@ -457,7 +470,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   // Select SKU preset
   const handleSelectSku = (id: string, skuId: string) => {
     const sku = skus.find((s) => s.id === skuId);
-    if (!sku) return;
+    if (!sku) return setLines(lines.map((l) => (l.id === id ? { ...l, skuId: undefined } : l)));
     setLines(
       lines.map((l) => {
         if (l.id !== id) return l;
@@ -465,9 +478,10 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           ...l,
           skuId: sku.id,
           description: sku.name,
-          hsnCode: sku.hsnCode || '85312000',
+          hsnCode: sku.hsnCode || '',
+          unit: sku.unit || l.unit,
           unitPrice: sku.unitPrice ? sku.unitPrice : '',
-          taxRate: sku.taxRate || 18,
+          taxRate: sku.taxRate ?? 18,
         };
       })
     );
@@ -479,6 +493,10 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
   const isSEZ = docType === 'sez_invoice';
   const isDC = docType === 'delivery_challan';
   const isProforma = docType === 'proforma_invoice';
+  // An order takes its own stock when it is dispatched. Without an order, this document can do it.
+  const movesStock = !editInvoice && !prefill?.orderId && (docType === 'tax_invoice' || isSEZ || isDC || isCreditNote);
+  const hasStockLines = movesStock && lines.some((l) => l.skuId && !(skus.find((s) => s.id === l.skuId) as any)?.isService);
+  const moveStock = hasStockLines && (moveStockChoice ?? (docType === 'tax_invoice' || isSEZ));
   // Issued documents are already in the books: items and amounts are locked, only details can be corrected
   const itemsLocked = Boolean(editInvoice) && !isProforma && !isDC && !isPO;
   const lutStatus = validateLutStatus(lutBondNo, lutValidity, invoiceDate);
@@ -679,6 +697,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
       payload = {
         docType,
         orderId: !editInvoice && prefill ? prefill.orderId : undefined,
+        quotationId: !editInvoice && prefill && ['tax_invoice', 'sez_invoice'].includes(docType) ? prefill.quotationId : undefined,
         invoiceNumber: invoiceNumber.trim(),
         isManualNumber: isManualNumber || undefined,
         invoiceDate,
@@ -686,6 +705,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         poDate: poDate || undefined,
         buyerOrderNo: buyerOrderNo.trim() || undefined,
         referenceNo: referenceNo.trim() || undefined,
+        projectId: projectId || undefined,
         paymentTerms: paymentTerms.trim(),
         paymentStatus: derivedPaymentStatus,
         applyAdvance: isCreditNote ? false : applyAdvance,
@@ -736,6 +756,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
           poDate,
           buyerOrderNo: buyerOrderNo.trim(),
           referenceNo: referenceNo.trim(),
+          projectId: projectId !== (editInvoice.projectId || '') ? projectId : undefined,
           customerEmail: customerEmail.trim(),
           customerGstin: customerGstin.trim(),
           notes: notes.trim(),
@@ -747,7 +768,8 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         const res = await invoicesApi.update(editInvoice.id, changes);
         data = res.data;
       } else {
-        const res = await invoicesApi.createDirect(payload);
+        const res = await withStockConfirm((extra) => invoicesApi.createDirect({ ...payload, moveStock: moveStock || undefined, ...extra }));
+        if (!res) return; // not enough stock, and the administrator chose not to go on
         data = res.data;
       }
       onCreated(data);
@@ -994,6 +1016,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   onClick={() => {
                     if (editInvoice) return;
                     setDocType(t.id as DocumentType);
+                    setMoveStockChoice(null);
                     fetchNextNumber(t.id as DocumentType);
                   }}
                   className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -1200,6 +1223,11 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                   title={isCreditNote && editInvoice ? 'The original invoice of a saved credit note cannot be changed' : undefined}
                 />
               </div>
+
+              {PROJECTS_ON && <div>
+                <label className="label" htmlFor="docProject">Project (optional)</label>
+                <ProjectSelect id="docProject" value={projectId} onChange={setProjectId} emptyLabel={!editInvoice && prefill?.orderId ? 'Same as the order' : 'No project'} className="input text-xs" />
+              </div>}
 
               {isPO && (
                 <div className="sm:col-span-3">
@@ -1441,58 +1469,26 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                 <label className="label">
                   GST Number (GSTIN) <span className="text-[10px] text-slate-400 font-normal">(Optional for unregistered / B2C)</span>
                 </label>
-                <input
+                <GstinInput
                   ref={customerGstinInputRef}
-                  type="text"
-                  name="cust_company_gstin"
                   id="customerGstinInput"
-                  autoComplete="one-time-code"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-form-type="other"
+                  label="GST Number (GSTIN)"
                   className={`input text-xs font-mono uppercase ${
                     fieldErrors.customerGstin ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : ''
                   }`}
+                  invalid={Boolean(fieldErrors.customerGstin)}
                   placeholder="Enter 15 letters and digits, for example 29AAAAA0000A1ZY"
+                  clean={cleanGstin}
                   value={customerGstin}
-                  onChange={(e) => {
-                    const val = cleanGstin(e.target.value);
+                  onChange={(val) => {
                     setCustomerGstin(val);
-                    if (val.trim()) {
-                      const res = validateGstin(val);
-                      if (!res.valid) {
-                        setFieldErrors((prev) => ({ ...prev, customerGstin: res.error || 'Invalid GSTIN' }));
-                      } else {
-                        setFieldErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.customerGstin;
-                          return copy;
-                        });
-                      }
-                    } else {
-                      setFieldErrors((prev) => {
-                        const copy = { ...prev };
-                        delete copy.customerGstin;
-                        return copy;
-                      });
-                    }
-                  }}
-                  onPaste={(e) => {
-                    e.preventDefault();
-                    const val = cleanGstin(e.clipboardData.getData('text'));
-                    setCustomerGstin(val);
-                    if (val.trim()) {
-                      const res = validateGstin(val);
-                      if (!res.valid) {
-                        setFieldErrors((prev) => ({ ...prev, customerGstin: res.error || 'Invalid GSTIN' }));
-                      } else {
-                        setFieldErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.customerGstin;
-                          return copy;
-                        });
-                      }
-                    }
+                    const res = val ? validateGstin(val) : null;
+                    setFieldErrors((prev) => {
+                      const copy = { ...prev };
+                      if (res && !res.valid) copy.customerGstin = res.error || 'Invalid GSTIN';
+                      else delete copy.customerGstin;
+                      return copy;
+                    });
                   }}
                 />
                 {fieldErrors.customerGstin && (
@@ -1595,6 +1591,16 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                       </button>
                     )}
                   </div>
+
+                  {!itemsLocked && skus.length > 0 && (
+                    <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-400">
+                      Item from inventory (optional)
+                      <select className="input mt-1 w-full text-xs font-normal" value={line.skuId || ''} onChange={(e) => handleSelectSku(line.id, e.target.value)}>
+                        <option value="">Not from inventory</option>
+                        {skus.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.skuCode})</option>)}
+                      </select>
+                    </label>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                     {/* Description (Multi-line friendly) */}
@@ -1708,6 +1714,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                           <option value="28">28%</option>
                           <option value="5">5%</option>
                           <option value="0">0% (Exempt / Nil)</option>
+                          {![0, 5, 12, 18, 28].includes(Number(line.taxRate)) && <option value={line.taxRate}>{line.taxRate}%</option>}
                         </select>
                       </div>
                     )}
@@ -1716,6 +1723,18 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               ))}
             </fieldset>
           </div>
+
+          {hasStockLines && (
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 dark:border-[#2A3042] dark:bg-[#141722] dark:text-slate-200">
+              <input type="checkbox" checked={moveStock} onChange={(e) => setMoveStockChoice(e.target.checked)} className="mt-0.5" />
+              <span>
+                <strong>{isCreditNote ? 'Put the goods back in stock' : 'Reduce stock'}</strong>
+                <span className="block text-slate-600 dark:text-slate-400">
+                  {isCreditNote ? 'Tick this when the customer returned the goods.' : isDC ? 'Tick this when the goods leave with this challan. Then untick it on the invoice.' : 'Untick this if the goods already left with a delivery challan.'}
+                </span>
+              </span>
+            </label>
+          )}
 
           {/* 5. CONSOLIDATED PAYMENT RECEIVED SECTION */}
           {editInvoice && !isDC && (

@@ -5,7 +5,7 @@ import { Search, Plus, Phone, Mail, X, Edit3, Trash2, Building2, Clock, MapPin, 
 import { suppliersApi, inventoryApi } from '../services/api';
 import { Supplier } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import SupplierPurchaseModal from '../components/inventory/SupplierPurchaseModal';
+import { BillFormModal } from '../components/inventory/BillFormModal';
 import FormField, { filterPhoneInput, filterGstinInput, filterIntegerInput, filterTextOnlyInput } from '../components/common/FormField';
 import {
   validatePersonOrCompanyName,
@@ -296,6 +296,7 @@ export default function SuppliersPage() {
                           city: sup.city || '',
                           address: sup.address || '',
                           leadTimeDays: sup.leadTimeDays || 7,
+                          paymentTermsDays: sup.paymentTermsDays ?? null,
                           notes: sup.notes || '',
                           isActive: sup.isActive,
                         })
@@ -540,7 +541,7 @@ export default function SuppliersPage() {
                     error={addTouched.email ? addErrors.email : null}
                     maxLength={254}
                   />
-                  <FormField
+                  <FormField autoComplete="off" name="gstin"
                     id="new-supplier-gstin"
                     label="GSTIN / Tax ID"
                     placeholder="Enter 15 letters and digits, for example 29AAAAA0000A1ZY"
@@ -720,7 +721,7 @@ export default function SuppliersPage() {
                   />
                 </div>
 
-                <FormField
+                <FormField autoComplete="off" name="gstin"
                   id="edit-supplier-gstin"
                   label="GSTIN / Tax ID"
                   placeholder="29ABCDE1234F1Z5"
@@ -801,6 +802,23 @@ export default function SuppliersPage() {
                       });
                     }}
                     error={leadTimeError || undefined}
+                    min={0}
+                    max={365}
+                  />
+                  <FormField
+                    id="edit-supplier-terms"
+                    label="Pay within (days)"
+                    type="number"
+                    inputMode="numeric"
+                    placeholder="Not set"
+                    value={editingSupplier.paymentTermsDays ?? ''}
+                    onChange={(e) => {
+                      const clean = filterIntegerInput(e.target.value);
+                      setEditingSupplier({
+                        ...editingSupplier,
+                        paymentTermsDays: clean === '' ? null : Math.min(parseInt(clean, 10), 365),
+                      });
+                    }}
                     min={0}
                     max={365}
                   />
@@ -900,10 +918,11 @@ export default function SuppliersPage() {
       {/* ─── SUPPLIER PURCHASE MODAL ─────────────────────────────────────── */}
       <AnimatePresence>
         {purchaseSupplier && (
-          <SupplierPurchaseModal
-            supplier={purchaseSupplier}
+          <BillFormModal
+            isOpen
+            prefill={{ supplierId: purchaseSupplier.id }}
             onClose={() => setPurchaseSupplier(null)}
-            onSuccess={() => {
+            onSaved={() => {
               // Invalidate cached history for this supplier so it reloads
               setPurchaseHistory(prev => {
                 const next = { ...prev };

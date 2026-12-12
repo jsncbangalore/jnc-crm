@@ -540,7 +540,7 @@ function CreateCustomerModal({
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 GSTIN (Optional)
               </label>
-              <input
+              <input autoComplete="off" name="gstin"
                 type="text"
                 placeholder="Enter 15 letters and digits, for example 29AAAAA0000A1ZY"
                 maxLength={15}

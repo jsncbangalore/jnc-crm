@@ -12,7 +12,11 @@ import {
   IsNumber,
   IsEmail,
   MaxLength,
+  IsArray,
+  ArrayUnique,
+  IsIn,
 } from 'class-validator';
+import { BUSINESS_TYPES, HIDEABLE_PAGES } from '../../common/tenant-provisioning';
 import {
   SanitizeText,
   TrimString,
@@ -395,4 +399,16 @@ export class UpdateWebFormSettingsDto {
   @IsOptional()
   @IsBoolean()
   isEnabled?: boolean;
+}
+
+export class BusinessSettingsDto {
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(BUSINESS_TYPES, { each: true })
+  businessTypes!: string[];
+
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(HIDEABLE_PAGES, { each: true })
+  hiddenPages!: string[];
 }

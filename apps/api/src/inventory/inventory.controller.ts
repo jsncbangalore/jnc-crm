@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query, Res, UseGuards, UseInterceptors, UploadedFile, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, Res, UseGuards, UseInterceptors, UploadedFile, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PageAccess } from '../auth/page-access.decorator';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
@@ -29,13 +29,17 @@ import {
   AssignProjectStockDto,
   BulkImportProjectStockDto,
   AllocateProjectStockDto,
-  CreatePurchaseBillDto,
   BulkEditComponentsDto,
   RecordPurchaseDto,
   RecordProjectStockPurchaseDto,
   RecordComponentPurchaseDto,
   ClearAllInventoryDto,
 } from './dto/inventory.dto';
+import { SaveBillDto, CancelBillDto, CheckBillPaymentDto } from './dto/bill.dto';
+import { BillsService } from './bills.service';
+import { ItemsService } from './items.service';
+import { ProductsService } from './products.service';
+import { AddToBuyListDto, BulkItemsDto, BuyQuantityDto, MakeProductDto, PhotoDto, ResolveStockCheckDto, SavePartsDto, StockActionDto, UpdateWarehouseDto } from './dto/item.dto';
 import * as Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { Response } from 'express';
@@ -48,7 +52,106 @@ import * as crypto from 'crypto';
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @PageAccess('inventory')
 export class InventoryController {
-  constructor(private inventoryService: InventoryService) {}
+  constructor(
+    private inventoryService: InventoryService,
+    private billsService: BillsService,
+    private itemsService: ItemsService,
+    private productsService: ProductsService,
+  ) {}
+
+  // ─── Inventory page ─────────────────────────────────────────────────────────
+
+  @Get('items')
+  listItems(@CurrentUser() user: ScopedUser, @Query() query: any) {
+    return this.itemsService.list(user, query);
+  }
+
+  @Post('items/bulk')
+  bulkItems(@Body() body: BulkItemsDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.bulk(body, user);
+  }
+
+  @Get('items/:id')
+  getItem(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.get(id, user);
+  }
+
+  @Delete('items/:id')
+  removeItem(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.remove(id, user);
+  }
+
+  @Patch('items/:id/photo')
+  setItemPhoto(@Param('id') id: string, @Body() body: PhotoDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.setPhoto(id, body.data, user);
+  }
+
+  // Products: items with a parts list
+
+  @Get('assemblies')
+  listAssemblies(@CurrentUser() user: ScopedUser) {
+    return this.productsService.list(user);
+  }
+
+  @Put('assemblies/:id')
+  saveAssembly(@Param('id') id: string, @Body() body: SavePartsDto, @CurrentUser() user: ScopedUser) {
+    return this.productsService.saveParts(id, body, user);
+  }
+
+  @Post('assemblies/:id/make')
+  makeAssembly(@Param('id') id: string, @Body() body: MakeProductDto, @CurrentUser() user: ScopedUser) {
+    return this.productsService.make(id, body, user);
+  }
+
+  @Post('stock-actions')
+  stockAction(@Body() body: StockActionDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.act(body, user);
+  }
+
+  @Get('history')
+  getHistory(@CurrentUser() user: ScopedUser, @Query() query: any) {
+    return this.itemsService.movements(user, query);
+  }
+
+  @Get('stock-checks')
+  getStockChecks(@CurrentUser() user: ScopedUser) {
+    return this.itemsService.checks(user);
+  }
+
+  @Post('stock-checks/:id')
+  resolveStockCheck(@Param('id') id: string, @Body() body: ResolveStockCheckDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.resolveCheck(id, body.quantity, user);
+  }
+
+  @Get('buy-list')
+  getBuyList(@CurrentUser() user: ScopedUser) {
+    return this.itemsService.buyList(user);
+  }
+
+  @Post('buy-list')
+  addToBuyList(@Body() body: AddToBuyListDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.addToBuyList(body, user);
+  }
+
+  @Patch('buy-list/:id')
+  setBuyQuantity(@Param('id') id: string, @Body() body: BuyQuantityDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.setBuyQuantity(id, body.quantity, user);
+  }
+
+  @Post('buy-list/clear')
+  clearBuyList(@CurrentUser() user: ScopedUser) {
+    return this.itemsService.removeFromBuyList(user);
+  }
+
+  @Post('buy-list/:id/remove')
+  removeFromBuyList(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.removeFromBuyList(user, id);
+  }
+
+  @Patch('warehouses/:id')
+  updateWarehouse(@Param('id') id: string, @Body() body: UpdateWarehouseDto, @CurrentUser() user: ScopedUser) {
+    return this.itemsService.updateWarehouse(id, body, user);
+  }
 
   @Get('stock')
   getStockLevels(
@@ -127,7 +230,7 @@ export class InventoryController {
 
   @Delete('skus/:id')
   deleteSku(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
-    return this.inventoryService.deleteSku(id, user);
+    return this.itemsService.remove(id, user);
   }
 
   @Post('skus/bulk-delete')
@@ -431,7 +534,7 @@ export class InventoryController {
     @Body() body: RecordProjectStockPurchaseDto,
     @CurrentUser() user: ScopedUser,
   ) {
-    return this.inventoryService.recordProjectStockPurchase(id, body, user);
+    return this.billsService.projectPurchase(id, body, user);
   }
 
   @Post('project-stock/atomic-purchase')
@@ -440,7 +543,7 @@ export class InventoryController {
     @Body() body: RecordComponentPurchaseDto,
     @CurrentUser() user: ScopedUser,
   ) {
-    return this.inventoryService.recordComponentPurchase(body, user);
+    return this.billsService.componentPurchase(body, user);
   }
 
   @Delete('project-stock/:id')
@@ -513,26 +616,8 @@ export class InventoryController {
   ) {
     if (!file) throw new BadRequestException('File is required');
 
-    validateUploadedFile(file, 'purchase_document', 10 * 1024 * 1024);
-
-    const tenantId = requireTenantId(user);
-    const tenantDir = path.resolve(process.cwd(), '../../purchase-documents', tenantId);
-    if (!fs.existsSync(tenantDir)) fs.mkdirSync(tenantDir, { recursive: true });
-
-    const ext = path.extname(file.originalname).toLowerCase();
-    const randomName = `${crypto.randomUUID()}${ext}`;
-    const destinationPath = path.resolve(tenantDir, randomName);
-
-    fs.writeFileSync(destinationPath, file.buffer);
-
-    const fileUrl = `/api/v1/inventory/purchase-documents/${tenantId}/${randomName}`;
-    return {
-      success: true,
-      url: fileUrl,
-      filename: randomName,
-      tenantId,
-      originalName: file.originalname,
-    };
+    // Kept in the database: the live server's disk is wiped on every restart
+    return this.billsService.saveDocument(file, user);
   }
 
 
@@ -572,7 +657,7 @@ export class InventoryController {
     return this.serveSafeTenantDoc(tenantId, filename, user, res);
   }
 
-  private serveSafeTenantDoc(
+  private async serveSafeTenantDoc(
     targetTenantId: string,
     filename: string,
     user: ScopedUser,
@@ -596,6 +681,18 @@ export class InventoryController {
       throw new ForbiddenException('Access denied to cross-tenant documents.');
     }
 
+    const stored = await this.billsService.findDocument(targetTenantId, filename);
+    if (stored) {
+      res.setHeader('Content-Type', stored.mimeType);
+      res.setHeader('Content-Disposition', stored.mimeType.startsWith('image/') ? 'inline' : `attachment; filename="${stored.filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.send(stored.data);
+    }
+
+    // Files saved on disk by older versions
     const possibleDirs = [
       path.resolve(process.cwd(), '../../purchase-documents', targetTenantId),
       path.resolve(process.cwd(), '../purchase-documents', targetTenantId),
@@ -650,7 +747,7 @@ export class InventoryController {
     @Body() body: RecordPurchaseDto,
     @CurrentUser() user: ScopedUser,
   ) {
-    return this.inventoryService.recordSupplierPurchase(supplierId, body as any, user);
+    return this.billsService.supplierPurchase(supplierId, body, user);
   }
 
   // ─── Purchase Bills & Soft Copies Repository ─────────────────────────────────
@@ -658,25 +755,50 @@ export class InventoryController {
   @Get('purchase-bills')
   @PageAccess('bills', 'purchase_bills')
   async getPurchaseBills(@CurrentUser() user: ScopedUser, @Query() query: any) {
-    return this.inventoryService.getPurchaseBills(user, query);
+    return this.billsService.list(user, query);
+  }
+
+  // The bill form also opens from the Inventory and Suppliers pages
+  @Get('purchase-bills/form-data')
+  @PageAccess('inventory', 'suppliers', 'bills', 'purchase_bills')
+  async getBillFormData(@CurrentUser() user: ScopedUser) {
+    return this.billsService.formData(user);
   }
 
   @Get('purchase-bills/:id')
   @PageAccess('bills', 'purchase_bills')
   async getPurchaseBill(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
-    return this.inventoryService.getPurchaseBill(id, user);
+    return this.billsService.get(id, user);
   }
 
   @Post('purchase-bills')
+  @PageAccess('inventory', 'suppliers', 'bills', 'purchase_bills')
+  async createPurchaseBill(@Body() body: SaveBillDto, @CurrentUser() user: ScopedUser) {
+    return this.billsService.create(body, user);
+  }
+
+  @Patch('purchase-bills/:id')
   @PageAccess('bills', 'purchase_bills')
-  async createPurchaseBill(@Body() body: CreatePurchaseBillDto, @CurrentUser() user: ScopedUser) {
-    return this.inventoryService.createPurchaseBill(body, user);
+  async updatePurchaseBill(@Param('id') id: string, @Body() body: SaveBillDto, @CurrentUser() user: ScopedUser) {
+    return this.billsService.update(id, body, user);
+  }
+
+  @Post('purchase-bills/:id/cancel')
+  @PageAccess('bills', 'purchase_bills')
+  async cancelPurchaseBill(@Param('id') id: string, @Body() body: CancelBillDto, @CurrentUser() user: ScopedUser) {
+    return this.billsService.cancel(id, body.reason, user);
+  }
+
+  @Post('purchase-bills/:id/payment-check')
+  @PageAccess('bills', 'purchase_bills')
+  async checkBillPayment(@Param('id') id: string, @Body() body: CheckBillPaymentDto, @CurrentUser() user: ScopedUser) {
+    return this.billsService.checkPayment(id, body.paid, user);
   }
 
   @Delete('purchase-bills/:id')
   @PageAccess('bills', 'purchase_bills')
   async deletePurchaseBill(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
-    return this.inventoryService.deletePurchaseBill(id, user);
+    return this.billsService.cancel(id, 'Bill deleted', user);
   }
 
 

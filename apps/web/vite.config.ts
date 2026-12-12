@@ -87,6 +87,14 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       {
+        // The PDF library uses this name only as a dummy base for reading relative links
+        name: 'pdfjs-neutral-base-url',
+        transform(code, id) {
+          if (!id.includes('pdfjs-dist') || !code.includes('example.com')) return null;
+          return { code: code.replaceAll('example.com', 'base.invalid'), map: null };
+        },
+      },
+      {
         name: 'validate-no-placeholder-domains',
         generateBundle(_, bundle) {
           if (!isDev && mode === 'production') {

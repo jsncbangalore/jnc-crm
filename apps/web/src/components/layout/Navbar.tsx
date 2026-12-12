@@ -22,6 +22,7 @@ import CreateLeadModal from '../leads/CreateLeadModal';
 import CreateQuotationModal from '../quotations/CreateQuotationModal';
 import DropdownPortal from '../common/DropdownPortal';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
+import { PROJECTS_ON } from '../../utils/business';
 import { useNavModel } from '../../hooks/useNavModel';
 import { LAYERS } from '../../constants/layers';
 import BrandLogo from '../common/BrandLogo';
@@ -266,7 +267,7 @@ export default function Navbar() {
           const seenMembers = new Set<string>();
           for (const p of projects) {
             if (String(p?.name || '').toLowerCase().includes(needle)) {
-              out.push({ title: p.name, to: `/daily-activities?project=${encodeURIComponent(p.id)}`, category: 'Project' });
+              out.push({ title: p.name, to: PROJECTS_ON ? `/projects/${encodeURIComponent(p.id)}` : `/daily-activities?project=${encodeURIComponent(p.id)}`, category: 'Project' });
             }
             for (const a of p?.assignments || []) {
               const u = a?.user;

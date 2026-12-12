@@ -32,6 +32,9 @@ import AuditLogsPage from './pages/AuditLogsPage';
 import MailAccountsPage from './pages/MailAccountsPage';
 import SharedCartPage from './pages/SharedCartPage';
 import DailyActivitiesPage from './pages/DailyActivitiesPage';
+import ProjectsPage from './pages/ProjectsPage';
+import { PROJECTS_ON } from './utils/business';
+import ApprovalPage from './pages/ApprovalPage';
 import LeadsAnalyticsPage from './pages/analytics/LeadsAnalyticsPage';
 import QuotesAnalyticsPage from './pages/analytics/QuotesAnalyticsPage';
 import OrdersAnalyticsPage from './pages/analytics/OrdersAnalyticsPage';
@@ -245,6 +248,7 @@ function AppRoutes() {
       <Route path="/quote-request" element={<PublicInquiryPage />} />
       <Route path="/cookies" element={<CookieConsentPage />} />
       <Route path="/cookie-policy" element={<CookieConsentPage />} />
+      {PROJECTS_ON && <Route path="/approve/:token" element={<ApprovalPage />} />}
       <Route path="/shared-cart" element={<SharedCartPage />} />
       <Route path="/cart-share" element={<SharedCartPage />} />
       <Route path="/cart" element={<SharedCartPage />} />
@@ -333,6 +337,9 @@ function AppRoutes() {
         <Route path="/platform/audit-logs" element={<PlatformOwnerGuard><PlatformAuditLogsPage /></PlatformOwnerGuard>} />
 
 
+        {!PROJECTS_ON && <Route path="/projects/*" element={<Navigate to="/daily-activities" replace />} />}
+        {PROJECTS_ON && <Route path="/projects" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
+        {PROJECTS_ON && <Route path="/projects/:id" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
         <Route path="/daily-activities" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><DailyActivitiesPage /></CrmRouteGuard></TeamPageGuard>} />
         {/* Settings hub: one place, inside the normal app layout */}
         <Route element={<SettingsLayout />}>

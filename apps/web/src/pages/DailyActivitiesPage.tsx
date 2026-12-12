@@ -51,6 +51,8 @@ type EarlierUpload = {
 // ─── Labels & styles ────────────────────────────────────────────────────────────
 
 const PROJECT_STATUS_COLORS: Record<string, string> = {
+  planned: 'bg-slate-200 dark:bg-slate-500/20 text-slate-800 dark:text-slate-200',
+  cancelled: 'bg-slate-200 dark:bg-slate-500/20 text-slate-800 dark:text-slate-200',
   active: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300',
   completed: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300',
   on_hold: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300',
@@ -279,7 +281,8 @@ export default function DailyActivitiesPage() {
 
   const isMemberOf = (p: Project) =>
     isManager || p.createdById === user?.id || (p.assignments || []).some((a) => a.userId === user?.id);
-  const canEnterIn = (p: Project) => canWrite && p.status !== 'completed' && isMemberOf(p);
+  const isClosed = (p: Project) => ['completed', 'cancelled'].includes(p.status);
+  const canEnterIn = (p: Project) => canWrite && !isClosed(p) && isMemberOf(p);
 
   // ─── Entry actions (your own rows, today only: the server enforces both) ───────
 
@@ -421,7 +424,7 @@ export default function DailyActivitiesPage() {
 
   const deleteProject = (p: Project) => {
     showConfirm(
-      `Delete project "${p.name}"? All of its daily entries and earlier uploads will be removed. This cannot be undone.`,
+      `Delete project "${p.name}"? Only a project with no hours, papers or stock can be deleted. This cannot be undone.`,
       async () => {
         try {
           await activitiesApi.deleteProject(p.id);
@@ -630,7 +633,7 @@ export default function DailyActivitiesPage() {
           canWrite={canWrite}
           canRemoveOwn={canRemoveOwn}
           today={today}
-          projectChoices={projects.filter((p) => p.status !== 'completed' && isMemberOf(p)).map((p) => ({ id: p.id, name: p.name }))}
+          projectChoices={projects.filter((p) => !isClosed(p) && isMemberOf(p)).map((p) => ({ id: p.id, name: p.name }))}
           onBack={closePerson}
           onChanged={fetchProjects}
         />
@@ -1108,7 +1111,7 @@ export default function DailyActivitiesPage() {
             ) : (
               <div className="bg-slate-100/70 dark:bg-white/[0.03] border border-dashed border-slate-300 dark:border-[#2A3042] rounded-xl px-4 py-3 text-xs text-slate-500 inline-flex items-center gap-1.5 w-full">
                 <Lock size={12} />
-                {selectedProject.status === 'completed'
+                {isClosed(selectedProject)
                   ? 'This project is completed, so no new work can be entered.'
                   : !canWrite
                   ? 'You have view-only access to Daily Activities.'
@@ -1311,9 +1314,11 @@ export default function DailyActivitiesPage() {
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Status</label>
                   <select className="input text-sm w-full" value={projectForm.status} onChange={(e) => setProjectForm((f) => ({ ...f, status: e.target.value }))}>
+                    <option value="planned">Planned</option>
                     <option value="active">Active</option>
-                    <option value="on_hold">On Hold</option>
+                    <option value="on_hold">On hold</option>
                     <option value="completed">Completed (no new rows)</option>
+                    <option value="cancelled">Cancelled (no new rows)</option>
                   </select>
                 </div>
               </div>

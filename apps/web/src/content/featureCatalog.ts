@@ -2,12 +2,15 @@
  * Everything the CRM can do, in one list. The index page's feature search reads it;
  * add a new feature here and it shows up there.
  */
+import { PROJECTS_ON } from '../utils/business';
+
 export type FeatureCategory =
   | 'Sales'
   | 'GST billing'
   | 'Dispatch'
   | 'Inventory'
   | 'Accounts'
+  | 'Projects'
   | 'Insight'
   | 'Team'
   | 'Security'
@@ -21,19 +24,22 @@ export interface CatalogFeature {
   keywords: string[];
 }
 
-export const FEATURE_CATEGORIES: FeatureCategory[] = [
+const shown = (category: FeatureCategory) => PROJECTS_ON || category !== 'Projects';
+
+export const FEATURE_CATEGORIES: FeatureCategory[] = ([
   'Sales',
   'GST billing',
   'Dispatch',
   'Inventory',
   'Accounts',
+  'Projects',
   'Insight',
   'Team',
   'Security',
   'Your brand',
-];
+] as FeatureCategory[]).filter(shown);
 
-export const FEATURE_CATALOG: CatalogFeature[] = [
+const ALL_FEATURES: CatalogFeature[] = [
   // Sales
   { id: 'leads', category: 'Sales', title: 'Leads and lead import', summary: 'Capture leads by hand, from Excel or CSV, and track each one to a sale.', keywords: ['lead', 'import', 'excel', 'csv', 'pipeline', 'enquiry'] },
   { id: 'web-forms', category: 'Sales', title: 'Website lead forms', summary: 'Put a lead form on your website; inquiries land straight in the CRM.', keywords: ['form', 'website', 'web to lead', 'inquiry', 'embed', 'webhook'] },
@@ -67,6 +73,12 @@ export const FEATURE_CATALOG: CatalogFeature[] = [
   { id: 'ledger', category: 'Accounts', title: 'Party ledger', summary: 'Customer and supplier statements with opening balances, as PDF.', keywords: ['ledger', 'statement', 'account', 'balance', 'opening'] },
   { id: 'bank-accounts', category: 'Accounts', title: 'Bank accounts on documents', summary: 'Several company bank accounts; pick which one prints on each invoice.', keywords: ['bank', 'ifsc', 'upi', 'account'] },
 
+  // Projects
+  { id: 'projects', category: 'Projects', title: 'Projects and components', summary: 'Tasks, hours, papers, files and the component list of every job in one place.', keywords: ['project', 'task', 'hours', 'component', 'job', 'team'] },
+  { id: 'project-profit', category: 'Projects', title: 'Profit for each project', summary: 'Invoices less components, bills and work, with budget and steps to invoice.', keywords: ['profit', 'budget', 'cost', 'milestone', 'margin'] },
+  { id: 'support-contracts', category: 'Projects', title: 'Support and renewals', summary: 'Support requests, yearly contracts, domains and licences with reminders before they end.', keywords: ['support', 'amc', 'ticket', 'domain', 'hosting', 'licence', 'renewal'] },
+  { id: 'content-campaigns', category: 'Projects', title: 'Content and campaigns', summary: 'Content calendar, customer approval by link, campaign results and a monthly report.', keywords: ['marketing', 'social media', 'content', 'calendar', 'approval', 'campaign', 'ads', 'leads'] },
+
   // Insight
   { id: 'dashboard', category: 'Insight', title: 'Dashboard and analytics', summary: 'Leads, quotes, orders, receivables and team activity at a glance.', keywords: ['dashboard', 'analytics', 'report', 'chart', 'kpi'] },
 
@@ -85,6 +97,7 @@ export const FEATURE_CATALOG: CatalogFeature[] = [
   { id: 'gst-profile', category: 'Your brand', title: 'GST profile', summary: 'GSTIN, PAN, address and state used across all documents.', keywords: ['gstin', 'pan', 'gst profile', 'address', 'state'] },
   { id: 'mail-accounts', category: 'Your brand', title: 'Company mail accounts', summary: 'Send documents from your own email address.', keywords: ['mail', 'smtp', 'email account', 'sender'] },
 ];
+export const FEATURE_CATALOG = ALL_FEATURES.filter((f) => shown(f.category));
 
 /** Case-insensitive search over title, summary and keywords; title matches rank first. */
 export function searchFeatures(query: string, category: FeatureCategory | 'All' = 'All'): CatalogFeature[] {

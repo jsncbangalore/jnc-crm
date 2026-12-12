@@ -143,6 +143,7 @@ export default function DashboardPage() {
     (key: string): boolean => {
       if (kpis?.isPlatformOwner) return true;
       if (!user) return false;
+      if (user.tenant?.hiddenPages?.includes(key)) return false;
       if (user.role === 'administrator' || user.role === 'tenant_admin' || user.role === 'admin' || user.role === 'platform_super_admin' || user.role === 'platform_admin') return true;
       if (!user.effectivePages || user.effectivePages.length === 0) return true;
       return user.effectivePages.includes(key);
@@ -315,7 +316,7 @@ export default function DashboardPage() {
       </header>
 
       {/* ── 2. SUMMARY CARDS ROW (6 Core Operational KPIs & Dedicated Analytics) ───────────── */}
-      <section aria-label="Executive Summary Cards" className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+      <section aria-label="Executive Summary Cards" className={`grid grid-cols-2 md:grid-cols-3 gap-3.5 ${user?.tenant?.hiddenPages?.includes('orders') ? 'xl:grid-cols-5' : 'xl:grid-cols-6'}`}>
         {/* 1. Leads Card */}
         <Link
           to={hasPage('leads') ? '/analytics/leads' : '/dashboard'}
@@ -373,7 +374,7 @@ export default function DashboardPage() {
         </Link>
 
         {/* 3. Orders Card */}
-        <Link
+        {!user?.tenant?.hiddenPages?.includes('orders') && <Link
           to={hasPage('orders') ? '/analytics/orders' : '/dashboard'}
           className="p-3.5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 hover:border-amber-500/50 dark:hover:border-amber-500/50 shadow-xs hover:shadow-sm transition-all group flex flex-col justify-between"
           data-testid="summary-card-orders"
@@ -398,7 +399,7 @@ export default function DashboardPage() {
               <ArrowUpRight size={13} className="text-amber-600 dark:text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
           </div>
-        </Link>
+        </Link>}
 
         {/* 4. Receivable Card */}
         <Link

@@ -153,6 +153,21 @@ describe('Self sign-up with a 7-day trial', () => {
     await expect(service.verifyCode('new@example.com', right)).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('hides the pages for goods when the company does not handle goods', async () => {
+    await service.complete(companyBody(await verifiedToken(), { businessTypes: ['it', 'marketing'] }) as any);
+    expect(db.tenants[0]).toMatchObject({ businessTypes: ['it', 'marketing'], hiddenPages: ['orders', 'shipments', 'inventory', 'suppliers'] });
+  });
+
+  it('shows every page when products is chosen', async () => {
+    await service.complete(companyBody(await verifiedToken(), { businessTypes: ['products', 'it'] }) as any);
+    expect(db.tenants[0].hiddenPages).toEqual([]);
+  });
+
+  it('shows every page when no company type is chosen', async () => {
+    await service.complete(companyBody(await verifiedToken()) as any);
+    expect(db.tenants[0]).toMatchObject({ businessTypes: [], hiddenPages: [] });
+  });
+
   it('creates a trial company and its administrator after the code is verified', async () => {
     const token = await verifiedToken();
     const before = Date.now();

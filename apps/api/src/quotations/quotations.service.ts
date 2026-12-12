@@ -9,6 +9,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopingService, ScopedUser } from '../auth/scoping.service';
 import { AuditService } from '../audit/audit.service';
+import { looksLikeService } from '../inventory/stock.service';
 import { OrdersService } from '../orders/orders.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
@@ -49,6 +50,7 @@ import {
 import { roundCurrency, validateDocumentAmountLimits, isPlaceholderCustomerName } from '../common/shared-validation';
 import { DocumentSeriesService } from '../common/document-series.service';
 import { calculateDocumentTotals } from '../common/pricing.calculator';
+import { checkProjectId } from '../projects/project-link.util';
 
 export class QuotationLineItemDto {
   @IsString()
@@ -122,6 +124,11 @@ export class QuotationLineItemDto {
 }
 
 export class CreateQuotationDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @IsString()
   @IsOptional()
   leadId?: string;
@@ -284,13 +291,14 @@ export class QuotationsService {
     }
 
     // BUG-09/21: service lines (installation, wiring, AMC, transport…) are not stock items and take a SAC code
-    const isService = /\b(install|installation|wiring|service|services|labou?r|commissioning|amc|maintenance|transport|freight|charges?)\b/i.test(text);
+    const isService = looksLikeService(text, (line as any).hsnCode);
 
     const created = await this.prisma.sku.create({
       data: {
         tenantId,
         skuCode: autoSkuCode,
         name: text,
+        isService,
         category: isService ? 'Services' : 'Uncategorized',
         hsnCode: (line as any).hsnCode || (isService ? '995461' : '85184000'),
         taxRate: 18.0,
@@ -445,6 +453,9 @@ export class QuotationsService {
         }
       }
 
+      // A quotation made from a lead stays in the lead's project
+      const lead = dto.projectId === undefined && dto.leadId ? await tx.lead.findFirst({ where: { id: dto.leadId, tenantId }, select: { projectId: true } }) : null;
+      const projectId = (await checkProjectId(tx, tenantId, dto.projectId)) ?? lead?.projectId ?? null;
       const quotation = await tx.quotation.create({
         data: {
           tenantId,
@@ -457,6 +468,7 @@ export class QuotationsService {
           customerAddress: dto.customerAddress || dto.shippingAddress || targetCompany.address || null,
           customerState,
           leadId: dto.leadId,
+          projectId,
           contactId: dto.contactId,
           createdById: user.id,
           status: 'draft',
@@ -572,14 +584,24 @@ export class QuotationsService {
       this.prisma.quotation.count({ where }),
     ]);
 
-    const mappedItems = items.map((item) => {
-      if (item.status === 'accepted') {
-        return { ...item, status: 'approved' };
-      }
-      return item;
-    });
+    const invoices = await this.invoicesOf(requireTenantId(user), items.map((i) => i.id));
+    const mappedItems = items.map((item) => ({
+      ...item,
+      status: item.status === 'accepted' ? 'approved' : item.status,
+      invoice: invoices.get(item.id) || null,
+    }));
 
     return { items: mappedItems, total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  /** The live tax invoice made straight from each quotation, without an order */
+  private async invoicesOf(tenantId: string, quotationIds: string[]) {
+    if (!quotationIds.length) return new Map<string, { id: string; invoiceNumber: string }>();
+    const rows = await this.prisma.invoice.findMany({
+      where: { tenantId, quotationId: { in: quotationIds }, orderId: null, isVoided: false, docType: { in: ['tax_invoice', 'sez_invoice'] } },
+      select: { id: true, invoiceNumber: true, quotationId: true },
+    });
+    return new Map(rows.map((i) => [i.quotationId as string, { id: i.id, invoiceNumber: i.invoiceNumber }]));
   }
 
   async findOne(id: string, user: ScopedUser) {
@@ -661,6 +683,8 @@ export class QuotationsService {
     if (q.order) {
       return q.order;
     }
+    const made = (await this.invoicesOf(tenantId, [quote.id])).get(quote.id);
+    if (made) throw new BadRequestException(`Quotation ${quote.quoteNumber} already has invoice ${made.invoiceNumber}. An order would bill it twice.`);
 
     const customerName = (q.customerName || quote.lead?.customerName || quote.contact?.name || '').trim();
     if (!customerName || isPlaceholderCustomerName(customerName)) {
@@ -693,6 +717,7 @@ export class QuotationsService {
     const order = await this.ordersService.createOrder(
       {
         quotationId: quote.id,
+        projectId: quote.projectId || undefined,
         customerId: customerId || undefined,
         contactId: quote.contactId || undefined,
         customerName,

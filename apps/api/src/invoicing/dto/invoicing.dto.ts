@@ -124,14 +124,34 @@ export class RecordPaymentNowDto {
 }
 
 export class CreateDirectInvoiceDto {
+  /** Take the goods on this document out of stock (a credit note puts them back) */
+  @IsBoolean()
+  @IsOptional()
+  moveStock?: boolean;
+
+  /** An administrator agreed to sell more than is in stock */
+  @IsBoolean()
+  @IsOptional()
+  allowNegativeStock?: boolean;
+
   @IsString()
   @IsOptional()
   docType?: string;
+
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
 
   /** Sales order this document is made for (e.g. from Create Shipment) */
   @IsString()
   @IsOptional()
   orderId?: string;
+
+  /** Approved quotation this invoice is made from, when there is no order */
+  @IsString()
+  @IsOptional()
+  quotationId?: string;
 
   @IsString()
   @IsOptional()
@@ -305,6 +325,11 @@ export class CreateDirectInvoiceDto {
 }
 
 export class UpdateInvoiceDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @IsString()
   @IsOptional()
   docType?: string;

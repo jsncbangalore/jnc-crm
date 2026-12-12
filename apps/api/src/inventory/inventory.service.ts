@@ -5,23 +5,22 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException, UnauthorizedException, HttpException, HttpStatus, Logger, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, UnauthorizedException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { BackupService } from '../backup/backup.service';
 import { ScopedUser } from '../auth/scoping.service';
 import { ScopingService } from '../auth/scoping.service';
 import { AuditService } from '../audit/audit.service';
-import { PostingService } from '../ledger/posting.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
+import { StockService, isGeneralProject, looksLikeService, markFields, roundQty } from './stock.service';
+import { listsUsing } from './items.service';
 import * as Papa from 'papaparse';
 import * as path from 'path';
 import * as fs from 'fs';
-import { sanitizeHtml, stripAllHtml } from '../common/html-sanitize.util';
-import { cleanSku, validateSku } from '../common/shared-validation';
-import { RecordComponentPurchaseDto } from './dto/inventory.dto';
 
+const STOCK_TX = { timeout: 60000, maxWait: 10000 };
 
 @Injectable()
 export class InventoryService {
@@ -33,7 +32,7 @@ export class InventoryService {
     private scopingService: ScopingService,
     private auditService: AuditService,
     private backupService: BackupService,
-    @Optional() private postingService?: PostingService,
+    private stock: StockService,
   ) {}
 
   async getStockLevels(user: ScopedUser, query: {
@@ -115,73 +114,36 @@ export class InventoryService {
     return result;
   }
 
+  /** Plain stock in / out from the quick-add form and older callers. */
   async recordMovement(data: {
     skuId: string;
     type: string;
     quantity: number;
-    supplierId?: string;
-    sourceWarehouseId?: string;
-    destWarehouseId?: string;
-    batchNo?: string;
-    reasonCode?: string;
-    referenceType?: string;
-    referenceId?: string;
+    warehouseId?: string;
+    reason?: string;
+    reference?: string;
+    batchNumber?: string;
   }, user: ScopedUser) {
     const tenantId = requireTenantId(user);
-    const sku = await this.prisma.sku.findFirst({
-      where: { id: data.skuId, tenantId },
-    });
-    if (!sku) {
-      throw new NotFoundException(`SKU "${data.skuId}" not found in your organization`);
-    }
-
-    const { tenantId: _injectedTenantId, ...safeData } = data as any;
-    const movement = await this.prisma.stockMovement.create({
-      data: {
-        ...safeData,
-        quantity: Number(data.quantity),
-        performedById: user.id,
-      },
-      include: { sku: true },
-    });
-
-    // Update StockItem counters
-    if (data.type === 'inward') {
-      const existing = await this.prisma.stockItem.findFirst({
-        where: {
+    const type = String(data.type || '').trim().toLowerCase();
+    const sign = ['in', 'inward', 'return', 'adjustment'].includes(type) ? 1 : ['out', 'outward'].includes(type) ? -1 : 0;
+    if (!sign) throw new BadRequestException('Choose whether the stock goes in or out.');
+    const effects = await this.prisma.$transaction(
+      (tx) =>
+        this.stock.move(tx, {
+          tenantId,
           skuId: data.skuId,
-          warehouseId: data.destWarehouseId,
-        },
-      });
-      if (existing) {
-        await this.prisma.stockItem.update({
-          where: { id: existing.id },
-          data: { quantityOnHand: { increment: data.quantity } },
-        });
-      } else if (data.destWarehouseId) {
-        await this.prisma.stockItem.create({
-          data: {
-            skuId: data.skuId,
-            warehouseId: data.destWarehouseId,
-            quantityOnHand: data.quantity,
-            quantityReserved: 0,
-            batchNo: data.batchNo,
-          },
-        });
-      }
-    } else if (data.type === 'adjustment') {
-      const existing = await this.prisma.stockItem.findFirst({
-        where: { skuId: data.skuId },
-      });
-      if (existing) {
-        await this.prisma.stockItem.update({
-          where: { id: existing.id },
-          data: { quantityOnHand: { increment: data.quantity } },
-        });
-      }
-    }
-
-    return movement;
+          warehouseId: data.warehouseId,
+          change: sign * Number(data.quantity),
+          type: type === 'adjustment' ? 'adjustment' : undefined,
+          reason: data.reason || (sign > 0 ? 'Stock added' : 'Stock taken out'),
+          note: data.reference,
+          batchNo: data.batchNumber,
+          user,
+        }),
+      STOCK_TX,
+    );
+    return { success: true, effects };
   }
 
   async getReorderAlerts(user?: ScopedUser) {
@@ -195,6 +157,7 @@ export class InventoryService {
     });
 
     const alerts = skus
+      .filter((sku) => !sku.isService)
       .map((sku) => {
         const totalOnHand = (sku.stockItems || []).reduce((s, si) => s + si.quantityOnHand, 0);
         return { sku, totalOnHand, isLowStock: totalOnHand <= sku.reorderPoint };
@@ -361,61 +324,49 @@ export class InventoryService {
     user: ScopedUser,
   ) {
     const tenantId = requireTenantId(user);
+    const skuCode = data.skuCode?.trim() || `SKU-${Date.now()}`;
+    const taken = await this.prisma.sku.findFirst({ where: { tenantId, skuCode: { equals: skuCode, mode: 'insensitive' } } });
+    if (taken) {
+      throw new BadRequestException(
+        taken.deletedAt ? `Code ${skuCode} belongs to a deleted item. Use another code.` : `Code ${skuCode} is already used for ${taken.name}.`,
+      );
+    }
     const sku = await this.prisma.sku.create({
       data: {
         tenantId,
-        skuCode: data.skuCode?.trim() || `SKU-${Date.now()}`,
+        skuCode,
         name: data.name?.trim() || 'New SKU',
         category: data.category || 'General',
         hsnCode: data.hsnCode?.trim() || undefined,
         packageType: data.packageType || 'Unit',
         unitPrice: Number(data.unitPrice) || 0,
         costPrice: Number(data.costPrice) || 0,
-        taxRate: Number((data as any).taxRate) || 18.0,
-        reorderPoint: Number(data.reorderPoint) || 10,
-        reorderQty: Number(data.reorderQty) || 50,
+        taxRate: Number((data as any).taxRate ?? 18),
+        datasheetUrl: (data as any).datasheetUrl || undefined,
+        isService: (data as any).isService ?? looksLikeService(data.name || '', data.hsnCode),
+        unit: (data as any).unit?.trim() || undefined,
+        description: (data as any).description || undefined,
+        reorderPoint: Math.round(Number(data.reorderPoint ?? (data as any).reorderLevel ?? 10)) || 0,
+        reorderQty: Math.round(Number(data.reorderQty ?? 50)) || 0,
         preferredSupplierId: data.preferredSupplierId || undefined,
       },
     });
 
-    let warehouse = data.warehouseId
-      ? await this.prisma.warehouse.findFirst({ where: { id: data.warehouseId, tenantId } })
-      : await this.prisma.warehouse.findFirst({ where: { tenantId } });
-
-    if (!warehouse) {
-      warehouse = await this.prisma.warehouse.create({
-        data: {
-          tenantId,
-          code: 'MAIN-01',
-          name: 'Main Warehouse',
-          city: 'Headquarters',
-        },
-      });
-    }
-
     const initialQty = Number(data.initialStock) || 0;
-    if (warehouse && initialQty > 0) {
-      // 1. Create StockItem
-      await this.prisma.stockItem.create({
-        data: {
-          skuId: sku.id,
-          warehouseId: warehouse.id,
-          quantityOnHand: initialQty,
-          quantityReserved: 0,
-        },
-      });
-
-      // 2. Record Inward StockMovement Ledger Entry
-      await this.prisma.stockMovement.create({
-        data: {
-          skuId: sku.id,
-          type: 'inward',
-          quantity: initialQty,
-          destWarehouseId: warehouse.id,
-          reasonCode: 'manual_sku_creation',
-          performedById: user.id,
-        },
-      });
+    if (initialQty > 0) {
+      await this.prisma.$transaction(
+        (tx) =>
+          this.stock.move(tx, {
+            tenantId,
+            skuId: sku.id,
+            warehouseId: data.warehouseId,
+            change: initialQty,
+            reason: 'Opening stock',
+            unitCost: Number(data.costPrice) || undefined,
+            user,
+          }),
+        STOCK_TX,
+      );
     }
 
     return sku;
@@ -439,9 +390,10 @@ export class InventoryService {
     }
     if (skuData.category !== undefined) skuUpdatePayload.category = String(skuData.category).trim();
     if (skuData.hsnCode !== undefined) skuUpdatePayload.hsnCode = skuData.hsnCode ? String(skuData.hsnCode).trim() : null;
-    if (skuData.packageType !== undefined || skuData.unit !== undefined) {
-      skuUpdatePayload.packageType = String(skuData.packageType || skuData.unit).trim();
-    }
+    if (skuData.packageType !== undefined) skuUpdatePayload.packageType = String(skuData.packageType).trim();
+    if (skuData.unit !== undefined) skuUpdatePayload.unit = String(skuData.unit).trim();
+    if (skuData.description !== undefined) skuUpdatePayload.description = String(skuData.description).trim() || null;
+    if (skuData.isService !== undefined) skuUpdatePayload.isService = Boolean(skuData.isService);
     if (skuData.unitPrice !== undefined || skuData.price !== undefined) {
       skuUpdatePayload.unitPrice = Number(skuData.unitPrice ?? skuData.price);
     }
@@ -452,16 +404,32 @@ export class InventoryService {
       skuUpdatePayload.taxRate = Number(skuData.taxRate);
     }
     if (skuData.reorderPoint !== undefined || skuData.reorderLevel !== undefined) {
-      skuUpdatePayload.reorderPoint = Number(skuData.reorderPoint ?? skuData.reorderLevel);
+      skuUpdatePayload.reorderPoint = Math.max(0, Math.round(Number(skuData.reorderPoint ?? skuData.reorderLevel) || 0));
     }
     if (skuData.reorderQty !== undefined) {
-      skuUpdatePayload.reorderQty = Number(skuData.reorderQty);
+      skuUpdatePayload.reorderQty = Math.max(0, Math.round(Number(skuData.reorderQty) || 0));
     }
     if (skuData.datasheetUrl !== undefined) {
-      skuUpdatePayload.datasheetUrl = skuData.datasheetUrl;
+      skuUpdatePayload.datasheetUrl = skuData.datasheetUrl || null;
     }
     if (skuData.preferredSupplierId !== undefined) {
       skuUpdatePayload.preferredSupplierId = skuData.preferredSupplierId;
+    }
+
+    // The form sends the supplier by id or by name
+    if (inputSupplierId || supplierName) {
+      let sup = await this.prisma.supplier.findFirst({
+        where: { tenantId, ...(inputSupplierId ? { id: inputSupplierId } : { name: { equals: supplierName.trim(), mode: 'insensitive' as const } }) },
+      });
+      if (!sup && !inputSupplierId && supplierName.trim() && !/^(direct|authorized)/i.test(supplierName.trim())) {
+        sup = await this.prisma.supplier.create({ data: { tenantId, name: supplierName.trim(), leadTimeDays: 7, isActive: true } });
+      }
+      if (sup) skuUpdatePayload.preferredSupplierId = sup.id;
+    } else if (inputSupplierId === '') {
+      skuUpdatePayload.preferredSupplierId = null;
+    }
+    if (skuUpdatePayload.isService && !existingSku.isService && Math.abs(await this.stock.total(this.prisma, id)) > 0.0001) {
+      throw new BadRequestException('This item still has stock. Set its stock to 0 first, then mark it as a service.');
     }
 
     if (Object.keys(skuUpdatePayload).length > 0) {
@@ -472,95 +440,23 @@ export class InventoryService {
     }
     const updated = await this.prisma.sku.findFirst({ where: { id, tenantId } });
 
-    // Handle Quantity adjustments via StockMovement Ledger
+    // A new total typed in an edit form: move stock by the difference
     if (quantityOnHand !== undefined) {
-      let stockItem = await this.prisma.stockItem.findFirst({ where: { skuId: id, warehouse: { tenantId } } });
-      if (!stockItem) {
-        let defaultWarehouse = await this.prisma.warehouse.findFirst({ where: { tenantId } });
-        if (!defaultWarehouse) {
-          defaultWarehouse = await this.prisma.warehouse.create({
-            data: {
-              tenantId,
-              code: 'MAIN-01',
-              name: 'Main Warehouse',
-              city: 'Headquarters',
-            },
-          });
-        }
-        if (defaultWarehouse) {
-          stockItem = await this.prisma.stockItem.create({
-            data: {
-              skuId: id,
-              warehouseId: defaultWarehouse.id,
-              quantityOnHand: 0,
-              quantityReserved: 0,
-            },
-          });
-        }
-      }
-
-      if (stockItem) {
-        const newQty = Number(quantityOnHand);
-        const delta = newQty - stockItem.quantityOnHand;
-
-        if (delta !== 0) {
-          let resolvedSupplierId = inputSupplierId || updated.preferredSupplierId || undefined;
-
-          // If supplierName was passed, resolve or create supplier
-          if (!resolvedSupplierId && supplierName) {
-            let sup = await this.prisma.supplier.findFirst({
-              where: { name: { equals: supplierName.trim() }, tenantId },
-            });
-            if (!sup) {
-              sup = await this.prisma.supplier.create({
-                data: { tenantId, name: supplierName.trim(), leadTimeDays: 7, isActive: true },
-              });
-            }
-            resolvedSupplierId = sup.id;
-          }
-
-          // Require supplier for purchase_inward
-          if (reasonCode === 'purchase_inward' && delta > 0 && !resolvedSupplierId) {
-            throw new BadRequestException(
-              'Supplier is required when recording a New Stock Inward / Purchase movement.',
-            );
-          }
-
-          // Log adjustment movement
-          await this.prisma.stockMovement.create({
-            data: {
-              skuId: id,
-              type: delta > 0 ? 'inward' : 'outward',
-              quantity: Math.abs(delta),
-              supplierId: delta > 0 ? resolvedSupplierId : undefined,
-              destWarehouseId: delta > 0 ? stockItem.warehouseId : undefined,
-              sourceWarehouseId: delta < 0 ? stockItem.warehouseId : undefined,
-              reasonCode: reasonCode || (delta > 0 ? 'purchase_inward' : 'manual_inventory_adjustment'),
-              performedById: user.id,
-            },
-          });
-
-          // Mutate stock item quantity
-          await this.prisma.stockItem.update({
-            where: { id: stockItem.id },
-            data: { quantityOnHand: newQty },
-          });
-        }
-      }
+      await this.prisma.$transaction(async (tx) => {
+        const delta = Number(quantityOnHand) - (await this.stock.total(tx, id));
+        await this.stock.move(tx, {
+          tenantId,
+          skuId: id,
+          change: delta,
+          type: 'adjustment',
+          reason: reasonCode || 'Stock corrected',
+          supplierId: delta > 0 ? updated?.preferredSupplierId : null,
+          user,
+        });
+      }, STOCK_TX);
     }
 
     return updated;
-  }
-
-  /**
-   * Soft-delete a SKU — preserves historical Orders, Quotations & Movements
-   */
-  async deleteSku(id: string, user?: ScopedUser) {
-    const tenantId = requireTenantId(user);
-    return this.prisma.sku.updateMany({
-      where: { id, tenantId },
-      data: { deletedAt: new Date() },
-    });
   }
 
   /**
@@ -568,10 +464,21 @@ export class InventoryService {
    */
   async bulkDeleteSkus(ids: string[], user?: ScopedUser, meta?: { confirmation?: string; company?: string }) {
     const tenantId = requireTenantId(user);
-    const result = await this.prisma.sku.updateMany({
-      where: { id: { in: ids }, tenantId },
-      data: { deletedAt: new Date() },
+    // Items reserved for an open order stay
+    const reserved = await this.prisma.stockItem.findMany({
+      where: { skuId: { in: ids }, quantityReserved: { gt: 0 }, sku: { tenantId } },
+      select: { skuId: true },
     });
+    // So do parts of a product or an open project
+    const needed = await listsUsing(this.prisma, ids);
+    const keep = new Set([...reserved, ...needed].map((r) => r.skuId));
+    const gone = ids.filter((id) => !keep.has(id));
+    const now = new Date();
+    const [result] = await this.prisma.$transaction([
+      this.prisma.sku.updateMany({ where: { id: { in: gone }, tenantId }, data: { deletedAt: now } }),
+      this.prisma.projectStockPosition.updateMany({ where: { skuId: { in: gone }, tenantId, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.buyListItem.deleteMany({ where: { skuId: { in: gone }, tenantId } }),
+    ]);
 
     if (user?.id) {
       await this.auditService.log({
@@ -590,7 +497,7 @@ export class InventoryService {
       }).catch(() => {});
     }
 
-    return { deletedCount: result.count };
+    return { deletedCount: result.count, keptReserved: keep.size };
   }
 
   /**
@@ -733,18 +640,30 @@ export class InventoryService {
           continue;
         }
 
-        const category = (row.category || row.type || 'General').toString().trim();
-        const hsnCode = (row.hsncode || row.hsn || '').toString().trim() || undefined;
-        const packageType = (row.packagetype || row.package || row.unit || 'Unit').toString().trim();
-        const unitPrice = parseFloat(row.unitprice || row.price || row.sellingprice || 0) || 0;
-        const costPrice = parseFloat(row.costprice || row.cost || 0) || (unitPrice * 0.75);
-        const taxRate = parseFloat(row.taxrate || row.gst || row.gstrate || 18) || 18.0;
-        const reorderPoint = parseInt(row.reorderpoint || row.minstock || 10, 10) || 10;
-        const reorderQty = parseInt(row.reorderqty || row.reorderquantity || 50, 10) || 50;
-        const quantityOnHand = parseInt(row.quantityonhand || row.quantity || row.qty || row.stock || row.onhand || 0, 10) || 0;
+        // Only what the sheet says: an empty cell never overwrites the item or makes up a price
+        const num = (...cells: any[]) => {
+          const cell = cells.find((c) => c !== undefined && c !== null && String(c).trim() !== '');
+          const n = cell === undefined ? NaN : parseFloat(String(cell).replace(/[₹,\s]/g, ''));
+          return Number.isFinite(n) && n >= 0 ? n : undefined;
+        };
+        const text = (...cells: any[]) => cells.map((c) => String(c ?? '').trim()).find(Boolean);
+        const details = {
+          category: text(row.category, row.type),
+          hsnCode: text(row.hsncode, row.hsn, row.hsnsac),
+          unit: text(row.unit, row.uom),
+          packageType: text(row.packagetype, row.package),
+          unitPrice: num(row.sellingprice, row.unitprice, row.price),
+          costPrice: num(row.buyingprice, row.costprice, row.cost),
+          taxRate: num(row.gstrate, row.taxrate, row.gst, row['gst%']),
+          reorderPoint: num(row.lowlevel, row.reorderpoint, row.minstock),
+          reorderQty: num(row.buyquantity, row.reorderqty, row.reorderquantity),
+        };
+        if (details.reorderPoint !== undefined) details.reorderPoint = Math.round(details.reorderPoint);
+        if (details.reorderQty !== undefined) details.reorderQty = Math.round(details.reorderQty);
+        const quantityOnHand = num(row.quantity, row.quantityonhand, row.qty, row.stock, row.onhand, row.instock);
         const supplierName = (row.suppliername || row.supplier || '').toString().trim();
         const binCode = (row.bincode || row.bin || row.location || '').toString().trim();
-        const batchNo = (row.batchno || row.batch || row.lot || `BATCH-${new Date().getFullYear()}-IMP`).toString().trim();
+        const batchNo = text(row.batchno, row.batch, row.lot);
 
         // 1. Resolve Supplier if provided
         let preferredSupplierId: string | null = null;
@@ -787,7 +706,7 @@ export class InventoryService {
 
         // 3. Upsert SKU (restore if soft-deleted)
         const existingSku = await this.prisma.sku.findFirst({
-          where: { skuCode, tenantId },
+          where: { skuCode: { equals: skuCode, mode: 'insensitive' }, tenantId },
         });
 
         let skuId: string;
@@ -796,15 +715,8 @@ export class InventoryService {
             where: { id: existingSku.id, tenantId },
             data: {
               name,
-              category,
-              hsnCode: hsnCode || existingSku.hsnCode,
-              packageType,
-              unitPrice: unitPrice > 0 ? unitPrice : existingSku.unitPrice,
-              costPrice: costPrice > 0 ? costPrice : existingSku.costPrice,
-              taxRate: taxRate > 0 ? taxRate : existingSku.taxRate,
-              reorderPoint: reorderPoint > 0 ? reorderPoint : existingSku.reorderPoint,
-              reorderQty: reorderQty > 0 ? reorderQty : existingSku.reorderQty,
-              preferredSupplierId: preferredSupplierId || existingSku.preferredSupplierId,
+              ...details, // undefined leaves the field as it is
+              preferredSupplierId: preferredSupplierId || undefined,
               deletedAt: null, // restore if previously deleted
             },
           });
@@ -816,14 +728,12 @@ export class InventoryService {
               tenantId,
               skuCode,
               name,
-              category,
-              hsnCode,
-              packageType,
-              unitPrice,
-              costPrice,
-              taxRate,
-              reorderPoint,
-              reorderQty,
+              ...details,
+              category: details.category || 'General',
+              unitPrice: details.unitPrice ?? 0,
+              costPrice: details.costPrice ?? 0,
+              reorderPoint: details.reorderPoint ?? 0,
+              isService: looksLikeService(name, details.hsnCode),
               preferredSupplierId,
             },
           });
@@ -832,49 +742,27 @@ export class InventoryService {
           results.skusCreated.push(skuCode);
         }
 
-        // 4. Upsert Stock Item
-        const existingStock = await this.prisma.stockItem.findFirst({
-          where: { skuId, warehouseId: defaultWarehouse.id },
-        });
-
-        if (existingStock) {
-          if (quantityOnHand > 0) {
-            await this.prisma.stockItem.update({
-              where: { id: existingStock.id },
-              data: {
-                quantityOnHand: quantityOnHand,
-                binId: binId || existingStock.binId,
-                batchNo: batchNo || existingStock.batchNo,
-              },
-            });
-          }
-        } else {
-          await this.prisma.stockItem.create({
-            data: {
+        // 4. The sheet gives the quantity in this warehouse: move stock by the difference only
+        if (quantityOnHand !== undefined) {
+          await this.prisma.$transaction(async (tx) => {
+            const rows = await tx.stockItem.findMany({ where: { skuId, warehouseId: defaultWarehouse.id } });
+            const current = rows.reduce((s, r) => s + r.quantityOnHand, 0);
+            await this.stock.move(tx, {
+              tenantId,
               skuId,
               warehouseId: defaultWarehouse.id,
-              binId,
-              quantityOnHand,
-              quantityReserved: 0,
-              batchNo,
-            },
-          });
-        }
-
-        // 5. Record Inward Movement for ledger audit
-        if (quantityOnHand > 0) {
-          await this.prisma.stockMovement.create({
-            data: {
-              skuId,
-              type: 'inward',
-              quantity: quantityOnHand,
-              destWarehouseId: defaultWarehouse.id,
+              change: quantityOnHand - current,
+              type: 'adjustment',
+              reason: 'Excel import',
               supplierId: preferredSupplierId,
               batchNo,
-              reasonCode: 'spreadsheet_bulk_import',
-              performedById: user.id,
-            },
-          });
+              user,
+            });
+            if (binId || batchNo) {
+              const row = await tx.stockItem.findFirst({ where: { skuId, warehouseId: defaultWarehouse.id }, orderBy: { createdAt: 'asc' } });
+              if (row) await tx.stockItem.update({ where: { id: row.id }, data: { binId: binId || row.binId, batchNo: batchNo || row.batchNo } });
+            }
+          }, STOCK_TX);
         }
       } catch (err: any) {
         results.errors.push(`Row ${i + 1}: ${err.message}`);
@@ -947,8 +835,9 @@ export class InventoryService {
     const totalTransfers = await this.prisma.stockTransfer.count({ where: { tenantId } });
     const transferNumber = `TRF-${String(totalTransfers + 1).padStart(5, '0')}`;
 
+    const transfer = await this.prisma.$transaction(async (tx) => {
     // 1. Create Transfer record in_transit
-    const transfer = await this.prisma.stockTransfer.create({
+    const created = await tx.stockTransfer.create({
       data: {
         tenantId,
         transferNumber,
@@ -969,26 +858,23 @@ export class InventoryService {
       },
     });
 
-    // 2. Deduct immediately from source StockItem
-    await this.prisma.stockItem.update({
-      where: { id: sourceItem!.id },
-      data: { quantityOnHand: sourceItem!.quantityOnHand - quantity },
+    // 2. Deduct immediately from the source
+    await this.stock.move(tx, {
+      tenantId,
+      skuId: data.skuId,
+      warehouseId: data.sourceWarehouseId,
+      otherWarehouseId: data.destinationWarehouseId,
+      change: -quantity,
+      type: 'transfer_out',
+      reason: `Sent to ${destWh.name}`,
+      note: transferNumber,
+      referenceType: 'transfer',
+      referenceId: created.id,
+      user,
+      keepMarks: true,
     });
-
-    // 3. Create StockMovement at source (transfer_out)
-    await this.prisma.stockMovement.create({
-      data: {
-        skuId: data.skuId,
-        type: 'transfer_out',
-        quantity,
-        sourceWarehouseId: data.sourceWarehouseId,
-        destWarehouseId: data.destinationWarehouseId,
-        reasonCode: 'warehouse_stock_transfer_out',
-        referenceType: 'transfer',
-        referenceId: transfer.id,
-        performedById: user.id,
-      },
-    });
+    return created;
+    }, STOCK_TX);
 
     // 4. Audit Log
     await this.auditService.log({
@@ -1089,51 +975,27 @@ export class InventoryService {
       throw new ForbiddenException('Sub-Admins can only receive transfers designated for their assigned warehouse.');
     }
 
-    // 1. Credit destination StockItem
-    let destItem = await this.prisma.stockItem.findFirst({
-      where: { skuId: transfer.skuId, warehouseId: transfer.destinationWarehouseId },
-    });
-
-    if (!destItem) {
-      destItem = await this.prisma.stockItem.create({
-        data: {
-          skuId: transfer.skuId,
-          warehouseId: transfer.destinationWarehouseId,
-          quantityOnHand: transfer.quantity,
-          quantityReserved: 0,
-        },
+    await this.prisma.$transaction(async (tx) => {
+      // Only one of two people pressing "Receive" together may win
+      const won = await tx.stockTransfer.updateMany({
+        where: { id, tenantId, status: 'in_transit' },
+        data: { status: 'completed', receivedById: user.id, receivedAt: new Date() },
       });
-    } else {
-      await this.prisma.stockItem.update({
-        where: { id: destItem.id },
-        data: { quantityOnHand: destItem.quantityOnHand + transfer.quantity },
-      });
-    }
-
-    // 2. Create StockMovement at destination (transfer_in)
-    await this.prisma.stockMovement.create({
-      data: {
+      if (!won.count) throw new BadRequestException('This transfer was already received or cancelled.');
+      await this.stock.move(tx, {
+        tenantId,
         skuId: transfer.skuId,
+        warehouseId: transfer.destinationWarehouseId,
+        otherWarehouseId: transfer.sourceWarehouseId,
+        change: transfer.quantity,
         type: 'transfer_in',
-        quantity: transfer.quantity,
-        sourceWarehouseId: transfer.sourceWarehouseId,
-        destWarehouseId: transfer.destinationWarehouseId,
-        reasonCode: 'warehouse_stock_transfer_in',
+        reason: `Received from ${transfer.sourceWarehouse.name}`,
+        note: transfer.transferNumber,
         referenceType: 'transfer',
         referenceId: transfer.id,
-        performedById: user.id,
-      },
-    });
-
-    // 3. Mark transfer completed
-    await this.prisma.stockTransfer.updateMany({
-      where: { id, tenantId },
-      data: {
-        status: 'completed',
-        receivedById: user.id,
-        receivedAt: new Date(),
-      },
-    });
+        user,
+      });
+    }, STOCK_TX);
     const updated = await this.prisma.stockTransfer.findFirst({
       where: { id, tenantId },
       include: {
@@ -1187,50 +1049,26 @@ export class InventoryService {
       throw new ForbiddenException('Sub-Admins can only cancel transfers originating from their assigned warehouse.');
     }
 
-    // 1. Revert source deduction
-    let sourceItem = await this.prisma.stockItem.findFirst({
-      where: { skuId: transfer.skuId, warehouseId: transfer.sourceWarehouseId },
-    });
-
-    if (sourceItem) {
-      await this.prisma.stockItem.update({
-        where: { id: sourceItem.id },
-        data: { quantityOnHand: sourceItem.quantityOnHand + transfer.quantity },
+    await this.prisma.$transaction(async (tx) => {
+      const won = await tx.stockTransfer.updateMany({
+        where: { id, tenantId, status: 'in_transit' },
+        data: { status: 'cancelled', cancelledAt: new Date() },
       });
-    } else {
-      await this.prisma.stockItem.create({
-        data: {
-          skuId: transfer.skuId,
-          warehouseId: transfer.sourceWarehouseId,
-          quantityOnHand: transfer.quantity,
-          quantityReserved: 0,
-        },
-      });
-    }
-
-    // 2. Compensating StockMovement
-    await this.prisma.stockMovement.create({
-      data: {
+      if (!won.count) throw new BadRequestException('This transfer was already received or cancelled.');
+      await this.stock.move(tx, {
+        tenantId,
         skuId: transfer.skuId,
+        warehouseId: transfer.sourceWarehouseId,
+        otherWarehouseId: transfer.destinationWarehouseId,
+        change: transfer.quantity,
         type: 'transfer_cancel',
-        quantity: transfer.quantity,
-        sourceWarehouseId: transfer.sourceWarehouseId,
-        destWarehouseId: transfer.destinationWarehouseId,
-        reasonCode: 'warehouse_stock_transfer_cancelled',
+        reason: 'Transfer cancelled',
+        note: transfer.transferNumber,
         referenceType: 'transfer',
         referenceId: transfer.id,
-        performedById: user.id,
-      },
-    });
-
-    // 3. Update Transfer record
-    await this.prisma.stockTransfer.updateMany({
-      where: { id, tenantId },
-      data: {
-        status: 'cancelled',
-        cancelledAt: new Date(),
-      },
-    });
+        user,
+      });
+    }, STOCK_TX);
     const updated = await this.prisma.stockTransfer.findFirst({
       where: { id, tenantId },
       include: {
@@ -1597,149 +1435,6 @@ export class InventoryService {
   }
 
   /**
-   * Record a supplier-level purchase (creates StockMovement records per item + updates StockItem)
-   */
-  async recordSupplierPurchase(
-    supplierId: string,
-    dto: {
-      invoiceNumber?: string;
-      invoiceDate?: string;
-      supplierGstin?: string;
-      taxRate: number;
-      taxType: string; // 'cgst_sgst' | 'igst'
-      documentUrl?: string;
-      notes?: string;
-      items: Array<{
-        skuId: string;
-        quantity: number;
-        unitRate: number;
-      }>;
-    },
-    user: ScopedUser,
-  ) {
-    const tenantId = requireTenantId(user);
-    const supplier = await this.prisma.supplier.findFirst({ where: { id: supplierId, tenantId } });
-    if (!supplier) throw new NotFoundException(`Supplier ${supplierId} not found`);
-
-    let defaultWarehouse = await this.prisma.warehouse.findFirst({ where: { deletedAt: null, tenantId }, orderBy: { createdAt: 'asc' } });
-    if (!defaultWarehouse) {
-      defaultWarehouse = await this.prisma.warehouse.create({
-        data: {
-          tenantId,
-          code: 'MAIN-01',
-          name: 'Main Warehouse',
-          city: 'Headquarters',
-        },
-      });
-    }
-
-    let overallSubtotal = 0;
-    let overallGst = 0;
-    const createdMovements: any[] = [];
-
-    for (const item of dto.items) {
-      const sku = await this.prisma.sku.findFirst({ where: { id: item.skuId, tenantId } });
-      if (!sku) continue;
-
-      const qty = Math.round(Number(item.quantity));
-      const rate = Number(item.unitRate);
-      const subtotal = rate * qty;
-      const taxRate = Number(dto.taxRate) || 0;
-      const gstAmt = Math.round(((subtotal * taxRate) / 100) * 100) / 100;
-
-      overallSubtotal += subtotal;
-      overallGst += gstAmt;
-
-      // Create StockMovement
-      const movement = await this.prisma.stockMovement.create({
-        data: {
-          skuId: sku.id,
-          type: 'inward',
-          quantity: qty,
-          supplierId,
-          destWarehouseId: defaultWarehouse?.id,
-          referenceType: 'purchase',
-          referenceId: dto.invoiceNumber || `SUP-PO-${Date.now()}`,
-          reasonCode: `Supplier Purchase (Invoice: ${dto.invoiceNumber || 'N/A'}, GSTIN: ${dto.supplierGstin || supplier.gstin || 'N/A'})`,
-          documentUrl: dto.documentUrl,
-          performedById: user.id,
-        },
-      });
-      createdMovements.push(movement);
-
-      // Update StockItem
-      if (defaultWarehouse) {
-        const stockItem = await this.prisma.stockItem.findFirst({ where: { skuId: sku.id, warehouseId: defaultWarehouse.id } });
-        if (stockItem) {
-          await this.prisma.stockItem.update({ where: { id: stockItem.id }, data: { quantityOnHand: { increment: qty } } });
-        } else {
-          await this.prisma.stockItem.create({
-            data: { skuId: sku.id, warehouseId: defaultWarehouse.id, quantityOnHand: qty, quantityReserved: 0 },
-          });
-        }
-      }
-    }
-
-    const grandTotal = overallSubtotal + overallGst;
-
-    let purchaseBillId: string | undefined = undefined;
-    if (dto.invoiceNumber) {
-      try {
-        const existingBill = await this.prisma.purchaseBill.findFirst({
-          where: { tenantId, invoiceNumber: dto.invoiceNumber },
-        });
-        if (!existingBill) {
-          const createdBill = await this.prisma.purchaseBill.create({
-            data: {
-              tenantId,
-              supplierId,
-              invoiceNumber: dto.invoiceNumber,
-              invoiceDate: dto.invoiceDate || new Date().toISOString().slice(0, 10),
-              invoiceDateReal: dto.invoiceDate ? new Date(dto.invoiceDate) : new Date(),
-              vendorName: supplier.name,
-              vendorGstin: dto.supplierGstin || supplier.gstin || null,
-              vendorAddress: supplier.address || null,
-              subtotal: overallSubtotal,
-              taxRate: Number(dto.taxRate) || 0,
-              cgst: dto.taxType === 'igst' ? 0 : Math.round((overallGst / 2) * 100) / 100,
-              sgst: dto.taxType === 'igst' ? 0 : Math.round((overallGst / 2) * 100) / 100,
-              igst: dto.taxType === 'igst' ? overallGst : 0,
-              totalTax: overallGst,
-              grandTotal,
-              documentUrl: dto.documentUrl || null,
-              notes: dto.notes || null,
-              items: dto.items as any,
-              createdById: user.id,
-            },
-          });
-          purchaseBillId = createdBill.id;
-        } else {
-          purchaseBillId = existingBill.id;
-        }
-      } catch (err) {
-        // Log error without failing stock movement
-        this.logger.warn(`Failed to create companion purchaseBill: ${err}`);
-      }
-    }
-
-    return {
-      success: true,
-      supplierId,
-      purchaseBillId,
-      invoiceNumber: dto.invoiceNumber,
-      invoiceDate: dto.invoiceDate,
-      supplierGstin: dto.supplierGstin || supplier.gstin,
-      subtotal: overallSubtotal,
-      gstAmount: overallGst,
-      grandTotal,
-      taxRate: dto.taxRate,
-      taxType: dto.taxType,
-      documentUrl: dto.documentUrl,
-      movementsCreated: createdMovements.length,
-    };
-  }
-
-  /**
    * Get all stock movements for a specific supplier (purchase history)
    */
   async getSupplierPurchases(supplierId: string, user: ScopedUser) {
@@ -1772,13 +1467,51 @@ export class InventoryService {
       throw new BadRequestException('Item Code is required');
     }
 
-    const formatted = this.computeProjectStockFields(data);
-    return this.prisma.projectStockPosition.create({
+    return this.prisma.$transaction((tx) => this.addPosition(tx, tenantId, data, user, 'Stock added for project'), STOCK_TX);
+  }
+
+  /**
+   * A project row and its stock. The quantity typed is goods that came in for the project,
+   * so it is added to the item's total as well as marked for the project.
+   */
+  private async addPosition(tx: any, tenantId: string, data: any, user: ScopedUser, reason: string) {
+    const f = this.computeProjectStockFields(data);
+    const code = f.itemCode;
+    let sku = data.skuId
+      ? await tx.sku.findFirst({ where: { id: data.skuId, tenantId } })
+      : await tx.sku.findFirst({ where: { tenantId, skuCode: { equals: code, mode: 'insensitive' } } });
+    if (sku?.deletedAt) sku = await tx.sku.update({ where: { id: sku.id }, data: { deletedAt: null } });
+    sku ||= await tx.sku.create({
       data: {
-        ...formatted,
         tenantId,
+        skuCode: code,
+        name: f.partValue || code,
+        category: 'General',
+        unit: f.unit,
+        packageType: f.package,
+        isService: looksLikeService(f.partValue || ''),
+        unitPrice: 0,
+        costPrice: 0,
+        reorderPoint: 10,
+        reorderQty: 50,
       },
     });
+    const same = await tx.projectStockPosition.findFirst({
+      where: { tenantId, skuId: sku.id, project: { equals: f.project, mode: 'insensitive' }, deletedAt: null },
+    });
+    const qty = f.presentStock;
+    const position = same
+      ? await tx.projectStockPosition.update({
+          where: { id: same.id },
+          data: {
+            plannedRequirement: Math.max(same.plannedRequirement, f.plannedRequirement),
+            inflow: roundQty(same.inflow + qty),
+            ...markFields(Math.max(same.plannedRequirement, f.plannedRequirement), same.presentStock + qty),
+          },
+        })
+      : await tx.projectStockPosition.create({ data: { ...f, skuId: sku.id, tenantId } });
+    await this.stock.move(tx, { tenantId, skuId: sku.id, change: qty, reason, note: isGeneralProject(f.project) ? null : f.project, user });
+    return position;
   }
 
   /**
@@ -1793,20 +1526,35 @@ export class InventoryService {
       throw new NotFoundException(`Project stock position "${id}" not found`);
     }
 
-    const merged = { ...existing, ...data, id: existing.id, tenantId };
-    const formatted = this.computeProjectStockFields(merged);
-
-    await this.prisma.projectStockPosition.updateMany({
-      where: { id, tenantId },
-      data: formatted,
-    });
+    await this.prisma.$transaction((tx) => this.changePosition(tx, tenantId, existing, data, user, 'Project stock changed'), STOCK_TX);
     return this.prisma.projectStockPosition.findFirst({
       where: { id, tenantId },
     });
   }
 
+  /** A different quantity on a project row means goods came in or went out, so the item's total moves with it. */
+  private async changePosition(tx: any, tenantId: string, existing: any, data: any, user: ScopedUser, reason: string) {
+    const merged = { ...existing, ...data, id: existing.id, tenantId };
+    if (data.status === undefined || data.presentStock !== undefined) merged.status = 'Auto';
+    const f = this.computeProjectStockFields(merged);
+    const { itemCode, ...fields } = f; // the item itself is renamed on the item, not here
+    await tx.projectStockPosition.update({ where: { id: existing.id }, data: fields });
+    const diff = roundQty(f.presentStock - existing.presentStock);
+    if (existing.skuId && diff) {
+      await this.stock.move(tx, {
+        tenantId,
+        skuId: existing.skuId,
+        change: diff,
+        reason,
+        note: isGeneralProject(f.project) ? null : f.project,
+        user,
+        allowNegative: false,
+      });
+    }
+  }
+
   /**
-   * Soft-delete a Project Stock Position
+   * Remove an item from a project. The goods stay in stock, free for other work.
    */
   async deleteProjectStockPosition(id: string, user: ScopedUser) {
     const tenantId = requireTenantId(user);
@@ -1835,282 +1583,14 @@ export class InventoryService {
     const created: any[] = [];
     for (const r of rows) {
       if (!r.project && !r.itemCode) continue;
-      const formatted = this.computeProjectStockFields(r);
-      const row = await this.prisma.projectStockPosition.create({
-        data: {
-          ...formatted,
-          tenantId,
-        },
-      });
-      created.push(row);
+      if (!String(r.itemCode || r.skuCode || '').trim()) continue;
+      created.push(await this.prisma.$transaction((tx) => this.addPosition(tx, tenantId, r, user, 'Project stock import'), STOCK_TX));
     }
 
     return {
       success: true,
       importedCount: created.length,
     };
-  }
-
-  /**
-   * Record a Purchase / Inward Stock with full GST breakdown and Tax Invoice document upload
-   */
-  async recordProjectStockPurchase(
-    positionId: string,
-    dto: {
-      quantityPurchased: number;
-      unitRate: number;
-      taxRate?: number; // 18, 12, 28, 5, 0
-      supplierName?: string;
-      supplierGstin?: string;
-      invoiceNumber?: string;
-      invoiceDate?: string;
-      documentDataUrl?: string;
-      notes?: string;
-    },
-    user: ScopedUser,
-  ) {
-    const tenantId = requireTenantId(user);
-    const position = await this.prisma.projectStockPosition.findFirst({
-      where: { id: positionId, tenantId },
-    });
-    if (!position) throw new NotFoundException('Project stock position not found');
-
-    const qty = Number(dto.quantityPurchased) || 0;
-    const rate = Number(dto.unitRate) || 0;
-    const taxRate = Number(dto.taxRate) || 18;
-
-    const subtotal = Number((qty * rate).toFixed(2));
-    const gstAmount = Number(((subtotal * taxRate) / 100).toFixed(2));
-    const grandTotal = Number((subtotal + gstAmount).toFixed(2));
-
-    // 1. Update ProjectStockPosition Inflow and recalculate presentStock / shortage
-    const newInflow = position.inflow + qty;
-    const newPresentStock = position.openingStock + newInflow - position.outflow;
-    const newShortage = Math.max(0, position.plannedRequirement - newPresentStock);
-
-    let newStatus = 'Sufficient';
-    if (newShortage > 0 && newPresentStock === 0) {
-      newStatus = 'Critical Shortage';
-    } else if (newShortage > 0) {
-      newStatus = 'Shortage';
-    } else if (newPresentStock >= position.plannedRequirement * 1.5) {
-      newStatus = 'Surplus';
-    }
-
-    const purchaseNote = `Purchased ${qty} ${position.unit} from ${dto.supplierName || 'Supplier'} (GST: ${taxRate}%, Inv: ${dto.invoiceNumber || 'N/A'}, Total: Rs. ${grandTotal.toLocaleString('en-IN')})`;
-
-    const updatedPosition = await this.prisma.projectStockPosition.update({
-      where: { id: positionId },
-      data: {
-        inflow: newInflow,
-        presentStock: newPresentStock,
-        shortage: newShortage,
-        status: newStatus,
-        notes: position.notes ? `${position.notes} | ${purchaseNote}` : purchaseNote,
-      },
-    });
-
-    // 2. Sync with SKU / Warehouse if exists
-    const sku = await this.prisma.sku.findFirst({
-      where: {
-        tenantId,
-        OR: [
-          { skuCode: position.itemCode },
-          { name: position.itemCode },
-          { name: position.partValue || '' },
-        ],
-      },
-    });
-
-    let defaultWarehouse = await this.prisma.warehouse.findFirst({
-      where: { deletedAt: null, tenantId },
-      orderBy: { createdAt: 'asc' },
-    });
-    if (!defaultWarehouse) {
-      defaultWarehouse = await this.prisma.warehouse.create({
-        data: {
-          tenantId,
-          code: 'MAIN-01',
-          name: 'Main Warehouse',
-          city: 'Headquarters',
-        },
-      });
-    }
-
-    if (sku && defaultWarehouse) {
-      // Create Inward StockMovement
-      await this.prisma.stockMovement.create({
-        data: {
-          skuId: sku.id,
-          type: 'inward',
-          quantity: qty,
-          destWarehouseId: defaultWarehouse.id,
-          referenceType: 'purchase',
-          referenceId: dto.invoiceNumber || `PO-${position.project}-${Date.now()}`,
-          reasonCode: `Project Purchase (${dto.supplierName || 'Supplier'} GSTIN: ${dto.supplierGstin || 'N/A'})`,
-          performedById: user.id,
-        },
-      });
-
-      // Increment warehouse on hand
-      const stockItem = await this.prisma.stockItem.findFirst({
-        where: { skuId: sku.id, warehouseId: defaultWarehouse.id },
-      });
-      if (stockItem) {
-        await this.prisma.stockItem.update({
-          where: { id: stockItem.id },
-          data: { quantityOnHand: { increment: qty } },
-        });
-      } else {
-        await this.prisma.stockItem.create({
-          data: {
-            skuId: sku.id,
-            warehouseId: defaultWarehouse.id,
-            quantityOnHand: qty,
-            quantityReserved: 0,
-          },
-        });
-      }
-    }
-
-    return {
-      success: true,
-      position: updatedPosition,
-      purchaseSummary: {
-        quantityPurchased: qty,
-        unitRate: rate,
-        taxRate,
-        subtotal,
-        gstAmount,
-        grandTotal,
-        supplierName: dto.supplierName,
-        supplierGstin: dto.supplierGstin,
-        invoiceNumber: dto.invoiceNumber,
-        invoiceDate: dto.invoiceDate,
-        documentAttached: !!dto.documentDataUrl,
-      },
-    };
-  }
-
-  /**
-   * Atomic creation of SKU and Project Stock Position.
-   * If SKU creation/validation fails or project stock creation fails, rolls back completely.
-   */
-  async recordComponentPurchase(data: RecordComponentPurchaseDto, user: ScopedUser) {
-    const tenantId = requireTenantId(user);
-    if (!data.name || !data.name.trim()) {
-      throw new BadRequestException('Component name is required');
-    }
-    if (!data.project || !data.project.trim()) {
-      throw new BadRequestException('Project name is required');
-    }
-    const cleanCode = cleanSku(data.skuCode || '');
-    const validSku = validateSku(cleanCode, true);
-    if (!validSku.valid) {
-      throw new BadRequestException(
-        validSku.error || 'SKU must be 2-50 characters containing letters, digits, -, _, ., or / only',
-      );
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      // 1. Find existing SKU or create it
-      let sku = await tx.sku.findUnique({
-        where: { tenantId_skuCode: { tenantId, skuCode: validSku.value } },
-      });
-
-      if (!sku) {
-        sku = await tx.sku.create({
-          data: {
-            tenantId,
-            skuCode: validSku.value,
-            name: data.name.trim(),
-            category: data.category?.trim() || data.project.trim().split(' ')[0] || 'General',
-            unitPrice: Number(data.unitPrice) || 0,
-            costPrice: Number(data.unitPrice) || 0,
-            taxRate: Number(data.taxRate) || 18,
-            packageType: data.unit || 'Nos',
-            reorderPoint: Math.max(5, Math.floor((Number(data.quantity) || 1) * 0.2)),
-            reorderQty: Number(data.quantity) || 1,
-          },
-        });
-      }
-
-      // 2. Create Project Stock Position
-      const qty = Number(data.quantity) || 1;
-      const baseRate = Number(data.unitPrice) || 0;
-      const taxRate = Number(data.taxRate) || 18;
-      const baseAmount = Number((qty * baseRate).toFixed(2));
-      const gstAmount = Number(((baseAmount * taxRate) / 100).toFixed(2));
-      const grandTotal = Number((baseAmount + gstAmount).toFixed(2));
-      const purchaseNote = `Purchased ${qty} ${data.unit || 'Nos'} from ${
-        data.supplierName?.trim() || 'Supplier'
-      } (GST: ${taxRate}%, Inv: ${data.invoiceNumber?.trim() || 'N/A'}, Total: Rs. ${grandTotal.toLocaleString('en-IN')})`;
-
-      const positionData = this.computeProjectStockFields({
-        project: data.project.trim(),
-        reference: `PUR-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
-        quantity: qty,
-        itemCode: validSku.value,
-        partValue: data.name.trim(),
-        package: data.unit || 'Nos',
-        unit: data.unit || 'Nos',
-        bomQtyPerUnit: 1,
-        batchQty: qty,
-        plannedRequirement: qty,
-        openingStock: 0,
-        inflow: qty,
-        outflow: 0,
-        notes: data.notes?.trim() ? `${data.notes.trim()} | ${purchaseNote}` : purchaseNote,
-      });
-
-      const position = await tx.projectStockPosition.create({
-        data: {
-          ...positionData,
-          tenantId,
-        },
-      });
-
-      // 3. Create Purchase Bill in register atomically
-      const bill = await tx.purchaseBill.create({
-        data: {
-          tenantId,
-          invoiceNumber: data.invoiceNumber?.trim() || `PB-${Date.now().toString().slice(-6)}`,
-          vendorName: data.supplierName?.trim() || 'Direct Component Purchase',
-          vendorGstin: null,
-          project: data.project.trim(),
-          items: [
-            {
-              skuCode: validSku.value,
-              name: data.name.trim(),
-              quantity: qty,
-              unit: data.unit || 'Nos',
-              unitPrice: baseRate,
-              taxRate: taxRate,
-              subtotal: baseAmount,
-              taxAmount: gstAmount,
-              total: grandTotal,
-            },
-          ],
-          subtotal: baseAmount,
-          taxRate,
-          cgst: Number((gstAmount / 2).toFixed(2)),
-          sgst: Number((gstAmount / 2).toFixed(2)),
-          igst: 0,
-          totalTax: gstAmount,
-          grandTotal,
-          paymentStatus: 'paid',
-          notes: data.notes?.trim() ? `${data.notes.trim()} | ${purchaseNote}` : purchaseNote,
-          createdById: user.id || null,
-        },
-      });
-
-      return {
-        success: true,
-        sku,
-        position,
-        bill,
-      };
-    });
   }
 
   /**
@@ -2193,6 +1673,9 @@ export class InventoryService {
     // 1. Delete stock positions for this tenant
     await this.prisma.projectStockPosition.deleteMany({ where: { tenantId } });
 
+    await this.prisma.stockCheck.deleteMany({ where: { tenantId } });
+    await this.prisma.buyListItem.deleteMany({ where: { tenantId } });
+
     // 2. Delete stock transfers for this tenant
     await this.prisma.stockTransfer.deleteMany({ where: { tenantId } });
 
@@ -2271,155 +1754,6 @@ export class InventoryService {
   }
 
   // ─── Purchase Bills & Soft Copies Repository (Database Backed) ───────────────
-
-  async getPurchaseBills(user: ScopedUser, params?: any) {
-    if (!user || !user.tenantId) {
-      if (user?.role === 'platform_super_admin') {
-        throw new ForbiddenException('Platform administrators cannot access company workspace resources directly. Impersonate a client company to view their data.');
-      }
-      return { data: [], total: 0 };
-    }
-    const tenantId = user.tenantId;
-    const where: any = {
-      tenantId,
-      deletedAt: null,
-    };
-    if (params?.search) {
-      const q = String(params.search).trim();
-      where.OR = [
-        { invoiceNumber: { contains: q, mode: 'insensitive' } },
-        { vendorName: { contains: q, mode: 'insensitive' } },
-        { project: { contains: q, mode: 'insensitive' } },
-      ];
-    }
-    try {
-      const [data, total] = await Promise.all([
-        this.prisma.purchaseBill.findMany({
-          where,
-          orderBy: { createdAt: 'desc' },
-        }),
-        this.prisma.purchaseBill.count({ where }),
-      ]);
-      return { data: data || [], total: total || 0 };
-    } catch (err: any) {
-      this.logger.error(`Failed to get purchase bills: ${err.message}`, err.stack);
-      return { data: [], total: 0 };
-    }
-  }
-
-  async getPurchaseBill(id: string, user: ScopedUser) {
-    if (!user || !user.tenantId) {
-      throw new ForbiddenException('Tenant context is required for this operation.');
-    }
-    const tenantId = user.tenantId;
-    try {
-      const bill = await this.prisma.purchaseBill.findFirst({
-        where: { id, tenantId, deletedAt: null },
-      });
-      if (!bill) throw new NotFoundException(`Purchase bill ${id} not found`);
-      return bill;
-    } catch (err: any) {
-      if (err instanceof NotFoundException || err instanceof ForbiddenException) throw err;
-      this.logger.error(`Failed to get purchase bill ${id}: ${err.message}`, err.stack);
-      throw new NotFoundException(`Purchase bill ${id} not found`);
-    }
-  }
-
-  async createPurchaseBill(data: any, user: ScopedUser) {
-    const tenantId = requireTenantId(user);
-    const invoiceNumber = (data.invoiceNumber || `INV-${Date.now().toString().slice(-6)}`).trim();
-
-    return this.prisma.$transaction(async (tx) => {
-      const newBill = await tx.purchaseBill.create({
-        data: {
-          tenantId,
-          invoiceNumber,
-          vendorName: stripAllHtml(data.vendorName) || 'Supplier / Vendor',
-          vendorGstin: stripAllHtml(data.vendorGstin || data.supplierGstin) || null,
-          vendorAddress: sanitizeHtml(data.vendorAddress) || null,
-          supplierId: data.supplierId || null,
-          invoiceDate: data.invoiceDate || new Date().toISOString().slice(0, 10),
-          invoiceDateReal: data.invoiceDate ? new Date(data.invoiceDate) : new Date(),
-          project: stripAllHtml(data.project) || 'General Inventory',
-          items: Array.isArray(data.items) ? data.items : [],
-          subtotal: Number(data.subtotal || 0),
-          taxRate: Number(data.taxRate || 18),
-          cgst: data.taxType === 'igst' ? 0 : Number(data.cgst || 0),
-          sgst: data.taxType === 'igst' ? 0 : Number(data.sgst || 0),
-          igst: data.taxType === 'igst' ? Number(data.igst || data.totalTax || 0) : Number(data.igst || 0),
-          totalTax: Number(data.totalTax || 0),
-          grandTotal: Number(data.grandTotal || 0),
-          documentUrl: data.documentUrl || null,
-          rawText: data.rawText || null,
-          notes: sanitizeHtml(data.notes) || null,
-          createdById: user?.id || null,
-        },
-      });
-
-      // Also update physical stock for items present in the bill within tx
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        for (const item of data.items) {
-          if (item.skuCode || item.name) {
-            try {
-              // Find existing position or SKU to increase stock
-              const existingPos = await tx.projectStockPosition.findFirst({
-                where: {
-                  tenantId,
-                  OR: [
-                    { itemCode: item.skuCode },
-                    { partValue: item.name },
-                  ],
-                },
-              });
-              if (existingPos) {
-                await tx.projectStockPosition.updateMany({
-                  where: { id: existingPos.id, tenantId },
-                  data: {
-                    inflow: { increment: Number(item.quantity || 0) },
-                    presentStock: { increment: Number(item.quantity || 0) },
-                    notes: newBill.documentUrl ? `Invoice: ${newBill.invoiceNumber} | BillDoc: ${newBill.documentUrl}` : existingPos.notes,
-                  },
-                });
-              }
-            } catch (e) {
-              // Ignore if position doesn't exist
-            }
-          }
-        }
-      }
-
-      // Post purchase bill to party ledger within tx
-      await this.postingService?.postPurchaseBill(newBill, user, tx);
-
-      return newBill;
-    });
-  }
-
-  async deletePurchaseBill(id: string, user: ScopedUser) {
-    const tenantId = requireTenantId(user);
-    return this.prisma.$transaction(async (tx) => {
-      const bill = await tx.purchaseBill.findFirst({
-        where: { id, tenantId, deletedAt: null },
-      });
-      if (!bill) throw new NotFoundException(`Purchase bill ${id} not found`);
-      await tx.purchaseBill.update({
-        where: { id: bill.id },
-        data: { deletedAt: new Date() },
-      });
-
-      // A deleted courier bill frees its shipments' charges so they can be billed again
-      await tx.shipment.updateMany({
-        where: { tenantId, courierBillId: bill.id },
-        data: { courierBillId: null },
-      });
-
-      // Post reversal to party ledger within tx
-      await this.postingService?.postPurchaseBillVoid(bill, 'Bill Deleted', user, tx);
-
-      return { success: true, message: `Bill ${bill.invoiceNumber} deleted` };
-    });
-  }
-
 
   /**
    * High-Speed Atomic Bulk Edit for Components
@@ -2505,26 +1839,25 @@ export class InventoryService {
           }
 
           if (Object.keys(updateData).length > 0 && targetPosId) {
-            await tx.projectStockPosition.updateMany({
-              where: { id: targetPosId, tenantId },
-              data: updateData,
-            });
-            updatedCount++;
+            const existing = await tx.projectStockPosition.findFirst({ where: { id: targetPosId, tenantId, deletedAt: null } });
+            if (existing) {
+              await this.changePosition(tx, tenantId, existing, updateData, user, 'Bulk edit');
+              updatedCount++;
+            }
           }
         }
 
         for (const r of skuUpdates) {
           const updateData: any = {};
+          // The bulk form shows the buying price; the selling price is left alone
           if (r.unitPrice !== undefined && r.unitPrice !== null && !isNaN(Number(r.unitPrice))) {
-            updateData.unitPrice = Number(r.unitPrice);
             updateData.costPrice = Number(r.unitPrice);
           }
           if (r.taxRate !== undefined && r.taxRate !== null && !isNaN(Number(r.taxRate))) {
             updateData.taxRate = Number(r.taxRate);
           }
-          if (r.packageType !== undefined || r.unit !== undefined) {
-            updateData.packageType = String(r.packageType || r.unit).trim();
-          }
+          if (r.packageType) updateData.packageType = String(r.packageType).trim();
+          if (r.unit) updateData.unit = String(r.unit).trim();
 
           if (Object.keys(updateData).length > 0 && r.skuId) {
             await tx.sku.updateMany({
@@ -2585,7 +1918,6 @@ export class InventoryService {
 
       const skuUpdateData: any = {};
       if (updates.unitPrice !== undefined && !isNaN(Number(updates.unitPrice))) {
-        skuUpdateData.unitPrice = Number(updates.unitPrice);
         skuUpdateData.costPrice = Number(updates.unitPrice);
       }
       if (updates.taxRate !== undefined && !isNaN(Number(updates.taxRate))) {
@@ -2595,16 +1927,14 @@ export class InventoryService {
         skuUpdateData.packageType = updates.packageType;
       }
       if (updates.unit !== undefined) {
-        skuUpdateData.packageType = updates.unit;
+        skuUpdateData.unit = updates.unit;
       }
 
       await this.prisma.$transaction(async (tx) => {
         if (uniquePosIds.length > 0 && Object.keys(posUpdateData).length > 0) {
-          const res = await tx.projectStockPosition.updateMany({
-            where: { id: { in: uniquePosIds }, tenantId },
-            data: posUpdateData,
-          });
-          updatedCount += res.count;
+          const rows = await tx.projectStockPosition.findMany({ where: { id: { in: uniquePosIds }, tenantId, deletedAt: null } });
+          for (const row of rows) await this.changePosition(tx, tenantId, row, posUpdateData, user, 'Bulk edit');
+          updatedCount += rows.length;
         }
 
         if (uniqueSkuIds.length > 0 && Object.keys(skuUpdateData).length > 0) {

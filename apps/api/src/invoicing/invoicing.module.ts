@@ -7,9 +7,10 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { AuditModule } from '../audit/audit.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { InventoryModule } from '../inventory/inventory.module';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, AuditModule, LedgerModule, PaymentsModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, AuditModule, LedgerModule, PaymentsModule, InventoryModule],
   controllers: [InvoicingController],
   providers: [InvoicingService],
   exports: [InvoicingService],

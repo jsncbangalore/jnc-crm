@@ -11,6 +11,7 @@ import { requireTenantId } from '../common/tenant.util';
 import { sanitizeHtml } from '../common/html-sanitize.util';
 import { normalizeRole, canAccessPage } from '../common/roles-permissions';
 import { getEffectivePermissionsForUser } from '../auth/effective-page-access';
+import { ProjectsService } from '../projects/projects.service';
 
 /** Calendar day in India (Asia/Kolkata) as YYYY-MM-DD. The server runs in UTC, so never use new Date() parts directly. */
 export function indiaToday(now: Date = new Date()): string {
@@ -49,13 +50,15 @@ export interface WorkEntryInput {
   hours?: number;
   status?: string;
   remarks?: string | null;
+  chargeable?: boolean;
+  requestId?: string;
 }
 
 @Injectable()
 export class ActivitiesService {
   private readonly logger = new Logger(ActivitiesService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private projects: ProjectsService) {}
 
   // ─── Projects ────────────────────────────────────────────────────────────────
 
@@ -64,12 +67,14 @@ export class ActivitiesService {
     const today = indiaToday();
 
     const where = isActivitiesManager(user)
-      ? { tenantId }
+      ? { tenantId, archivedAt: null }
       : {
           tenantId,
+          archivedAt: null,
           OR: [
             { assignments: { some: { userId: user.id } } },
             { createdById: user.id },
+            { managerId: user.id },
           ],
         };
 
@@ -104,23 +109,7 @@ export class ActivitiesService {
 
   async createProject(user: ScopedUser, dto: { name: string; description?: string; status?: string }) {
     this.requireRole(user, PROJECT_EDIT_ROLES, 'Only Project Managers and Admins can create or edit projects.');
-    const tenantId = requireTenantId(user);
-    const name = dto.name.trim();
-    const clash = await this.prisma.project.findFirst({ where: { tenantId, name } });
-    if (clash) throw new BadRequestException(`A project named "${name}" already exists.`);
-    return this.prisma.project.create({
-      data: {
-        tenantId,
-        name,
-        description: dto.description?.trim(),
-        status: dto.status || 'active',
-        createdById: user.id,
-      },
-      include: {
-        createdBy: { select: { id: true, name: true, employeeCode: true } },
-        assignments: { include: { user: { select: userSelect } } },
-      },
-    });
+    return this.projects.create(dto, user);
   }
 
   async updateProject(
@@ -129,25 +118,12 @@ export class ActivitiesService {
     dto: { name?: string; description?: string; status?: string },
   ) {
     this.requireRole(user, PROJECT_EDIT_ROLES, 'Only Project Managers and Admins can create or edit projects.');
-    const tenantId = requireTenantId(user);
-    const res = await this.prisma.project.updateMany({
-      where: { id, tenantId },
-      data: {
-        name: dto.name?.trim(),
-        description: dto.description?.trim(),
-        status: dto.status,
-      },
-    });
-    if (res.count === 0) throw new NotFoundException('Project not found');
-    return this.findProjectOrFail(id, user);
+    return this.projects.update(id, dto, user);
   }
 
   async deleteProject(user: ScopedUser, id: string) {
     this.requireRole(user, PROJECT_DELETE_ROLES, 'Only Administrators can delete projects.');
-    const tenantId = requireTenantId(user);
-    const res = await this.prisma.project.deleteMany({ where: { id, tenantId } });
-    if (res.count === 0) throw new NotFoundException('Project not found');
-    return { success: true };
+    return this.projects.remove(id, user);
   }
 
   // ─── Member Assignment ───────────────────────────────────────────────────────
@@ -248,9 +224,13 @@ export class ActivitiesService {
     if (projectId) {
       const project = await this.findProjectOrFail(projectId, user);
       if (!isActivitiesManager(user)) await this.requireProjectMember(user, project);
-      if (project.status === 'completed') {
-        throw new BadRequestException('This project is completed. Entries can no longer be added.');
+      if (['completed', 'cancelled'].includes(project.status) || project.archivedAt) {
+        throw new BadRequestException(`This project is ${project.archivedAt ? 'archived' : project.status}. Entries can no longer be added.`);
       }
+    }
+
+    if (dto.requestId && !(projectId && (await this.prisma.supportRequest.count({ where: { id: dto.requestId, projectId } })))) {
+      throw new BadRequestException('This support request is not in the project.');
     }
 
     const today = indiaToday();
@@ -267,6 +247,8 @@ export class ActivitiesService {
         hours: clean.hours!,
         status: clean.status || 'done',
         remarks: clean.remarks,
+        chargeable: clean.chargeable,
+        requestId: dto.requestId || null,
       },
       include: { user: { select: userSelect }, project: { select: { id: true, name: true } } },
     });
@@ -347,6 +329,8 @@ export class ActivitiesService {
       out.remarks = remarks || null;
     }
 
+    if (dto.chargeable !== undefined) out.chargeable = dto.chargeable;
+
     return out;
   }
 
@@ -378,8 +362,8 @@ export class ActivitiesService {
     return entry;
   }
 
-  private async requireProjectMember(user: ScopedUser, project: { id: string; createdById: string | null }) {
-    if (project.createdById === user.id) return;
+  private async requireProjectMember(user: ScopedUser, project: { id: string; createdById: string | null; managerId?: string | null }) {
+    if (project.createdById === user.id || project.managerId === user.id) return;
     const assignment = await this.prisma.projectAssignment.findFirst({
       where: { projectId: project.id, userId: user.id },
       select: { id: true },

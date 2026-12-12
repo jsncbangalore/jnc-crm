@@ -269,6 +269,7 @@ export class SignupService {
           trialEndsAt,
           signupSource: 'self_signup',
           termsAcceptedAt: now,
+          businessTypes: dto.businessTypes,
         });
         await this.auditService.recordLog(tx, {
           actor: null,

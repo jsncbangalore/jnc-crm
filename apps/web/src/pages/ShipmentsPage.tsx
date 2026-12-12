@@ -14,6 +14,7 @@ import {
   Copy, Check, Eye, Edit3, Link2, Globe, FileText, IndianRupee
 } from 'lucide-react';
 import { ordersApi, suppliersApi } from '../services/api';
+import { withStockConfirm } from '../components/inventory/inventoryUi';
 import CreateDocumentModal, { DocumentPrefill } from '../components/invoices/CreateDocumentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { format } from 'date-fns';
@@ -358,7 +359,8 @@ export default function ShipmentsPage() {
 
     setSubmitting(true);
     try {
-      const { data: created } = await ordersApi.createShipment({
+      const saved = await withStockConfirm((extra) => ordersApi.createShipment({
+        ...extra,
         orderId: selectedOrderId,
         courierName,
         trackingNumber,
@@ -375,7 +377,9 @@ export default function ShipmentsPage() {
               chargeReference: chargeWhen === 'now' ? chargeRef.trim() || undefined : undefined,
             }
           : {}),
-      });
+      }));
+      if (!saved) return; // not enough stock, and the administrator chose not to go on
+      const { data: created } = saved;
 
       setShowCreateModal(false);
       setSelectedOrderId('');

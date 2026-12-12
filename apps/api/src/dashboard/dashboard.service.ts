@@ -312,11 +312,11 @@ export class DashboardService {
 
     const inventoryPromise = hasInventory
       ? this.prisma.sku.findMany({
-          where: { ...this.scopingService.getInventoryScope(user), deletedAt: null },
+          where: { ...this.scopingService.getInventoryScope(user), deletedAt: null, isService: false },
           select: {
             reorderPoint: true,
             stockItems: {
-              select: { quantityOnHand: true },
+              select: { quantityOnHand: true, quantityReserved: true },
             },
           },
         }).catch(() => [])
@@ -522,9 +522,10 @@ export class DashboardService {
     const unpaidInvoicesAmount = recKpis.totalReceivable;
     const revenueThisMonth = (paidOrdersOrInvoices as any[]).reduce((sum: number, r: any) => sum + (r.totalAmount || 0), 0);
 
-    const lowStockCount = (allSkus as Array<{ reorderPoint: number; stockItems: Array<{ quantityOnHand: number }> }>).filter((sku) => {
-      const totalOnHand = (sku.stockItems || []).reduce((s, si) => s + (si.quantityOnHand || 0), 0);
-      return totalOnHand <= sku.reorderPoint;
+    const lowStockCount = (allSkus as Array<{ reorderPoint: number; stockItems: Array<{ quantityOnHand: number; quantityReserved: number }> }>).filter((sku) => {
+      // Same rule as the Inventory page: what is free to sell, against the item's own reorder level
+      const free = (sku.stockItems || []).reduce((s, si) => s + (si.quantityOnHand || 0) - (si.quantityReserved || 0), 0);
+      return free <= sku.reorderPoint;
     }).length;
 
     // ─── Needs Attention (Max 5 items, only for accessible modules) ───────────
@@ -551,9 +552,9 @@ export class DashboardService {
       needsAttention.push({
         id: 'low_stock',
         type: 'low_stock',
-        text: `${lowStockCount} items are below reorder level. Restock or create a purchase bill.`,
+        text: `${lowStockCount} items are at or below their reorder level. Restock or create a purchase bill.`,
         actionLabel: 'Review items',
-        actionLink: '/inventory',
+        actionLink: '/inventory?tab=low',
       });
     }
 

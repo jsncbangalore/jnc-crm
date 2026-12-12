@@ -1,3 +1,4 @@
+import { BusinessTypeSection } from '../components/settings/BusinessTypeSection';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useBranding } from '../contexts/BrandingContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -765,6 +766,8 @@ export default function BrandingSettingsPage() {
           <span>Reload</span>
         </button>
       </div>
+
+      <BusinessTypeSection />
 
       {loadError && (
         <div className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center gap-2">

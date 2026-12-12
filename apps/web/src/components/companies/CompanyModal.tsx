@@ -164,7 +164,7 @@ export default function CompanyModal({
 
               <div>
                 <label className="label">GSTIN Number</label>
-                <input
+                <input autoComplete="off" name="gstin"
                   className="input text-xs font-mono uppercase"
                   placeholder="Enter GSTIN (Optional)"
                   maxLength={15}

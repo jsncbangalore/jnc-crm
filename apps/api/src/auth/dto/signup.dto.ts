@@ -1,4 +1,5 @@
-import { IsBoolean, IsEmail, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { BUSINESS_TYPES } from '../../common/tenant-provisioning';
 
 /** Every public sign-up body carries `website`: a hidden field people never see. Bots fill it in. */
 class HoneypotDto {
@@ -63,6 +64,13 @@ export class SignupCompleteDto extends HoneypotDto {
   @IsString()
   @MaxLength(15)
   gstin?: string;
+
+  /** What the company does: products, it, marketing */
+  @IsOptional()
+  @IsIn(BUSINESS_TYPES, { each: true })
+  @ArrayUnique()
+  @IsArray()
+  businessTypes?: string[];
 
   @IsBoolean()
   acceptTerms!: boolean;

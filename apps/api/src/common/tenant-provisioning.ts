@@ -27,7 +27,14 @@ export interface ProvisionTenantInput {
   trialEndsAt?: Date | null;
   signupSource?: string;
   termsAcceptedAt?: Date | null;
+  businessTypes?: string[];
 }
+
+/** What a company can do; more than one is fine */
+export const BUSINESS_TYPES = ['products', 'it', 'marketing'];
+/** Menu pages that only matter to companies that handle goods. Hiding one never blocks or deletes anything. */
+export const HIDEABLE_PAGES = ['orders', 'shipments', 'inventory', 'suppliers'];
+export const pagesHiddenFor = (types: string[]) => (types.length && !types.includes('products') ? HIDEABLE_PAGES : []);
 
 /** "+91 9876543210" for a 10+ digit Indian number, the trimmed input otherwise, null when empty. */
 export function formatIndianPhone(raw?: string | null): string | null {
@@ -62,6 +69,8 @@ export async function provisionTenantRecords(tx: Prisma.TransactionClient, input
       trialEndsAt: input.trialEndsAt ?? null,
       signupSource: input.signupSource || 'platform',
       termsAcceptedAt: input.termsAcceptedAt ?? null,
+      businessTypes: input.businessTypes || [],
+      hiddenPages: pagesHiddenFor(input.businessTypes || []),
     },
   });
 

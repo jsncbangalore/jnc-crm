@@ -46,6 +46,7 @@ import {
   DetectMailProviderDto,
   TestMailAccountDto,
   UpdateWebFormSettingsDto,
+  BusinessSettingsDto,
 } from './dto/settings.dto';
 
 @Controller('settings')
@@ -121,6 +122,14 @@ export class SettingsController {
     return this.settingsService.uploadLogo(file, user);
   }
 
+
+  /** What the company does, and which menu pages it does not need */
+  @Put('business')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('branding')
+  async saveBusiness(@Body() body: BusinessSettingsDto, @CurrentUser() user: ScopedUser) {
+    return this.settingsService.saveBusiness(body, user);
+  }
 
   @Post('branding/favicon')
   @UseGuards(AuthGuard('jwt'), RolesGuard)

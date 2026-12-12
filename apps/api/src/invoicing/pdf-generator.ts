@@ -100,7 +100,7 @@ export function maskBankAccount(accountNo: string | undefined | null): string {
 /**
  * Resolve disk path for embedded Noto Sans fonts
  */
-function resolveFontPaths(): { regular: string | null; bold: string | null } {
+export function resolveFontPaths(): { regular: string | null; bold: string | null } {
   const candidates = [
     path.resolve(__dirname, '../../assets/fonts'),
     path.resolve(process.cwd(), 'apps/api/assets/fonts'),

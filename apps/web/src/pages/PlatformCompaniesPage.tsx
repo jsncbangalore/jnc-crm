@@ -1079,7 +1079,7 @@ export default function PlatformCompaniesPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="label">GSTIN (Optional)</label>
-                      <input
+                      <input autoComplete="off" name="gstin"
                         type="text"
                         className="input uppercase text-xs font-mono"
                         placeholder="29ABCDE1234F1Z5"

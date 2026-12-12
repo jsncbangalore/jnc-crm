@@ -5,6 +5,8 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { ProjectSelect } from '../projects/ProjectSelect';
+import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect, useRef } from 'react';
 import { UserPlus, Plus, ExternalLink, AlertCircle, AlertTriangle, Calculator, Edit3, Check } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -80,6 +82,7 @@ interface FormState {
   isAutoValue: boolean;
   urgency: string;
   queryMessage: string;
+  projectId: string;
 }
 
 const INITIAL_FORM: FormState = {
@@ -100,6 +103,7 @@ const INITIAL_FORM: FormState = {
   isAutoValue: false,
   urgency: 'standard',
   queryMessage: '',
+  projectId: '',
 };
 
 export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
@@ -153,6 +157,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
           isAutoValue: false,
           urgency: leadToEdit.urgency || 'standard',
           queryMessage: leadToEdit.queryMessage || leadToEdit.notes || '',
+          projectId: leadToEdit.projectId || '',
         });
       } else {
         setForm(INITIAL_FORM);
@@ -311,6 +316,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
           estimatedValue: form.estimatedValue > 0 ? form.estimatedValue : undefined,
           urgency: form.urgency,
           queryMessage: sanitizeText(form.queryMessage) || undefined,
+          projectId: form.projectId !== (leadToEdit.projectId || '') ? form.projectId : undefined,
         };
         const res = await leadsApi.update(leadToEdit.id, updatePayload);
         savedLead = res.data;
@@ -329,6 +335,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
           estimatedValue: form.estimatedValue > 0 ? form.estimatedValue : undefined,
           urgency: form.urgency,
           queryMessage: sanitizeText(form.queryMessage) || undefined,
+          projectId: form.projectId || undefined,
           source: 'manual',
           forceSave,
           allowDuplicate: forceSave,
@@ -532,6 +539,11 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
             error={errors.productName}
           />
         </div>
+
+        {PROJECTS_ON && <div>
+          <label htmlFor="leadProject" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Project (optional)</label>
+          <ProjectSelect id="leadProject" value={form.projectId} onChange={(projectId) => setForm((prev) => ({ ...prev, projectId }))} className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 outline-none focus:border-crm-blue dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-white" />
+        </div>}
 
         {/* 5. Quantity, Unit & Est. Deal Value (Shared QuantityField & MoneyField) */}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">

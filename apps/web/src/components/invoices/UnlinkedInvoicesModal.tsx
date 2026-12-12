@@ -434,7 +434,7 @@ export default function UnlinkedInvoicesModal({
                                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
                                         GSTIN (Optional)
                                       </label>
-                                      <input
+                                      <input autoComplete="off" name="gstin"
                                         type="text"
                                         value={newCustomerGstin}
                                         onChange={(e) => setNewCustomerGstin(e.target.value.toUpperCase())}
@@ -598,7 +598,7 @@ export default function UnlinkedInvoicesModal({
                             placeholder="Mobile / Phone"
                             className="w-full px-2.5 py-1.5 rounded-lg border text-xs"
                           />
-                          <input
+                          <input autoComplete="off" name="gstin"
                             type="text"
                             value={newCustomerGstin}
                             onChange={(e) => setNewCustomerGstin(e.target.value.toUpperCase())}

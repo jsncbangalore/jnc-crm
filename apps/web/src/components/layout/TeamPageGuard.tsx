@@ -18,7 +18,7 @@ export { PAGE_KEY_TO_ROUTE, ROLE_ONLY_PAGE, resolveTeamNavigation };
 
 export default function TeamPageGuard({ pageKey, children }: { pageKey: string | string[]; children: React.ReactNode }) {
   const { logout } = useAuth();
-  const { isPlatform, hasPage, hasZeroPages, homePageRoute } = useAllowedPages();
+  const { isPlatform, mayOpen, hasZeroPages, homePageRoute } = useAllowedPages();
   const navigate = useNavigate();
   const [requesting, setRequesting] = useState(false);
   const [requestFeedback, setRequestFeedback] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export default function TeamPageGuard({ pageKey, children }: { pageKey: string |
 
   // 2. Direct address to a page that is not granted
   const keys = Array.isArray(pageKey) ? pageKey : [pageKey];
-  const hasAccess = keys.some((k) => hasPage(k));
+  const hasAccess = keys.some((k) => mayOpen(k));
   if (!hasAccess) {
     // If the blocked page is dashboard, seamlessly redirect to user's home landing page
     if (keys.includes('dashboard') && homePageRoute && homePageRoute !== '/dashboard') {

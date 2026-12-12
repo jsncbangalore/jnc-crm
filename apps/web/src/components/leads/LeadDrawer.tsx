@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Lead, LeadStatus, User as UserType } from '../../types';
 import { leadsApi } from '../../services/api';
+import { askConfirm } from '../common/ConfirmDialog';
 import { formatDistanceToNow, format } from 'date-fns';
 import { formatIndianCurrency } from './CompactLeadCard';
 
@@ -215,7 +216,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (!window.confirm(`Delete lead ${lead.leadNumber}? This cannot be undone.`)) return;
+                  if (!(await askConfirm({ title: `Delete lead ${lead.leadNumber}?`, text: 'This cannot be undone.', yes: 'Delete lead', danger: true }))) return;
                   try {
                     await leadsApi.remove(lead.id);
                     onClose();
@@ -316,7 +317,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           {[
             { id: 'details', label: 'Details' },
             { id: 'timeline', label: 'Timeline' },
-            { id: 'quotes_orders', label: 'Quotes & Orders' },
+            { id: 'quotes_orders', label: hasOrderAccess ? 'Quotes & Orders' : 'Quotes' },
             { id: 'notes', label: 'Notes' },
           ].map((tab) => (
             <button

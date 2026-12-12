@@ -274,6 +274,43 @@ export class PostingService {
     });
   }
 
+  /** After a bill is edited: bring its ledger entry in line with the new amount, date, number and supplier. */
+  async repostPurchaseBill(bill: any, user: ScopedUser | undefined, customTx: any, opts: { createIfMissing: boolean }) {
+    const tx = customTx || this.prisma;
+    const tenantId = bill.tenantId;
+    const entry = await tx.ledgerEntry.findFirst({
+      where: { tenantId, sourceType: 'purchase_bill', sourceId: bill.id, voucherType: 'purchase' },
+    });
+    if (!entry) return opts.createIfMissing ? this.postPurchaseBill(bill, user, tx) : null;
+
+    const entryDate = new Date(bill.invoiceDateReal || bill.createdAt);
+    const credit = new Prisma.Decimal(Number(bill.grandTotal).toFixed(2));
+    const partyId = bill.supplierId || bill.vendorGstin || bill.vendorName;
+    const changed =
+      Number(entry.credit) !== Number(credit) || new Date(entry.entryDate).getTime() !== entryDate.getTime() || entry.partyId !== partyId;
+
+    const lock = changed ? await tx.ledgerLock.findUnique({ where: { tenantId } }) : null;
+    if (lock?.lockedUntil) {
+      const until = new Date(lock.lockedUntil);
+      if (entryDate <= until || new Date(entry.entryDate) <= until) {
+        throw new BadRequestException(
+          `Accounting period locked up to ${until.toISOString().slice(0, 10)}. The amount, date and supplier of this bill cannot be changed.`
+        );
+      }
+    }
+    return tx.ledgerEntry.update({
+      where: { id: entry.id },
+      data: {
+        partyId,
+        entryDate,
+        financialYear: getIndianFinancialYear(entryDate),
+        voucherNo: bill.invoiceNumber,
+        particulars: `Purchase Bill #${bill.invoiceNumber} - ${bill.vendorName}`,
+        credit,
+      },
+    });
+  }
+
   /**
    * Post reversal when a purchase bill is deleted or voided
    */
@@ -371,7 +408,7 @@ export class PostingService {
 
     // 2. Purchase Bills
     const bills = await this.prisma.purchaseBill.findMany({
-      where: { tenantId, deletedAt: null },
+      where: { tenantId, deletedAt: null, status: { not: 'draft' } },
     });
     billsScanned = bills.length;
 

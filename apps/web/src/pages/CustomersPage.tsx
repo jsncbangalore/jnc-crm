@@ -635,7 +635,7 @@ export default function CustomersPage() {
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                     GSTIN (Optional)
                   </label>
-                  <input
+                  <input autoComplete="off" name="gstin"
                     type="text"
                     className="input text-xs w-full py-1.5 uppercase font-mono"
                     value={registerForm.gstin}

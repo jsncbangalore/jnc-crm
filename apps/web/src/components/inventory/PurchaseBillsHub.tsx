@@ -1,613 +1,541 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { canStore } from '../../utils/cookieConsent';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FileText,
-  Search,
-  Receipt,
-  Building2,
-  Eye,
-  Trash2,
-  Printer,
-  Sparkles,
-  RefreshCw,
-  Plus,
-  Tag,
-  Paperclip,
-  CheckCircle2,
-  X,
-  Maximize2,
-  ZoomIn,
-  ZoomOut,
-  Coins,
-  Calculator,
-  TrendingUp,
-  PackageCheck,
-  BarChart2,
-  Truck,
-} from 'lucide-react';
-import { CourierBillModal } from './CourierBillModal';
-import { inventoryApi, fetchPrivateFileBlobUrl } from '../../services/api';
-import { DigitalSoftCopyModal } from './DigitalSoftCopyModal';
+/** Bills list: what is owed and when, with filters, a side panel per bill, and Excel export. */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, ArrowDown, ArrowUp, Download, Paperclip, Plus, Receipt, RefreshCw, Search, Truck, X } from 'lucide-react';
+import { inventoryApi } from '../../services/api';
+import { BILL_STATE_LABEL, BillState, billDay, billState, dueDay, inr, serverMessage, todayLocal } from '../../utils/billTotals';
 import { ErrorStateCard } from '../common/ErrorStateCard';
+import UnifiedRecordPaymentModal from '../common/UnifiedRecordPaymentModal';
+import { BillDetailPanel } from './BillDetailPanel';
+import { BillFormModal } from './BillFormModal';
+import { CourierBillModal } from './CourierBillModal';
+import { DigitalSoftCopyModal } from './DigitalSoftCopyModal';
 
-interface PurchaseBillsHubProps {
-  existingProjects?: string[];
-  onStockUpdated: () => void;
-  onRecordPurchase?: () => void;
-  initialSearch?: string;
-}
+const PAGE_SIZE = 25;
 
-export const formatImageUrl = (url?: string) => {
-  if (!url) return '';
-  if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('http://') || url.startsWith('https://')) {
-    return url;
-  }
-  return `${url.startsWith('/') ? '' : '/'}${url}`;
+const TABS = [
+  ['all', 'All'],
+  ['draft', 'Draft'],
+  ['topay', 'To pay'],
+  ['overdue', 'Overdue'],
+  ['paid', 'Paid'],
+  ['courier', 'Courier'],
+  ['cancelled', 'Cancelled'],
+] as const;
+
+const STATE_STYLE: Record<BillState, string> = {
+  draft: 'bg-slate-200 text-slate-800 dark:bg-slate-500/20 dark:text-slate-200',
+  cancelled: 'bg-slate-200 text-slate-600 line-through dark:bg-slate-500/20 dark:text-slate-400',
+  paid: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+  overdue: 'bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300',
+  partial: 'bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300',
+  unpaid: 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300',
 };
 
-export const PurchaseBillsHub: React.FC<PurchaseBillsHubProps> = ({
-  onStockUpdated,
-  onRecordPurchase,
-  initialSearch,
-}) => {
+type Row = { b: any; state: BillState; day: string; due: string | null };
+type SortKey = 'day' | 'number' | 'supplier' | 'due' | 'total' | 'balance';
+
+const SORT: Record<SortKey, (r: Row) => string | number> = {
+  day: (r) => r.day,
+  number: (r) => String(r.b.invoiceNumber || '').toLowerCase(),
+  supplier: (r) => String(r.b.vendorName || '').toLowerCase(),
+  due: (r) => r.due || '9999',
+  total: (r) => Number(r.b.grandTotal) || 0,
+  balance: (r) => r.b.balance || 0,
+};
+
+const control =
+  'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-crm-blue focus:outline-none dark:border-[#2A3042] dark:bg-[#141722] dark:text-white';
+const plainBtn =
+  'inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 dark:border-[#2A3042] dark:bg-[#181B26] dark:text-slate-200 dark:hover:bg-white/5';
+
+const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const plusDays = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+const StateBadge = ({ r }: { r: Row }) => (
+  <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${STATE_STYLE[r.state]}`}>
+    {BILL_STATE_LABEL[r.state]}
+  </span>
+);
+
+export const PurchaseBillsHub: React.FC = () => {
+  const [params, setParams] = useSearchParams();
   const [bills, setBills] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showCourierBill, setShowCourierBill] = useState(false);
-  const [search, setSearch] = useState(initialSearch || '');
-
-  useEffect(() => {
-    if (initialSearch != null) {
-      setSearch(initialSearch);
-    }
-  }, [initialSearch]);
-
-  // KPI display toggle (persisted if consented)
-  const [showBillsKpis, setShowBillsKpis] = useState<boolean>(() => {
-    if (canStore('preferences')) {
-      return localStorage.getItem('crm_show_bills_kpis') !== 'false';
-    }
-    return true;
-  });
-
-  const toggleBillsKpis = () => {
-    setShowBillsKpis((prev) => {
-      const next = !prev;
-      if (canStore('preferences')) {
-        try {
-          localStorage.setItem('crm_show_bills_kpis', String(next));
-        } catch {}
-      }
-      return next;
-    });
-  };
-
-  // Modals & Actions
-  const [selectedSoftCopyBill, setSelectedSoftCopyBill] = useState<any | null>(null);
-  const [previewScanImage, setPreviewScanImage] = useState<{ url: string; title: string } | null>(null);
-  const handleCloseScanPreview = () => {
-    if (previewScanImage?.url && previewScanImage.url.startsWith('blob:')) {
-      URL.revokeObjectURL(previewScanImage.url);
-    }
-    setPreviewScanImage(null);
-  };
-  const [deleteConfirmBill, setDeleteConfirmBill] = useState<{ id: string; invoiceNumber: string } | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [error, setError] = useState<{ status?: number; message: string; isNetworkError: boolean } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'day', dir: -1 });
 
-  // Fetch Bills
-  const fetchBills = async () => {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [form, setForm] = useState<{ bill: any | null } | null>(null);
+  const [payBill, setPayBill] = useState<any | null>(null);
+  const [softCopy, setSoftCopy] = useState<any | null>(null);
+  const [courier, setCourier] = useState(false);
+
+  // Filters live in the address, so a filtered list can be bookmarked, shared and survives a refresh
+  const get = (k: string) => params.get(k) || '';
+  const set = useCallback(
+    (patch: Record<string, string>) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(patch)) {
+            if (v) next.set(k, v);
+            else next.delete(k);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+      setPage(1);
+    },
+    [setParams],
+  );
+  const tab = get('tab') || 'all';
+  const only = get('only'); // due7 | month | check | noscan | nogstin
+  const search = get('search');
+  const supplier = get('supplier');
+  const project = get('project');
+  const from = get('from');
+  const to = get('to');
+
+  const fetchBills = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      const res = await inventoryApi.getPurchaseBills();
-      const list = Array.isArray(res.data)
-        ? res.data
-        : Array.isArray(res.data?.data)
-        ? res.data.data
-        : [];
-      setBills(list);
+      const res = await inventoryApi.getPurchaseBills({ includeCancelled: 1 });
+      setBills(Array.isArray(res.data?.data) ? res.data.data : []);
     } catch (err: any) {
-      console.error('Failed to load purchase bills:', err);
-      const isNetwork = !err.response || err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK';
       setError({
         status: err.response?.status,
-        message: err.response?.data?.message || err.message || 'Failed to load purchase bills.',
-        isNetworkError: isNetwork,
+        message: serverMessage(err, 'The bills could not be loaded.'),
+        isNetworkError: !err.response,
       });
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchBills();
   }, []);
 
-  // Filtered Bills
-  const filteredBills = useMemo(() => {
-    return bills.filter((b) => {
-      if (search) {
-        const q = search.toLowerCase();
-        const match =
-          (b.invoiceNumber && b.invoiceNumber.toLowerCase().includes(q)) ||
-          (b.vendorName && b.vendorName.toLowerCase().includes(q)) ||
-          (b.vendorGstin && b.vendorGstin.toLowerCase().includes(q));
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [bills, search]);
+  useEffect(() => {
+    void fetchBills();
+  }, [fetchBills]);
 
-  // Metrics
-  const totalBillsCount = bills.length;
-  const totalExpenditure = bills.reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0);
-  const totalGstPaid = bills.reduce((sum, b) => sum + (Number(b.totalTax) || 0), 0);
-  const totalItemsInwarded = bills.reduce(
-    (sum, b) =>
-      sum +
-      (b.billType !== 'freight' && Array.isArray(b.items)
-        ? b.items.reduce((s: number, it: any) => s + (Number(it.quantity) || 0), 0)
-        : 0),
-    0
+  // "New bill" from the + menu or another page
+  useEffect(() => {
+    if (params.get('action') === 'create') setForm({ bill: null });
+    if (params.has('action') || params.has('_t')) set({ action: '', _t: '' });
+  }, [params, set]);
+
+  const today = todayLocal();
+  const week = plusDays(today, 7);
+  const month = today.slice(0, 7);
+
+  const rows: Row[] = useMemo(
+    () => bills.map((b) => ({ b, state: billState(b, today), day: billDay(b), due: dueDay(b) })),
+    [bills, today],
   );
+  const posted = rows.filter((r) => r.state !== 'draft' && r.state !== 'cancelled');
+  const owed = posted.filter((r) => r.b.balance > 0);
+  const overdue = owed.filter((r) => r.state === 'overdue');
+  const due7 = owed.filter((r) => r.due && r.due >= today && r.due <= week);
+  const thisMonth = posted.filter((r) => r.day.slice(0, 7) === month);
+  const toCheck = posted.filter((r) => r.b.needsPaymentCheck);
+  const sumBalance = (list: Row[]) => list.reduce((s, r) => s + r.b.balance, 0);
+
+  const inTab = (r: Row, t: string) =>
+    t === 'cancelled' ? r.state === 'cancelled'
+      : r.state === 'cancelled' ? false
+        : t === 'draft' ? r.state === 'draft'
+          : t === 'topay' ? r.b.balance > 0
+            : t === 'overdue' ? r.state === 'overdue'
+              : t === 'paid' ? r.state === 'paid'
+                : t === 'courier' ? r.b.billType === 'freight'
+                  : true;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = rows.filter((r) => {
+      const { b } = r;
+      if (!inTab(r, tab)) return false;
+      if (only === 'due7' && !(b.balance > 0 && r.due && r.due >= today && r.due <= week)) return false;
+      if (only === 'month' && !(b.status === 'posted' && r.day.slice(0, 7) === month)) return false;
+      if (only === 'check' && !b.needsPaymentCheck) return false;
+      if (only === 'noscan' && b.documentUrl) return false;
+      if (only === 'nogstin' && b.vendorGstin) return false;
+      if (supplier && b.vendorName !== supplier) return false;
+      if (project && b.project !== project && !(Array.isArray(b.items) && b.items.some((i: any) => i.project === project))) return false;
+      if (from && r.day < from) return false;
+      if (to && r.day > to) return false;
+      if (!q) return true;
+      return [b.invoiceNumber, b.vendorName, b.vendorGstin, b.notes, ...(Array.isArray(b.items) ? b.items.map((i: any) => i.name) : [])]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    });
+    const value = SORT[sort.key];
+    return list.sort((x, y) => {
+      const a = value(x);
+      const c = value(y);
+      return (a < c ? -1 : a > c ? 1 : 0) * sort.dir;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, tab, only, search, supplier, project, from, to, sort]);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const suppliers = useMemo(() => Array.from(new Set(bills.map((b) => b.vendorName).filter(Boolean))).sort(), [bills]);
+  const projects = useMemo(
+    () =>
+      Array.from(new Set(bills.flatMap((b) => (Array.isArray(b.items) ? b.items.map((i: any) => i.project || b.project) : [b.project])).filter(Boolean)))
+        .filter((p) => p !== 'Several projects')
+        .sort() as string[],
+    [bills],
+  );
+  const filtersOn = Boolean(only || search || supplier || project || from || to);
+
+  const exportExcel = async () => {
+    const XLSX = await import('xlsx');
+    const sheet = XLSX.utils.json_to_sheet(
+      filtered.map((r) => ({
+        'Bill number': r.b.invoiceNumber,
+        'Bill date': r.day,
+        Supplier: r.b.vendorName,
+        GSTIN: r.b.vendorGstin || '',
+        Project: r.b.project || '',
+        'Before GST': Number(r.b.subtotal) || 0,
+        CGST: Number(r.b.cgst) || 0,
+        SGST: Number(r.b.sgst) || 0,
+        IGST: Number(r.b.igst) || 0,
+        'Other charges': Number(r.b.otherCharges) || 0,
+        'Round-off': Number(r.b.roundOff) || 0,
+        Total: Number(r.b.grandTotal) || 0,
+        Paid: r.state === 'draft' || r.state === 'cancelled' ? 0 : r.b.paidAmount,
+        Balance: r.b.balance,
+        'Due date': r.due || '',
+        Status: BILL_STATE_LABEL[r.state],
+        Scan: r.b.documentUrl ? 'Yes' : 'No',
+      })),
+    );
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Bills');
+    XLSX.writeFile(book, `bills-${today}.xlsx`);
+  };
+
+  const openBill = (id: string) => {
+    setNotice(null);
+    setOpenId(id);
+  };
 
   if (error && bills.length === 0) {
-    return (
-      <div className="p-4 sm:p-6 max-w-7xl mx-auto select-none">
-        <ErrorStateCard
-          message={error.message}
-          status={error.status}
-          isNetworkError={error.isNetworkError}
-          onRetry={fetchBills}
-        />
-      </div>
-    );
+    return <ErrorStateCard message={error.message} status={error.status} isNetworkError={error.isNetworkError} onRetry={fetchBills} />;
   }
+
+  const gstMonth = thisMonth.reduce((s, r) => s + (Number(r.b.totalTax) || 0), 0);
+  const cards = [
+    { label: 'To pay', value: inr(sumBalance(owed)), hint: countOf(owed.length, 'bill'), go: { tab: 'topay', only: '' }, on: tab === 'topay' && !only },
+    { label: 'Overdue', value: inr(sumBalance(overdue)), hint: countOf(overdue.length, 'bill'), go: { tab: 'overdue', only: '' }, on: tab === 'overdue' && !only, alert: overdue.length > 0 },
+    { label: 'Due in 7 days', value: inr(sumBalance(due7)), hint: countOf(due7.length, 'bill'), go: { tab: '', only: 'due7' }, on: only === 'due7' },
+    { label: 'Input GST this month', value: inr(gstMonth), hint: countOf(thisMonth.length, 'bill'), go: { tab: '', only: 'month' }, on: only === 'month' },
+  ];
+
+  const Th = ({ k, children, right }: { k: SortKey; children: React.ReactNode; right?: boolean }) => (
+    <th
+      className={`whitespace-nowrap px-3 py-2.5 ${right ? 'text-right' : 'text-left'}`}
+      aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? (-s.dir as 1 | -1) : 1 }))}
+        className="inline-flex items-center gap-1 font-bold hover:text-crm-blue"
+      >
+        {children}
+        {sort.key === k && (sort.dir === 1 ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />)}
+      </button>
+    </th>
+  );
 
   return (
     <div className="space-y-4">
-      {/* KPI METRICS (COMPACT & REMOVABLE) */}
-      {showBillsKpis && (
-        <div className="relative group">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {/* Card 1: Archived Bills */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-crm-blue/15 text-crm-blue flex items-center justify-center shrink-0 border border-blue-200/60 dark:border-transparent">
-                  <Receipt size={13} />
-                </div>
-                <div className="truncate">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
-                    Archived Bills
-                  </span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-                    Receipts Vault
-                  </span>
-                </div>
-              </div>
-              <p className="text-base sm:text-lg font-black text-slate-950 dark:text-white mt-0 tabular-nums font-mono shrink-0 ml-1">
-                {totalBillsCount} <span className="text-xs font-normal text-slate-500">Invoices</span>
-              </p>
-            </div>
-
-            {/* Card 2: Total Inward Value */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200/60 dark:border-transparent">
-                  <TrendingUp size={13} />
-                </div>
-                <div className="truncate">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
-                    Inward Value
-                  </span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-                    Grand Total GST
-                  </span>
-                </div>
-              </div>
-              <p className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums font-mono shrink-0 ml-1">
-                ₹{Math.round(totalExpenditure).toLocaleString('en-IN')}
-              </p>
-            </div>
-
-            {/* Card 3: Total GST Paid */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200/60 dark:border-transparent">
-                  <Calculator size={13} />
-                </div>
-                <div className="truncate">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
-                    GST Paid
-                  </span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-                    Input Credit
-                  </span>
-                </div>
-              </div>
-              <p className="text-base sm:text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums font-mono shrink-0 ml-1">
-                ₹{Math.round(totalGstPaid).toLocaleString('en-IN')}
-              </p>
-            </div>
-
-            {/* Card 4: Units Inwarded */}
-            <div className="p-2.5 px-3 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] shadow-sm flex flex-col items-start sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-200/60 dark:border-transparent">
-                  <PackageCheck size={13} />
-                </div>
-                <div className="truncate">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block truncate">
-                    Units Inwarded
-                  </span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:block truncate">
-                    Replenished
-                  </span>
-                </div>
-              </div>
-              <p className="text-base sm:text-lg font-black text-slate-950 dark:text-white tabular-nums font-mono shrink-0 ml-1">
-                {totalItemsInwarded.toLocaleString('en-IN')} <span className="text-xs font-normal text-slate-500">Nos</span>
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Remove / Dismiss button */}
-          <button type="button"
-            onClick={toggleBillsKpis}
-            className="absolute -top-2.5 -right-2 w-5 h-5 rounded-full bg-slate-200 hover:bg-slate-300 dark:bg-[#2A3042] dark:hover:bg-[#343B52] text-slate-600 dark:text-slate-300 flex items-center justify-center text-[10px] shadow-sm transition-all border border-slate-300 dark:border-slate-600"
-            title="Remove summary cards"
-          >
-            <X size={11} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-bold text-slate-950 dark:text-white sm:text-2xl">Purchase bills</h1>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void exportExcel()} disabled={!filtered.length} className={`${plainBtn} disabled:opacity-50`}>
+            <Download size={15} aria-hidden="true" /> Excel
+          </button>
+          <button type="button" onClick={() => setCourier(true)} className={plainBtn}>
+            <Truck size={15} aria-hidden="true" /> Courier bill
+          </button>
+          <button type="button" onClick={() => setForm({ bill: null })} className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold">
+            <Plus size={15} aria-hidden="true" /> New bill
           </button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            aria-pressed={c.on}
+            onClick={() => set(c.on ? { tab: '', only: '' } : c.go)}
+            className={`rounded-xl border bg-white p-3 text-left transition-colors dark:bg-[#181B26] ${
+              c.on ? 'border-crm-blue ring-1 ring-crm-blue' : 'border-slate-200 hover:border-slate-400 dark:border-[#2A3042] dark:hover:border-slate-500'
+            }`}
+          >
+            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400">{c.label}</span>
+            <span className={`block truncate text-lg font-bold tabular-nums ${c.alert ? 'text-red-600 dark:text-red-400' : 'text-slate-950 dark:text-white'}`}>
+              {loading && !bills.length ? '...' : c.value}
+            </span>
+            <span className="block text-xs text-slate-500">{c.hint}</span>
+          </button>
+        ))}
+      </div>
+
+      {notice && (
+        <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">
+          {notice}
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}><X size={15} /></button>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200">
+          {error.message} The list below may be out of date.{' '}
+          <button type="button" onClick={() => void fetchBills()} className="font-bold underline">Try again</button>
+        </p>
+      )}
+      {toCheck.length > 0 && only !== 'check' && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle size={15} aria-hidden="true" />
+          {toCheck.length} {toCheck.length === 1 ? 'bill is' : 'bills are'} marked paid, but no payment is recorded.
+          <button type="button" onClick={() => set({ tab: '', only: 'check' })} className="font-bold underline">Check them</button>
+        </p>
       )}
 
-      {/* ACTION & SEARCH BAR */}
-      <div className="flex items-center justify-between gap-3 flex-wrap bg-white dark:bg-[#181B26] p-3.5 rounded-2xl border border-slate-200 dark:border-[#2A3042] shadow-sm">
-        <div className="relative flex-1 min-w-[280px]">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by invoice number, vendor name, or GSTIN..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-[#141722] border border-slate-300 dark:border-[#2A3042] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-crm-blue"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Toggle KPI button */}
-          <button type="button"
-            onClick={toggleBillsKpis}
-            className={`btn text-xs py-2 px-2.5 gap-1.5 shadow-sm border transition-all ${
-              showBillsKpis
-                ? 'bg-white dark:bg-[#181B26] text-slate-700 dark:text-slate-300 border-slate-300 dark:border-[#2A3042] hover:bg-slate-100'
-                : 'bg-blue-50 dark:bg-crm-blue/15 text-crm-blue border-blue-300 dark:border-crm-blue/30 font-bold'
+      <div className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-[#2A3042]" role="tablist" aria-label="Bills by status">
+        {TABS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => set({ tab: key === 'all' ? '' : key, only: '' })}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${
+              tab === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
-            title={showBillsKpis ? 'Hide summary boxes' : 'Show summary boxes'}
           >
-            <BarChart2 size={13} />
-            <span>{showBillsKpis ? 'Hide Stats' : 'Stats'}</span>
+            {label} <span className="text-xs font-normal">{rows.filter((r) => inTab(r, key)).length}</span>
           </button>
+        ))}
+      </div>
 
-          {/* Courier / freight bill from shipments */}
-          <button type="button"
-            onClick={() => setShowCourierBill(true)}
-            className="btn text-xs py-2 px-3 gap-1.5 shadow-sm border bg-white dark:bg-[#181B26] text-slate-800 dark:text-slate-200 border-slate-300 dark:border-[#2A3042] hover:bg-slate-100 dark:hover:bg-white/5 font-bold"
-            title="Enter a courier's invoice by ticking the shipments it covers"
-          >
-            <Truck size={13} />
-            <span>Courier Bill</span>
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        <div className="relative col-span-2 min-w-[220px] flex-1">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input aria-label="Search bills" placeholder="Bill number, supplier, GSTIN or item" value={search} onChange={(e) => set({ search: e.target.value })} className={`${control} w-full pl-9`} />
+        </div>
+        <select aria-label="Supplier" value={supplier} onChange={(e) => set({ supplier: e.target.value })} className={`${control} w-full sm:w-auto sm:max-w-[180px]`}>
+          <option value="">All suppliers</option>
+          {suppliers.map((s) => <option key={s}>{s}</option>)}
+        </select>
+        {projects.length > 1 && (
+          <select aria-label="Project" value={project} onChange={(e) => set({ project: e.target.value })} className={`${control} w-full sm:w-auto sm:max-w-[180px]`}>
+            <option value="">All projects</option>
+            {projects.map((p) => <option key={p}>{p}</option>)}
+          </select>
+        )}
+        <select aria-label="Show only" value={only} onChange={(e) => set({ only: e.target.value })} className={`${control} col-span-2 sm:col-span-1`}>
+          <option value="">Any bill</option>
+          <option value="due7">Due in 7 days</option>
+          <option value="month">This month</option>
+          <option value="noscan">No scan</option>
+          <option value="nogstin">No GSTIN</option>
+          <option value="check">Payment to check</option>
+        </select>
+        <label className="text-xs text-slate-600 dark:text-slate-400">
+          From
+          <input type="date" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value })} className={`${control} block w-full`} />
+        </label>
+        <label className="text-xs text-slate-600 dark:text-slate-400">
+          To
+          <input type="date" value={to} min={from || undefined} onChange={(e) => set({ to: e.target.value })} className={`${control} block w-full`} />
+        </label>
+        {filtersOn && (
+          <button type="button" onClick={() => set({ only: '', search: '', supplier: '', project: '', from: '', to: '' })} className="px-2 py-2 text-sm font-semibold text-crm-blue hover:underline">
+            Clear
           </button>
+        )}
+      </div>
 
-          {/* Record Purchase Button */}
-          {onRecordPurchase && (
-            <button type="button"
-              onClick={onRecordPurchase}
-              className="btn-primary text-xs px-4 py-2 font-bold shadow-sm flex items-center gap-1.5"
-              title="Record a purchase invoice / bill"
-            >
-              <Receipt size={14} />
-              <span>Record Purchase</span>
-            </button>
+      {loading && !bills.length ? (
+        <div className="py-16 text-center text-sm text-slate-500">
+          <RefreshCw size={20} className="mx-auto mb-2 animate-spin text-crm-blue" aria-hidden="true" />
+          Loading bills...
+        </div>
+      ) : !filtered.length ? (
+        <div className="rounded-xl border border-dashed border-slate-300 py-14 text-center dark:border-[#2A3042]">
+          <Receipt size={28} className="mx-auto mb-2 text-slate-400" aria-hidden="true" />
+          <p className="font-semibold text-slate-900 dark:text-white">{bills.length ? 'No bills match this view' : 'No bills yet'}</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            {bills.length ? 'Choose another tab or clear the filters.' : 'Add your first supplier bill to track what you owe and your input GST.'}
+          </p>
+          {!bills.length && (
+            <button type="button" onClick={() => setForm({ bill: null })} className="btn-primary mt-4 px-4 py-2 text-sm font-bold">New bill</button>
           )}
         </div>
-      </div>
-
-      {/* BILLS REPOSITORY TABLE */}
-      <div className="table-wrapper border border-slate-200 dark:border-[#2A3042] rounded-xl overflow-x-auto shadow-sm bg-white dark:bg-[#141722]">
-        <table className="crm-table w-full border-collapse text-xs">
-          <thead className="bg-slate-100 dark:bg-[#181B26] border-b border-slate-300 dark:border-[#2A3042] text-slate-800 dark:text-slate-300 font-bold shadow-sm">
-            <tr>
-              <th className="text-left px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 min-w-[170px]">Invoice No & Date</th>
-              <th className="text-left px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 min-w-[180px]">Vendor / Supplier</th>
-              <th className="text-center px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">Components</th>
-              <th className="text-right px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">Base Amount</th>
-              <th className="text-right px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">GST Paid</th>
-              <th className="text-right px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">Grand Total</th>
-              <th className="text-center px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">Original Bill</th>
-              <th className="text-center px-3 py-2.5 font-bold border-r border-slate-200 dark:border-[#2A3042]/60 whitespace-nowrap">Digital Soft Copy</th>
-              <th className="text-right px-3 py-2.5 font-bold whitespace-nowrap min-w-[80px]">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-[#2A3042]/40">
-            {loading ? (
-              <tr>
-                <td colSpan={9} className="text-center py-12 text-slate-500">
-                  <RefreshCw size={20} className="animate-spin mx-auto text-crm-blue mb-2" />
-                  <span>Loading billing archive...</span>
-                </td>
-              </tr>
-            ) : filteredBills.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="text-center py-12 text-slate-500">
-                  <Receipt size={32} className="mx-auto text-slate-400 mb-2" />
-                  <p className="font-bold text-slate-950 dark:text-white">No Purchase Bills Archived Yet</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                    Click "Record Purchase" to add a bill.
-                  </p>
-                  {onRecordPurchase && (
-                    <button type="button"
-                      onClick={onRecordPurchase}
-                      className="btn-primary text-xs px-4 py-2 mt-4 inline-flex items-center gap-1.5 shadow-sm font-bold"
-                    >
-                      <Receipt size={14} /> Record Purchase
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ) : (
-              filteredBills.map((b) => (
-                <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors">
-                  {/* Invoice No & Date */}
-                  <td className="px-3 py-2.5 border-r border-slate-200 dark:border-[#2A3042]/30">
-                    <div>
-                      <div className="font-mono font-bold text-slate-950 dark:text-white text-xs flex items-center gap-1.5">
-                        {b.invoiceNumber}
-                        {b.billType === 'freight' && (
-                          <span className="font-sans px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300" title="Courier / transport expense (no stock)">Freight</span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-                        {b.invoiceDate}
-                      </div>
-                    </div>
-                  </td>
-
-                  {/* Vendor */}
-                  <td className="px-3 py-2.5 border-r border-slate-200 dark:border-[#2A3042]/30">
-                    <div>
-                      <div className="font-bold text-slate-950 dark:text-white text-xs flex items-center gap-1.5">
-                        <Building2 size={12} className="text-emerald-600 dark:text-emerald-400" />
-                        <span>{b.vendorName}</span>
-                      </div>
-                      <div className="font-mono text-[10.5px] text-emerald-700 dark:text-crm-teal font-semibold mt-0.5">
-                        GSTIN: {b.vendorGstin || '—'}
-                      </div>
-                    </div>
-                  </td>
-
-                  {/* Items Count */}
-                  <td className="px-3 py-2.5 text-center border-r border-slate-200 dark:border-[#2A3042]/30">
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-slate-100 dark:bg-black/40 text-slate-800 dark:text-slate-300 border border-slate-200 dark:border-white/10">
-                      {Array.isArray(b.items) ? b.items.length : 0} {b.billType === 'freight' ? (b.items?.length === 1 ? 'shipment' : 'shipments') : 'items'}
+      ) : (
+        <>
+          {/* Phone: cards */}
+          <ul className="space-y-2 md:hidden">
+            {visible.map((r) => (
+              <li key={r.b.id}>
+                <button type="button" onClick={() => openBill(r.b.id)} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left dark:border-[#2A3042] dark:bg-[#181B26]">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate font-bold text-slate-950 dark:text-white">{r.b.vendorName}</span>
+                    <StateBadge r={r} />
+                  </span>
+                  <span className="mt-1 flex items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-400">
+                    <span className="truncate">{r.b.invoiceNumber || 'No number'} · {r.day || 'No date'}</span>
+                    <span className="font-bold tabular-nums text-slate-950 dark:text-white">{inr(r.b.grandTotal)}</span>
+                  </span>
+                  {r.b.balance > 0 && (
+                    <span className="mt-1 flex justify-between text-sm text-slate-600 dark:text-slate-400">
+                      <span>{r.due ? `Due ${r.due}` : 'No due date'}</span>
+                      <span className="tabular-nums">Balance {inr(r.b.balance)}</span>
                     </span>
-                  </td>
-
-                  {/* Base Amount */}
-                  <td className="px-3 py-2.5 text-right font-mono text-xs font-bold text-slate-900 dark:text-slate-200 border-r border-slate-200 dark:border-[#2A3042]/30">
-                    ₹{Number(b.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </td>
-
-                  {/* GST Paid */}
-                  <td className="px-3 py-2.5 text-right font-mono text-xs font-bold text-amber-800 dark:text-amber-300 border-r border-slate-200 dark:border-[#2A3042]/30">
-                    +₹{Number(b.totalTax || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </td>
-
-                  {/* Grand Total */}
-                  <td className="px-3 py-2.5 text-right font-mono text-xs font-black text-emerald-700 dark:text-emerald-400 border-r border-slate-200 dark:border-[#2A3042]/30">
-                    ₹{Number(b.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </td>
-
-                  {/* Original Bill Scan — Opens Direct In-App Viewer (No Download) */}
-                  <td className="px-3 py-2.5 text-center border-r border-slate-200 dark:border-[#2A3042]/30">
-                    {b.documentUrl ? (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const url = await fetchPrivateFileBlobUrl(b.documentUrl);
-                            setPreviewScanImage({
-                              url,
-                              title: `Original Bill Scan: #${b.invoiceNumber} (${b.vendorName})`,
-                            });
-                          } catch (err) {
-                            console.error('Failed to load bill document', err);
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1E2230] hover:bg-slate-100 dark:hover:bg-[#2A3042] text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-[#2A3042] text-[11px] font-bold inline-flex items-center gap-1 transition-all shadow-sm"
-                        title="View original scanned bill image directly in popup"
-                      >
-                        <Eye size={12} /> View Scan
-                      </button>
-                    ) : (
-                      <span className="text-[10px] text-slate-500 italic">No scan</span>
-                    )}
-                  </td>
-
-                  {/* Digital Soft Copy */}
-                  <td className="px-3 py-2.5 text-center border-r border-slate-200 dark:border-[#2A3042]/30">
-                    <button type="button"
-                      onClick={() => setSelectedSoftCopyBill(b)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-sm"
-                    >
-                      <FileText size={12} /> View Soft Copy
-                    </button>
-                  </td>
-
-                  {/* Actions */}
-                  <td className="px-3 py-2.5 text-right">
-                    <button type="button"
-                      onClick={() => setDeleteConfirmBill({ id: b.id, invoiceNumber: b.invoiceNumber || 'Unknown' })}
-                      className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/20 text-slate-400 hover:text-red-600 transition-colors"
-                      title="Delete bill"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-
-      {/* Digital Soft Copy Viewer & Printer Modal */}
-      <CourierBillModal isOpen={showCourierBill} onClose={() => setShowCourierBill(false)} onSaved={() => { fetchBills(); }} />
-
-      <DigitalSoftCopyModal
-        isOpen={!!selectedSoftCopyBill}
-        onClose={() => setSelectedSoftCopyBill(null)}
-        bill={selectedSoftCopyBill}
-      />
-
-      {/* In-App Delete Confirmation Modal (Native CRM UI, Zero Browser Alert) */}
-      <AnimatePresence>
-        {deleteConfirmBill && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-md overflow-hidden shadow-2xl p-6 space-y-4"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
-                  <Trash2 size={24} />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-950 dark:text-white">Delete Purchase Bill?</h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    Are you sure you want to permanently delete record{' '}
-                    <strong className="text-slate-950 dark:text-white">#{deleteConfirmBill.invoiceNumber}</strong>?
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-xs text-red-700 dark:text-red-300 font-medium leading-relaxed">
-                Warning: This bill and its soft copy record will be permanently deleted from your system.
-              </div>
-
-              {actionError && (
-                <div className="p-2.5 rounded-lg bg-red-100 dark:bg-red-500/20 border border-red-300 dark:border-red-500/40 text-xs text-red-800 dark:text-red-200">
-                  {actionError}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeleteConfirmBill(null);
-                    setActionError(null);
-                  }}
-                  disabled={deleteLoading}
-                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#1E2230] hover:bg-slate-100 dark:hover:bg-[#252A3C] text-slate-800 dark:text-slate-300 text-xs font-bold transition-all border border-slate-300 dark:border-[#2A3042] shadow-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!deleteConfirmBill) return;
-                    setDeleteLoading(true);
-                    setActionError(null);
-                    try {
-                      await inventoryApi.deletePurchaseBill(deleteConfirmBill.id);
-                      await fetchBills();
-                      onStockUpdated();
-                      setDeleteConfirmBill(null);
-                    } catch (err: any) {
-                      setActionError(err?.response?.data?.message || err.message || 'Failed to delete bill');
-                    } finally {
-                      setDeleteLoading(false);
-                    }
-                  }}
-                  disabled={deleteLoading}
-                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-glow-red transition-all"
-                >
-                  {deleteLoading ? (
-                    <RefreshCw size={13} className="animate-spin" />
-                  ) : (
-                    <Trash2 size={13} />
                   )}
-                  {deleteLoading ? 'Deleting...' : 'Delete Bill'}
                 </button>
-              </div>
-            </motion.div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Computer: table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-[#2A3042] dark:bg-[#141722] md:block">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-[#2A3042] dark:bg-[#181B26] dark:text-slate-300">
+                <tr>
+                  <Th k="number">Bill</Th>
+                  <Th k="day">Date</Th>
+                  <Th k="supplier">Supplier</Th>
+                  <Th k="due">Due</Th>
+                  <Th k="total" right>Total</Th>
+                  <Th k="balance" right>Balance</Th>
+                  <th className="px-3 py-2.5 text-left font-bold">Status</th>
+                  <th className="px-3 py-2.5"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-900 dark:divide-[#2A3042]/60 dark:text-slate-100">
+                {visible.map((r) => (
+                  <tr key={r.b.id} onClick={() => openBill(r.b.id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                    <td className="px-3 py-2.5">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); openBill(r.b.id); }} className="inline-flex items-center gap-1.5 whitespace-nowrap text-left font-semibold hover:text-crm-blue hover:underline">
+                        {r.b.invoiceNumber || 'No number'}
+                        {r.b.documentUrl && <Paperclip size={12} className="text-slate-400" aria-label="Scan attached" />}
+                      </button>
+                      <span className="block text-xs text-slate-500">
+                        {r.b.billType === 'freight' ? 'Courier' : countOf(Array.isArray(r.b.items) ? r.b.items.length : 0, 'item')}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{r.day || '-'}</td>
+                    <td className="max-w-[260px] px-3 py-2.5">
+                      <span className="block truncate">{r.b.vendorName}</span>
+                      <span className="block text-xs text-slate-500">{r.b.vendorGstin || 'No GSTIN'}</span>
+                    </td>
+                    <td className={`whitespace-nowrap px-3 py-2.5 tabular-nums ${r.state === 'overdue' ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>{r.b.balance > 0 ? r.due || 'Not set' : '-'}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{inr(r.b.grandTotal)}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{r.b.balance > 0 ? inr(r.b.balance) : '-'}</td>
+                    <td className="px-3 py-2.5">
+                      <StateBadge r={r} />
+                      {r.b.needsPaymentCheck && <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-300">Check payment</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setSoftCopy(r.b); }} title="View the uploaded file and our soft copy" className="mr-1.5 rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100 dark:border-[#2A3042] dark:hover:bg-white/5">
+                        View
+                      </button>
+                      {r.b.balance > 0 && r.b.supplierId && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setPayBill(r.b); }} className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100 dark:border-[#2A3042] dark:hover:bg-white/5">
+                          Pay
+                        </button>
+                      )}
+                      {r.state === 'draft' && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setForm({ bill: r.b }); }} className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100 dark:border-[#2A3042] dark:hover:bg-white/5">
+                          Finish
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
-      </AnimatePresence>
 
-      {/* Direct In-App Original Scan Image Viewer (Strictly view only, zero download) */}
-      <AnimatePresence>
-        {previewScanImage && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
-            >
-              {/* Header */}
-              <div className="p-4 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Receipt size={16} className="text-crm-blue" />
-                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">{previewScanImage.title}</h3>
-                </div>
-                <button aria-label="Close"
-                  type="button"
-                  onClick={handleCloseScanPreview}
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Image Container */}
-              <div className="p-4 overflow-auto flex-1 flex items-center justify-center bg-slate-50 dark:bg-[#0F1117] min-h-[400px]">
-                {previewScanImage.url.toLowerCase().endsWith('.pdf') ? (
-                  <iframe
-                    src={previewScanImage.url}
-                    title="Original Document"
-                    className="w-full h-[75vh] rounded-xl border border-white/10"
-                  />
-                ) : (
-                  <img
-                    src={previewScanImage.url}
-                    alt="Original Receipt Scan"
-                    className="max-h-[75vh] max-w-full rounded-xl shadow-2xl border border-white/10 object-contain"
-                  />
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="p-3 border-t border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleCloseScanPreview}
-                  className="btn-primary text-xs px-5 py-1.5 font-bold shadow-glow-blue"
-                >
-                  Close Viewer
-                </button>
-              </div>
-            </motion.div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-400">
+            <span>
+              {countOf(filtered.length, 'bill')}, total {inr(filtered.reduce((s, r) => s + (Number(r.b.grandTotal) || 0), 0))}
+            </span>
+            {pages > 1 && (
+              <span className="flex items-center gap-2">
+                <button type="button" disabled={current === 1} onClick={() => setPage(current - 1)} className={`${plainBtn} disabled:opacity-40`}>Previous</button>
+                Page {current} of {pages}
+                <button type="button" disabled={current === pages} onClick={() => setPage(current + 1)} className={`${plainBtn} disabled:opacity-40`}>Next</button>
+              </span>
+            )}
           </div>
-        )}
-      </AnimatePresence>
+        </>
+      )}
+
+      <BillDetailPanel
+        billId={openId}
+        onClose={() => setOpenId(null)}
+        onEdit={(bill) => {
+          setOpenId(null);
+          setForm({ bill });
+        }}
+        onPay={(bill) => {
+          setOpenId(null);
+          setPayBill(bill);
+        }}
+        onView={(bill) => {
+          setOpenId(null);
+          setSoftCopy(bill);
+        }}
+        onChanged={(message) => {
+          setOpenId(null);
+          setNotice(message);
+          void fetchBills();
+        }}
+      />
+      <BillFormModal
+        isOpen={Boolean(form)}
+        bill={form?.bill}
+        onClose={() => setForm(null)}
+        onSaved={(bill) => {
+          setNotice(bill.status === 'draft' ? 'Draft saved.' : `Bill ${bill.invoiceNumber} saved.`);
+          void fetchBills();
+        }}
+      />
+      {payBill && (
+        <UnifiedRecordPaymentModal
+          isOpen
+          partyType="supplier"
+          defaultPartyId={payBill.supplierId}
+          defaultInvoiceId={payBill.id}
+          defaultAmount={payBill.balance}
+          onClose={() => setPayBill(null)}
+          onSuccess={(msg) => {
+            setPayBill(null);
+            setNotice(msg || 'Payment recorded.');
+            void fetchBills();
+          }}
+        />
+      )}
+      <CourierBillModal isOpen={courier} onClose={() => setCourier(false)} onSaved={() => void fetchBills()} />
+      <DigitalSoftCopyModal isOpen={Boolean(softCopy)} onClose={() => setSoftCopy(null)} bill={softCopy} />
     </div>
   );
 };

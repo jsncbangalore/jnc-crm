@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText, Plus, Search, RefreshCw, X, Check, Printer, ShoppingCart,
-  DollarSign, Building2, Phone, Mail, MapPin, Calendar, Clock, Download,
+  DollarSign, Receipt, Building2, Phone, Mail, MapPin, Calendar, Clock, Download,
   ArrowRight, CheckCircle2, ChevronRight, ChevronDown, Tag, Trash2
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -25,6 +25,7 @@ import { executeDirectPrint, escapePrintHtml } from '../utils/directPrint';
 import { openDedicatedPrintTab, POPUP_BLOCKED_MESSAGE } from '../utils/printHelper';
 import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCard';
 import CreateQuotationModal from '../components/quotations/CreateQuotationModal';
+import CreateDocumentModal, { DocumentPrefill } from '../components/invoices/CreateDocumentModal';
 import CustomerAccountModal from '../components/common/CustomerAccountModal';
 import RelatedDocumentsPanel from '../components/common/RelatedDocumentsPanel';
 import { useAllowedPages } from '../hooks/useAllowedPages';
@@ -35,6 +36,9 @@ export default function QuotationsPage() {
   const { branding } = useBranding();
   const { hasPage, canCreateEdit } = useAllowedPages();
   const canManage = canCreateEdit('quotations');
+  // A company without orders bills an approved quotation straight away
+  const canInvoice = !hasPage('orders') && hasPage('invoices') && canCreateEdit('invoices');
+  const [invoicePrefill, setInvoicePrefill] = useState<DocumentPrefill | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [quotations, setQuotations] = useState<any[]>([]);
@@ -182,6 +186,38 @@ export default function QuotationsPage() {
       },
     });
   };
+
+  const handleMakeInvoice = (q: any) =>
+    setInvoicePrefill({
+      docType: 'tax_invoice',
+      quotationId: q.id,
+      projectId: q.projectId || undefined,
+      customerId: q.customerId,
+      customerName: q.customerName || q.lead?.companyName || q.lead?.customerName || q.contact?.name || '',
+      customerPhone: q.customerPhone || q.lead?.customerPhone || q.contact?.phone || '',
+      customerEmail: q.customerEmail || q.lead?.customerEmail || q.contact?.email || '',
+      customerGstin: q.customerGstin || '',
+      customerState: q.customerState || undefined,
+      billingAddress: q.customerAddress || '',
+      deliveryAddress: q.shippingAddress || '',
+      notes: q.notes || '',
+      lines: (q.lines || []).map((l: any) => {
+        // The discount is money off the whole line. When it does not divide evenly, the line is billed as one
+        const net = Math.round(l.quantity * l.unitPrice * 100 - (l.discount || 0) * 100);
+        const even = net % l.quantity === 0;
+        const name = l.description || l.sku?.name || '';
+        return {
+          // No stock to take from when the company has no Inventory page
+          skuId: hasPage('inventory') ? l.skuId : undefined,
+          description: even ? name : `${name} (${l.quantity} ${l.unit || 'Nos'})`,
+          hsnCode: l.hsnCode || l.sku?.hsnCode || '',
+          unit: l.unit || 'Nos',
+          quantity: even ? l.quantity : 1,
+          unitPrice: net / 100 / (even ? l.quantity : 1),
+          taxRate: l.gstRate ?? 18,
+        };
+      }),
+    });
 
   const handleConvertToOrder = async (quoteId: string) => {
     setInAppPopup({
@@ -335,7 +371,7 @@ export default function QuotationsPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-950 dark:text-white">Quotations & Estimates</h1>
           <p className="text-slate-700 dark:text-slate-400 font-medium text-sm mt-0.5">
-            Create GST price estimates and convert them into confirmed orders.
+            {hasPage('orders') ? 'Create GST price estimates and convert them into confirmed orders.' : 'Create GST price estimates and turn the approved ones into invoices.'}
           </p>
         </div>
 
@@ -540,7 +576,7 @@ export default function QuotationsPage() {
             cell: (q) => {
               const currentStatus = (q.status || 'draft').toLowerCase();
               const normalizedStatus = currentStatus === 'accepted' ? 'approved' : currentStatus;
-              const isConverted = normalizedStatus === 'converted' || Boolean(q.order);
+              const isConverted = normalizedStatus === 'converted' || Boolean(q.order || q.invoice);
 
               const statusObj = QUOTATION_STATUSES.find((s) => s.value === normalizedStatus) || QUOTATION_STATUSES[0];
 
@@ -628,7 +664,7 @@ export default function QuotationsPage() {
                     <Printer size={13} />
                   </button>
 
-                  {canManage && isApproved && !q.order && hasPage('orders') && (
+                  {canManage && isApproved && !q.order && !q.invoice && hasPage('orders') && (
                     <button type="button"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -638,6 +674,20 @@ export default function QuotationsPage() {
                       title="Convert to Confirmed Order"
                     >
                       <ShoppingCart size={13} />
+                    </button>
+                  )}
+
+                  {canInvoice && isApproved && !q.order && !q.invoice && (
+                    <button type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleMakeInvoice(q);
+                      }}
+                      className="p-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                      title="Make invoice"
+                      aria-label={`Make invoice for ${q.quoteNumber}`}
+                    >
+                      <Receipt size={13} />
                     </button>
                   )}
 
@@ -699,7 +749,7 @@ export default function QuotationsPage() {
                 {(() => {
                   const currentStatus = (q.status || 'draft').toLowerCase();
                   const normalizedStatus = currentStatus === 'accepted' ? 'approved' : currentStatus;
-                  const isConverted = normalizedStatus === 'converted' || Boolean(q.order);
+                  const isConverted = normalizedStatus === 'converted' || Boolean(q.order || q.invoice);
                   const statusObj = QUOTATION_STATUSES.find((s) => s.value === (isConverted ? 'converted' : normalizedStatus)) || QUOTATION_STATUSES[0];
                   return (
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-xs ${statusObj.color}`}>
@@ -715,7 +765,12 @@ export default function QuotationsPage() {
                   >
                     <Printer size={13} />
                   </button>
-                  {canManage && isApproved && !q.order && (
+                  {canInvoice && isApproved && !q.order && !q.invoice && (
+                    <button type="button" onClick={() => handleMakeInvoice(q)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white">
+                      <Receipt size={13} /> Make invoice
+                    </button>
+                  )}
+                  {canManage && isApproved && !q.order && !q.invoice && hasPage('orders') && (
                     <button type="button"
                       onClick={() => handleConvertToOrder(q.id)}
                       className="p-1.5 rounded-lg bg-emerald-600 text-white"
@@ -780,6 +835,18 @@ export default function QuotationsPage() {
           </>
         );
       })()}
+
+      {invoicePrefill && (
+        <CreateDocumentModal
+          isOpen
+          prefill={invoicePrefill}
+          onClose={() => setInvoicePrefill(null)}
+          onCreated={(doc: any) => {
+            setInAppPopup({ show: true, type: 'success', title: 'Invoice made', message: `${doc?.invoiceNumber || 'The invoice'} was made from the quotation. You find it on the Invoices page.` });
+            void fetchQuotations();
+          }}
+        />
+      )}
 
       {/* ─── MODAL: Create Quotation (Shared component) ───────────────────── */}
       <CreateQuotationModal

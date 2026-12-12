@@ -109,6 +109,12 @@
     @apply bg-white dark:bg-[#181B26] rounded-xl border border-slate-200 dark:border-[#2A3042] p-5 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:shadow-none text-slate-900 dark:text-slate-100;
   }
 
+  /* White paper in both themes: the dark text colours above must not apply */
+  .bill-paper h1,
+  .bill-paper p {
+    @apply text-slate-900 dark:text-slate-900;
+  }
+
   .card-header {
     @apply flex items-center justify-between mb-4 border-b border-slate-100 dark:border-[#2A3042]/60 pb-3;
   }

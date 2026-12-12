@@ -25,7 +25,7 @@ export default function DedicatedPrintPage() {
   const { docType = 'invoice', id } = useParams<{ docType: string; id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { hasPage } = useAllowedPages();
+  const { mayOpen } = useAllowedPages();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +64,11 @@ export default function DedicatedPrintPage() {
 
   // Permission Verification
   const hasAccess = (() => {
-    if (isInvoiceFamily) return hasPage('invoices') || hasPage('orders');
-    if (isQuotation) return hasPage('quotations');
-    if (isStatement) return hasPage('ledger');
-    if (isPurchaseBill) return hasPage('bills') || hasPage('inventory');
-    if (isReceipt) return hasPage('invoices') || hasPage('ledger');
+    if (isInvoiceFamily) return mayOpen('invoices') || mayOpen('orders');
+    if (isQuotation) return mayOpen('quotations');
+    if (isStatement) return mayOpen('ledger');
+    if (isPurchaseBill) return mayOpen('bills') || mayOpen('inventory');
+    if (isReceipt) return mayOpen('invoices') || mayOpen('ledger');
     return true;
   })();
 

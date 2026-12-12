@@ -5,6 +5,8 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { ProjectSelect } from '../projects/ProjectSelect';
+import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect } from 'react';
 import { FileText, Plus, Trash2, AlertCircle, AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 import { quotationsApi, inventoryApi, leadsApi } from '../../services/api';
@@ -89,6 +91,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
   const [companyName, setCompanyName] = useState('');
   const [deliveryState, setDeliveryState] = useState('Karnataka');
   const [deliveryCity, setDeliveryCity] = useState('Bengaluru');
+  const [projectId, setProjectId] = useState('');
   const [taxRate, setTaxRate] = useState<number>(18);
   const [terms, setTerms] = useState(
     'Payment: 50% advance along with Purchase Order, 50% against delivery.\nValidity: 30 days from quotation date.'
@@ -107,6 +110,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
     setCompanyName('');
     setDeliveryState('Karnataka');
     setDeliveryCity('Bengaluru');
+    setProjectId('');
     setTaxRate(18);
     setTerms(
       'Payment: 50% advance along with Purchase Order, 50% against delivery.\nValidity: 30 days from quotation date.'
@@ -348,6 +352,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
       setSubmitting(true);
       const payload: any = {
         leadId: leadId || undefined,
+        projectId: projectId || undefined,
         customerId: customerId || undefined,
         customerName: sanitizeText(customerName),
         customerPhone: customerPhone.trim(),
@@ -547,6 +552,11 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
           stateLabel="Delivery State"
           cityLabel="Delivery City / Location"
         />
+
+        {PROJECTS_ON && <div>
+          <label htmlFor="quoteProject" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Project (optional)</label>
+          <ProjectSelect id="quoteProject" value={projectId} onChange={setProjectId} emptyLabel={leadId ? 'Same as the lead' : 'No project'} className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 outline-none focus:border-crm-blue dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-white" />
+        </div>}
 
         {/* GST Rate */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

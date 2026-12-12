@@ -53,6 +53,10 @@ import { roundCurrency, isPlaceholderCustomerName } from '../common/shared-valid
 import { PaymentsService } from '../payments/payments.service';
 import { DocumentSeriesService } from '../common/document-series.service';
 import { calculateDocumentTotals } from '../common/pricing.calculator';
+import { StockService, looksLikeService } from '../inventory/stock.service';
+import { checkProjectId } from '../projects/project-link.util';
+
+const STOCK_TX = { timeout: 30000, maxWait: 10000 };
 
 export class OrderLineItemDto {
   @IsString()
@@ -99,6 +103,11 @@ export class OrderLineItemDto {
 }
 
 export class CreateOrderDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @IsString()
   @IsOptional()
   quotationId?: string;
@@ -173,6 +182,11 @@ export class CreateOrderDto {
 }
 
 export class UpdateOrderDto {
+  /** Empty takes the project off */
+  @IsString()
+  @IsOptional()
+  projectId?: string;
+
   @IsString()
   @IsOptional()
   quotationId?: string;
@@ -222,9 +236,18 @@ export class UpdateOrderStatusDto {
   @IsString()
   @IsOptional()
   note?: string;
+
+  /** An administrator agreed to dispatch more than is in stock */
+  @IsBoolean()
+  @IsOptional()
+  allowNegativeStock?: boolean;
 }
 
 export class CreateShipmentDto {
+  @IsBoolean()
+  @IsOptional()
+  allowNegativeStock?: boolean;
+
   @IsString()
   @IsNotEmpty()
   orderId: string;
@@ -458,6 +481,7 @@ export class OrdersService {
     private paymentsService: PaymentsService,
     private documentSeriesService: DocumentSeriesService,
     private courierCharges: CourierChargesService,
+    private stock: StockService,
   ) {}
 
   /** The invoice / DC sent with a shipment must be a live sales document of the same order or customer. */
@@ -564,43 +588,22 @@ export class OrdersService {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const skuCode = `SKU-${codePrefix}-${randomSuffix}`;
 
-    const newSku = await this.prisma.sku.create({
+    const isService = looksLikeService(text, line.hsnCode);
+    return this.prisma.sku.create({
       data: {
         tenantId,
         skuCode,
         name: text,
-        category: 'Equipment',
+        isService,
+        category: isService ? 'Services' : 'Equipment',
         unitPrice: line.unitPrice || 0,
         costPrice: Math.round((line.unitPrice || 0) * 0.7),
         hsnCode: line.hsnCode || '85312000',
-        packageType: "Unit",
+        packageType: isService ? 'Service' : 'Unit',
+        reorderPoint: 0,
       },
     });
 
-    // Ensure default stock item exists so reservations work smoothly
-    let defaultWarehouse = await this.prisma.warehouse.findFirst({ where: { tenantId } });
-    if (!defaultWarehouse) {
-      defaultWarehouse = await this.prisma.warehouse.create({
-        data: {
-          tenantId,
-          code: 'MAIN-01',
-          name: 'Main Warehouse',
-          city: 'Headquarters',
-        },
-      });
-    }
-    if (defaultWarehouse) {
-      await this.prisma.stockItem.create({
-        data: {
-          skuId: newSku.id,
-          warehouseId: defaultWarehouse.id,
-          quantityOnHand: 0, // BUG-09: on-the-fly items start with no stock (was a fake 1000)
-          quantityReserved: 0,
-        },
-      });
-    }
-
-    return newSku;
   }
 
   async createOrder(dto: CreateOrderDto, user: ScopedUser) {
@@ -641,6 +644,7 @@ export class OrdersService {
           tenantId,
           orderNumber,
           quotationId: dto.quotationId,
+          projectId: await checkProjectId(tx, tenantId, dto.projectId),
           contactId: dto.contactId,
           customerId: dto.customerId || null,
           createdById: user.id,
@@ -681,30 +685,7 @@ export class OrdersService {
         },
       });
 
-      // Reserve stock for each line within tx
-      for (const line of resolvedLines) {
-        const stockItem = await tx.stockItem.findFirst({
-          where: { skuId: line.skuId, warehouse: { tenantId } },
-          orderBy: { quantityOnHand: 'desc' },
-        });
-        if (stockItem) {
-          await tx.stockItem.update({
-            where: { id: stockItem.id },
-            data: { quantityReserved: { increment: line.quantity } },
-          });
-          await tx.stockMovement.create({
-            data: {
-              skuId: line.skuId,
-              type: 'outward',
-              quantity: line.quantity,
-              referenceType: 'order',
-              referenceId: order.id,
-              performedById: user.id,
-              reasonCode: 'stock_reservation',
-            },
-          });
-        }
-      }
+      await this.stock.syncOrder(tx, order.id, user);
 
       // Status history within tx
       await tx.statusHistory.create({
@@ -884,6 +865,7 @@ export class OrdersService {
     let subtotal = order.subtotal;
     let taxAmount = order.taxAmount;
     let totalAmount = order.totalAmount;
+    let newLines: { skuId: string; quantity: number; unitPrice: number }[] | null = null;
 
     // If lines are being updated, recalculate totals and adjust stock reservations
     if (dto.lines && dto.lines.length > 0) {
@@ -901,61 +883,40 @@ export class OrdersService {
       taxAmount = subtotal * 0.18;
       totalAmount = subtotal + taxAmount;
 
-      // Restore previously reserved stock
-      for (const oldLine of order.lines) {
-        const stockItem = await this.prisma.stockItem.findFirst({
-          where: { skuId: oldLine.skuId, warehouse: { tenantId } },
-        });
-        if (stockItem) {
-          await this.prisma.stockItem.update({
-            where: { id: stockItem.id },
-            data: { quantityReserved: { decrement: oldLine.quantity } },
-          });
-        }
-      }
-
-      // Reserve new stock lines
-      for (const newLine of resolvedLines) {
-        const stockItem = await this.prisma.stockItem.findFirst({
-          where: { skuId: newLine.skuId, warehouse: { tenantId } },
-          orderBy: { quantityOnHand: 'desc' },
-        });
-        if (stockItem) {
-          await this.prisma.stockItem.update({
-            where: { id: stockItem.id },
-            data: { quantityReserved: { increment: newLine.quantity } },
-          });
-        }
-      }
-
-      // Delete existing order lines and recreate
-      await this.prisma.orderLine.deleteMany({ where: { orderId: id } });
-      await this.prisma.orderLine.createMany({
-        data: resolvedLines.map((l) => ({
-          orderId: id,
-          skuId: l.skuId,
-          quantity: l.quantity,
-          unitPrice: l.unitPrice,
-          totalPrice: l.quantity * l.unitPrice,
-        })),
-      });
+      newLines = resolvedLines;
     }
 
-    await this.prisma.order.updateMany({
-      where: { id, tenantId },
-      data: {
-        customerName: dto.customerName ?? order.customerName,
-        customerPhone: dto.customerPhone ?? order.customerPhone,
-        customerEmail: dto.customerEmail !== undefined ? dto.customerEmail : order.customerEmail,
-        shippingAddress: dto.shippingAddress !== undefined ? dto.shippingAddress : order.shippingAddress,
-        notes: dto.notes !== undefined ? sanitizeHtml(dto.notes) : order.notes,
-        paymentStatus: dto.paymentStatus ?? order.paymentStatus,
+    await this.prisma.$transaction(async (tx) => {
+      if (newLines) {
+        await tx.orderLine.deleteMany({ where: { orderId: id } });
+        await tx.orderLine.createMany({
+          data: newLines.map((l) => ({
+            orderId: id,
+            skuId: l.skuId,
+            quantity: l.quantity,
+            unitPrice: l.unitPrice,
+            totalPrice: l.quantity * l.unitPrice,
+          })),
+        });
+      }
 
-        subtotal,
-        taxAmount,
-        totalAmount,
-      },
-    });
+      await tx.order.updateMany({
+        where: { id, tenantId },
+        data: {
+          customerName: dto.customerName ?? order.customerName,
+          customerPhone: dto.customerPhone ?? order.customerPhone,
+          customerEmail: dto.customerEmail !== undefined ? dto.customerEmail : order.customerEmail,
+          shippingAddress: dto.shippingAddress !== undefined ? dto.shippingAddress : order.shippingAddress,
+          notes: dto.notes !== undefined ? sanitizeHtml(dto.notes) : order.notes,
+          paymentStatus: dto.paymentStatus ?? order.paymentStatus,
+          projectId: await checkProjectId(tx, tenantId, dto.projectId),
+          subtotal,
+          taxAmount,
+          totalAmount,
+        },
+      });
+      if (newLines) await this.stock.syncOrder(tx, id, user);
+    }, STOCK_TX);
     const updated = await this.findOne(id, user);
 
     await this.auditService.log({
@@ -975,10 +936,10 @@ export class OrdersService {
     const order = await this.findOne(id, user);
     const oldStatus = order.status;
 
-    await this.prisma.order.updateMany({
-      where: { id, tenantId },
-      data: { status: dto.status },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.order.updateMany({ where: { id, tenantId }, data: { status: dto.status } });
+      await this.stock.syncOrder(tx, id, user, { allowNegative: dto.allowNegativeStock });
+    }, STOCK_TX);
     // BUG-26: an order marked Delivered closes its open shipments too (they showed "In Transit")
     if (dto.status === 'delivered') {
       await this.prisma.shipment.updateMany({
@@ -1044,7 +1005,10 @@ export class OrdersService {
     // only a status the courier page actually showed moves the shipment past Dispatched
     const initialStatus = initialLiveTracking?.verified === false ? 'dispatched' : (initialLiveTracking?.status || 'dispatched');
 
-    const shipment = await this.prisma.shipment.create({
+    // Stock first: without enough of it nothing is saved
+    const shipment = await this.prisma.$transaction(async (tx) => {
+      await this.stock.syncOrder(tx, dto.orderId, user, { state: 'issued', allowNegative: dto.allowNegativeStock });
+      return tx.shipment.create({
       data: {
         tenantId,
         shipmentNumber,
@@ -1060,33 +1024,14 @@ export class OrdersService {
         courierSupplierId: charge.courierSupplierId,
         invoiceId,
       },
-    });
+      });
+    }, STOCK_TX);
 
     // Courier charge paid on the spot: bill it to the courier's ledger and record the payment
     const chargeResult = await this.courierCharges.afterShipmentSaved(shipment.id, dto, user);
 
     // Update order status to dispatched
     await this.updateStatus(dto.orderId, { status: 'dispatched', note: `Dispatched via ${dto.courierName} (${dto.trackingNumber})` }, user);
-
-    // Decrement actual on-hand stock now that it's been picked/packed
-    if (order.lines && order.lines.length > 0) {
-      for (const line of order.lines) {
-        if (!line.skuId) continue;
-        const stockItem = await this.prisma.stockItem.findFirst({
-          where: { skuId: line.skuId, warehouse: { tenantId: order.tenantId } },
-          orderBy: { quantityOnHand: 'desc' },
-        });
-        if (stockItem) {
-          await this.prisma.stockItem.update({
-            where: { id: stockItem.id },
-            data: {
-              quantityOnHand: Math.max(0, stockItem.quantityOnHand - line.quantity),
-              quantityReserved: Math.max(0, stockItem.quantityReserved - line.quantity),
-            },
-          });
-        }
-      }
-    }
 
     // Send dispatch EMAIL notification to customer (safely, non-blocking)
     if (order.customerEmail) {

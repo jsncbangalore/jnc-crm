@@ -14,6 +14,7 @@ import {
   Users,
   UserPlus,
   ClipboardList,
+  FolderKanban,
   FileText,
   Receipt,
   Truck,
@@ -24,7 +25,8 @@ import {
   ArrowRight,
   LucideIcon,
 } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAllowedPages } from '../../hooks/useAllowedPages';
+import { PROJECTS_ON, projectsWord } from '../../utils/business';
 import { PRODUCT_NAME } from '../../config/brand';
 import { api } from '../../services/api';
 
@@ -39,14 +41,16 @@ interface TourStep {
   points: string[];
   to: string;
   open: string;
+  /** the step is left out when this person or company does not have the page */
+  page?: string;
 }
 
-const STEPS: TourStep[] = [
+const tourSteps = (orders: boolean, work: string): TourStep[] => [
   {
     icon: LayoutDashboard,
     title: 'What is the dashboard?',
     text: 'Your home screen. It sums up today\'s work in one place.',
-    points: ['New leads and follow-ups due today', 'Open quotations, orders and unpaid invoices', 'What your team did today'],
+    points: ['New leads and follow-ups due today', orders ? 'Open quotations, orders and unpaid invoices' : 'Open quotations and unpaid invoices', 'What your team did today'],
     to: '/dashboard',
     open: 'Open dashboard',
   },
@@ -57,12 +61,13 @@ const STEPS: TourStep[] = [
     points: ['Add a lead by hand, import from Excel, or get it from your website form', 'Give it a stage (new, contacted, quoted…) and a follow-up date', 'When they buy, the lead becomes a customer'],
     to: '/leads',
     open: 'Open leads',
+    page: 'leads',
   },
   {
     icon: Users,
     title: 'What is a customer?',
     text: 'A customer is a company you sell to. One record keeps everything about them.',
-    points: ['Contacts, address, state and GSTIN', 'All their quotes, orders, invoices and payments', 'Their ledger: what they owe you'],
+    points: ['Contacts, address, state and GSTIN', orders ? 'All their quotes, orders, invoices and payments' : 'All their quotes, invoices and payments', 'Their ledger: what they owe you'],
     to: '/customers',
     open: 'Open customers',
   },
@@ -70,9 +75,10 @@ const STEPS: TourStep[] = [
     icon: FileText,
     title: 'What is a quotation?',
     text: 'A quotation is a priced offer you send before the sale.',
-    points: ['Pick items, quantity and price; GST is worked out for you', 'Send it as a PDF by email', 'When the customer agrees, turn it into an order in one click'],
+    points: ['Pick items, quantity and price; GST is worked out for you', 'Send it as a PDF by email', orders ? 'When the customer agrees, turn it into an order in one click' : 'When the customer agrees, approve it and make the invoice from it'],
     to: '/quotations',
     open: 'Open quotations',
+    page: 'quotations',
   },
   {
     icon: ClipboardList,
@@ -81,6 +87,7 @@ const STEPS: TourStep[] = [
     points: ['Made from a quotation, so nothing is typed twice', 'Shows what is delivered and what is still pending', 'Becomes the invoice when you bill'],
     to: '/orders',
     open: 'Open orders',
+    page: 'orders',
   },
   {
     icon: Receipt,
@@ -89,6 +96,16 @@ const STEPS: TourStep[] = [
     points: ['Tax invoice, proforma, delivery challan, credit note', 'Automatic or manual invoice numbers', 'Record payments and see what is overdue'],
     to: '/invoices',
     open: 'Open invoices',
+    page: 'invoices',
+  },
+  {
+    icon: FolderKanban,
+    title: work === 'Projects' ? 'What is a project?' : 'What is client work?',
+    text: 'One place for the work you do for a customer.',
+    points: ['Tasks, people, files and hours', 'What the customer pays, and when to invoice it', 'Profit after costs'],
+    to: '/projects',
+    open: `Open ${work.toLowerCase()}`,
+    page: 'daily_activities',
   },
   {
     icon: Truck,
@@ -97,6 +114,7 @@ const STEPS: TourStep[] = [
     points: ['Courier, AWB and tracking number per shipment', 'Live stock by item and warehouse', 'Purchase bills from suppliers add stock'],
     to: '/shipments',
     open: 'Open shipments',
+    page: 'shipments',
   },
   {
     icon: Settings,
@@ -105,6 +123,7 @@ const STEPS: TourStep[] = [
     points: ['Branding: logo, stamp, signatory, GSTIN', 'Users: invite your team, each with a role', 'Two-step sign-in for extra safety'],
     to: '/settings/branding',
     open: 'Open branding',
+    page: 'branding',
   },
 ];
 
@@ -138,8 +157,10 @@ function formatDate(d: string | Date): string {
 }
 
 export default function WelcomeTour() {
-  const { user } = useAuth();
+  const { user, hasPage } = useAllowedPages();
   const navigate = useNavigate();
+  const STEPS = tourSteps(hasPage('orders'), projectsWord(user?.tenant?.businessTypes)).filter((s) => (PROJECTS_ON || s.to !== '/projects') && (!s.page || hasPage(s.page)));
+  const lastStep = STEPS.length - 1;
   // -1 = welcome note, 0..n-1 = tour steps, null = closed
   const [stepIndex, setStepIndex] = useState<number | null>(() => (readFlag() ? -1 : null));
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -182,12 +203,12 @@ export default function WelcomeTour() {
     primaryRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
-      if (e.key === 'ArrowRight' && stepIndex >= 0 && stepIndex < STEPS.length - 1) setStepIndex(stepIndex + 1);
+      if (e.key === 'ArrowRight' && stepIndex >= 0 && stepIndex < lastStep) setStepIndex(stepIndex + 1);
       if (e.key === 'ArrowLeft' && stepIndex > 0) setStepIndex(stepIndex - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stepIndex, close]);
+  }, [stepIndex, close, lastStep]);
 
   if (stepIndex === null || !user || !hasCompany) return null;
 
@@ -235,7 +256,7 @@ export default function WelcomeTour() {
           </p>
         </div>
         <ul className="flex flex-col gap-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700 dark:bg-[#0E1430] dark:text-[#C7D2F0]">
-          <li>Next, a short tour shows what each part does, one step at a time: leads, customers, quotations, orders, invoices, shipments and stock.</li>
+          <li>Next, a short tour shows what each part does, one step at a time.</li>
         </ul>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
@@ -261,7 +282,7 @@ export default function WelcomeTour() {
 
   const step = STEPS[stepIndex];
   const Icon = step.icon;
-  const last = stepIndex === STEPS.length - 1;
+  const last = stepIndex === lastStep;
 
   return shell(
     <div className="flex flex-col gap-5">

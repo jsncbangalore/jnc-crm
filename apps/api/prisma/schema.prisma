@@ -66,6 +66,9 @@ model Tenant {
   signupSource    String? // "platform" | "self_signup"
   termsAcceptedAt DateTime?
 
+  businessTypes String[] @default([]) // "products" | "it" | "marketing"; empty = not asked yet
+  hiddenPages   String[] @default([]) // pages left out of the menu; they still open
+
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   deletedAt             DateTime?
@@ -81,6 +84,7 @@ model Tenant {
   mailAccounts         MailAccount[] // Per-tenant isolated SMTP configurations
   suppliers            Supplier[]
   purchaseBills        PurchaseBill[]
+  purchaseDocuments    PurchaseDocument[]
   products             Product[]
   skus                 Sku[]
   warehouses           Warehouse[]
@@ -98,6 +102,10 @@ model Tenant {
   auditLogs            AuditLog[]
   paymentRecords       PaymentRecord[]
   stockPositions       ProjectStockPosition[]
+  stockChecks          StockCheck[]
+  buyList              BuyListItem[]
+  projectTemplates     ProjectTemplate[]
+  staffCosts           StaffCost[]
   webFormSettings      WebFormSettings?
   userPageAccesses     UserPageAccess[]
   accessTemplates      AccessTemplate[]
@@ -192,6 +200,12 @@ model User {
   auditLogs                   AuditLog[]           @relation("UserAuditLogs")
   recordedPayments            PaymentRecord[]      @relation("RecordedPayments")
   createdProjects             Project[]            @relation("CreatedProjects")
+  managedProjects             Project[]            @relation("ManagedProjects")
+  assignedTasks               ProjectTask[]        @relation("AssignedTasks")
+  createdTasks                ProjectTask[]        @relation("CreatedTasks")
+  costs                       StaffCost[]
+  supportRequests             SupportRequest[]
+  contentItems                ContentItem[]
   uploadedProjectLogs         ProjectDailyLog[]    @relation("UploadedProjectLogs")
   projectAssignments          ProjectAssignment[]  @relation("AssignedProjectUser")
   dailyWorkEntries            DailyWorkEntry[]     @relation("UserDailyWorkEntries")
@@ -405,6 +419,7 @@ model Company {
   invoices   Invoice[]
   quotations Quotation[]
   orders     Order[]
+  projects   Project[]
   payments   PaymentRecord[]
 
   @@index([tenantId])
@@ -443,6 +458,7 @@ model Lead {
   companyId    String?
   contactId    String?
   assignedToId String?
+  projectId    String?
 
   customerName     String
   customerPhone    String
@@ -474,12 +490,14 @@ model Lead {
   contact    Contact?       @relation(fields: [contactId], references: [id])
   assignedTo User?          @relation("AssignedLeads", fields: [assignedToId], references: [id])
   createdBy  User?          @relation("CreatedLeads", fields: [createdById], references: [id])
+  project    Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
   activities LeadActivity[]
   quotations Quotation[]
   shares     LeadShare[]
 
   @@unique([tenantId, leadNumber])
   @@index([tenantId])
+  @@index([projectId])
   @@index([status])
 }
 
@@ -546,25 +564,27 @@ model LeadActivity {
 // 5. INVENTORY, PRODUCTS & WAREHOUSES (PER-TENANT)
 // ==========================================
 model Supplier {
-  id            String    @id @default(uuid())
-  tenantId      String    @default("default-tenant-id")
-  name          String
-  contactPerson String?
-  email         String?
-  phone         String?
-  gstin         String?
-  address       String?
-  city          String?
-  leadTimeDays  Int       @default(7)
-  rating        Float?    @default(4.5)
-  notes         String?
-  isActive      Boolean   @default(true)
-  isDemo        Boolean   @default(false)
-  source        String?   @default("manual") // 'manual' | 'import' | 'website' | 'demo' | 'test'
-  createdById   String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime?
+  id               String    @id @default(uuid())
+  tenantId         String    @default("default-tenant-id")
+  name             String
+  contactPerson    String?
+  email            String?
+  phone            String?
+  gstin            String?
+  address          String?
+  city             String?
+  state            String?
+  paymentTermsDays Int? // days after the bill date that payment is due
+  leadTimeDays     Int       @default(7)
+  rating           Float?    @default(4.5)
+  notes            String?
+  isActive         Boolean   @default(true)
+  isDemo           Boolean   @default(false)
+  source           String?   @default("manual") // 'manual' | 'import' | 'website' | 'demo' | 'test'
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
 
   tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdBy        User?             @relation("CreatedSuppliers", fields: [createdById], references: [id])
@@ -578,34 +598,41 @@ model Supplier {
 }
 
 model PurchaseBill {
-  id              String    @id @default(uuid())
-  tenantId        String
-  invoiceNumber   String
-  vendorName      String
-  vendorGstin     String?
-  vendorAddress   String?
-  supplierId      String?
-  invoiceDate     String?
-  invoiceDateReal DateTime?
-  dueDate         DateTime?
-  paymentStatus   String    @default("unpaid")
-  billType        String    @default("stock") // 'stock' (components) | 'freight' (courier / transport expense)
-  project         String?   @default("General Inventory")
-  items           Json?     @default("[]")
-  subtotal        Float     @default(0)
-  taxRate         Float     @default(18)
-  cgst            Float     @default(0)
-  sgst            Float     @default(0)
-  igst            Float     @default(0)
-  totalTax        Float     @default(0)
-  grandTotal      Float     @default(0)
-  documentUrl     String?
-  rawText         String?
-  notes           String?
-  createdById     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  id               String    @id @default(uuid())
+  tenantId         String
+  invoiceNumber    String
+  vendorName       String
+  vendorGstin      String?
+  vendorAddress    String?
+  supplierId       String?
+  invoiceDate      String?
+  invoiceDateReal  DateTime?
+  dueDate          DateTime?
+  paymentStatus    String    @default("unpaid")
+  billType         String    @default("stock") // 'stock' (goods) | 'expense' (services, no stock) | 'freight' (courier / transport expense)
+  status           String    @default("posted") // 'draft' (no stock, no ledger) | 'posted' | 'cancelled' (also has deletedAt)
+  project          String?   @default("General Inventory")
+  items            Json?     @default("[]")
+  subtotal         Float     @default(0)
+  taxRate          Float     @default(18)
+  cgst             Float     @default(0)
+  sgst             Float     @default(0)
+  igst             Float     @default(0)
+  totalTax         Float     @default(0)
+  otherCharges     Float     @default(0) // charges without GST
+  roundOff         Float     @default(0)
+  grandTotal       Float     @default(0)
+  stockApplied     Json? // exact stock this bill added, so it can be taken back; null = saved before this was tracked
+  documentUrl      String?
+  rawText          String?
+  notes            String?
+  paymentCheckedAt DateTime? // someone confirmed a "paid" bill that has no payment recorded against it
+  cancelledAt      DateTime?
+  cancelReason     String?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
 
   tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   supplier         Supplier?           @relation(fields: [supplierId], references: [id])
@@ -615,6 +642,23 @@ model PurchaseBill {
 
   @@index([tenantId])
   @@index([supplierId])
+}
+
+/// Scans of supplier bills, kept in the database because the server's disk is wiped on every restart.
+model PurchaseDocument {
+  id           String   @id @default(uuid())
+  tenantId     String
+  filename     String
+  originalName String?
+  mimeType     String
+  byteSize     Int
+  data         Bytes
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, filename])
 }
 
 model Product {
@@ -649,21 +693,30 @@ model Sku {
   taxRate             Float     @default(18.0)
   reorderPoint        Int       @default(100)
   reorderQty          Int       @default(500)
+  isService           Boolean   @default(false) // work, not goods: never counted as stock
+  avgCost             Float? // weighted average buying cost; null = use costPrice
   datasheetUrl        String?
   preferredSupplierId String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   deletedAt           DateTime?
 
-  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  product           Product?        @relation(fields: [productId], references: [id])
-  preferredSupplier Supplier?       @relation("PreferredSupplier", fields: [preferredSupplierId], references: [id])
+  tenant            Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product           Product?               @relation(fields: [productId], references: [id])
+  preferredSupplier Supplier?              @relation("PreferredSupplier", fields: [preferredSupplierId], references: [id])
   stockItems        StockItem[]
   stockMovements    StockMovement[]
   quotationLines    QuotationLine[]
   orderLines        OrderLine[]
   invoiceLines      InvoiceLine[]
   transfers         StockTransfer[]
+  projectStock      ProjectStockPosition[]
+  stockChecks       StockCheck[]
+  buyList           BuyListItem[]
+  photo             SkuPhoto?
+  parts             SkuPart[]              @relation("ProductParts") // an item with parts is a product we make
+  partOf            SkuPart[]              @relation("PartItem")
+  projectParts      ProjectPart[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId])
@@ -713,8 +766,8 @@ model StockItem {
   skuId            String
   warehouseId      String
   binId            String?
-  quantityOnHand   Int       @default(0)
-  quantityReserved Int       @default(0)
+  quantityOnHand   Float     @default(0)
+  quantityReserved Float     @default(0)
   batchNo          String?
   mfgDate          DateTime?
   expiryDate       DateTime?
@@ -732,7 +785,12 @@ model StockMovement {
   id                String   @id @default(uuid())
   skuId             String
   type              String // inward | outward | transfer | adjustment
-  quantity          Int
+  quantity          Float
+  change            Float? // signed effect on stock; null on rows saved before 12 Dec 2026
+  balanceAfter      Float? // total stock of the item after this movement
+  unitCost          Float?
+  project           String?
+  note              String?
   supplierId        String?
   sourceWarehouseId String?
   destWarehouseId   String?
@@ -750,13 +808,15 @@ model StockMovement {
   destWarehouse   Warehouse? @relation("DestWarehouse", fields: [destWarehouseId], references: [id], onDelete: SetNull)
   performedBy     User?      @relation("UserStockMovements", fields: [performedById], references: [id], onDelete: SetNull)
 
-  @@index([skuId])
+  @@index([skuId, createdAt])
+  @@index([referenceType, referenceId])
 }
 
 model ProjectStockPosition {
   id                 String    @id @default(uuid())
   tenantId           String    @default("default-tenant-id")
   project            String
+  skuId              String? // presentStock is the part of this item's total stock marked for the project
   reference          String
   quantity           Float     @default(1)
   itemCode           String
@@ -778,10 +838,12 @@ model ProjectStockPosition {
   deletedAt          DateTime?
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    Sku?   @relation(fields: [skuId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([project])
   @@index([itemCode])
+  @@index([skuId])
 }
 
 // ==========================================
@@ -800,6 +862,7 @@ model Quotation {
   customerAddress String?
   customerState   String?
   orderId         String?
+  projectId       String?
   leadId          String?
   contactId       String?
   createdById     String?
@@ -820,11 +883,13 @@ model Quotation {
   lead      Lead?           @relation(fields: [leadId], references: [id])
   contact   Contact?        @relation(fields: [contactId], references: [id])
   createdBy User?           @relation("CreatedQuotes", fields: [createdById], references: [id])
+  project   Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
   lines     QuotationLine[]
   order     Order?
 
   @@unique([tenantId, quoteNumber])
   @@index([tenantId])
+  @@index([projectId])
   @@index([customerId])
 }
 
@@ -851,6 +916,7 @@ model Order {
   tenantId        String    @default("default-tenant-id")
   orderNumber     String
   quotationId     String?   @unique
+  projectId       String?
   customerId      String?
   contactId       String?
   createdById     String?
@@ -872,6 +938,7 @@ model Order {
   customerState   String?
   shippingAddress String?
   notes           String?
+  stockApplied    Json? // what this order reserved or took from stock, so it can be undone exactly
   confirmedAt     DateTime  @default(now())
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -882,6 +949,7 @@ model Order {
   quotation Quotation?      @relation(fields: [quotationId], references: [id])
   contact   Contact?        @relation(fields: [contactId], references: [id])
   createdBy User?           @relation("CreatedOrders", fields: [createdById], references: [id])
+  project   Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
   lines     OrderLine[]
   shipments Shipment[]
   invoices  Invoice[]
@@ -889,6 +957,7 @@ model Order {
 
   @@unique([tenantId, orderNumber])
   @@index([tenantId])
+  @@index([projectId])
   @@index([customerId])
 }
 
@@ -948,6 +1017,7 @@ model Invoice {
   invoiceNumber      String
   docType            String    @default("tax_invoice")
   orderId            String?
+  projectId          String?
   quotationId        String?
   companyId          String?
   customerId         String?
@@ -988,6 +1058,7 @@ model Invoice {
   voidReason         String?
   notes              String?
   deliverySchedule   String? // purchase orders only: delivery terms printed on the PO
+  stockApplied       Json? // stock moved by an invoice made without an order
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -996,12 +1067,16 @@ model Invoice {
   shipments   Shipment[]          @relation("ShipmentDocument")
   company     Company?            @relation(fields: [companyId], references: [id])
   createdBy   User?               @relation("CreatedInvoices", fields: [createdById], references: [id])
+  project     Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
   lines       InvoiceLine[]
   payments    PaymentRecord[]
   allocations PaymentAllocation[]
 
+  charges ChargeInvoice[]
+
   @@unique([tenantId, invoiceNumber])
   @@index([tenantId])
+  @@index([projectId])
 }
 
 model InvoiceLine {
@@ -1033,7 +1108,7 @@ model StockTransfer {
   skuId                  String
   sourceWarehouseId      String
   destinationWarehouseId String
-  quantity               Int
+  quantity               Float
   status                 String    @default("in_transit")
   notes                  String?
   initiatedById          String?
@@ -1167,23 +1242,117 @@ model AccessTemplate {
 }
 
 model Project {
-  id          String   @id @default(uuid())
-  tenantId    String   @default("default-tenant-id")
+  id          String    @id @default(uuid())
+  tenantId    String    @default("default-tenant-id")
   name        String
   description String?
-  status      String   @default("active")
+  status      String    @default("active") // planned | active | on_hold | completed | cancelled
+  type        String? // products | it | marketing
+  customerId  String?
+  managerId   String? // the person in charge
+  startDate   String? // YYYY-MM-DD
+  dueDate     String? // YYYY-MM-DD
+  budget      Float?
+  archivedAt  DateTime?
   createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
+  // Bills and stock keep the project's NAME; ProjectsService.rename keeps them in step
   tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer    Company?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  manager     User?               @relation("ManagedProjects", fields: [managerId], references: [id], onDelete: SetNull)
   createdBy   User?               @relation("CreatedProjects", fields: [createdById], references: [id])
   dailyLogs   ProjectDailyLog[]
   assignments ProjectAssignment[]
   workEntries DailyWorkEntry[]
+  tasks       ProjectTask[]
+  parts       ProjectPart[]
+  charges     ProjectCharge[]
+  renewals    ProjectRenewal[]
+  requests    SupportRequest[]
+  packages    PackageItem[]
+  contents    ContentItem[]
+  campaigns   Campaign[]
+  files       ProjectFile[]
+  approval    ApprovalLink?
+  leads       Lead[]
+  quotations  Quotation[]
+  orders      Order[]
+  invoices    Invoice[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
+}
+
+/// The parts of one piece of a product
+model SkuPart {
+  id        String   @id @default(uuid())
+  productId String
+  skuId     String
+  quantity  Float
+  createdAt DateTime @default(now())
+
+  product Sku @relation("ProductParts", fields: [productId], references: [id], onDelete: Cascade)
+  sku     Sku @relation("PartItem", fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, skuId])
+  @@index([skuId])
+}
+
+/// What a whole project needs. Set aside and used are read from stock, never stored here.
+model ProjectPart {
+  id        String   @id @default(uuid())
+  projectId String
+  skuId     String
+  groupName String   @default("") // "Ground floor"; the same item can be in several groups
+  quantity  Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sku     Sku     @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, skuId, groupName])
+  @@index([skuId])
+}
+
+/// A company's own project templates. The ready-made ones are in project-templates.ts.
+model ProjectTemplate {
+  id            String   @id @default(uuid())
+  tenantId      String
+  name          String
+  type          String? // products | it | marketing
+  tasks         Json     @default("[]") // { title, notes, day }: day = days after the start
+  parts         Json     @default("[]") // { skuId, groupName, quantity }
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+}
+
+model ProjectTask {
+  id          String    @id @default(uuid())
+  projectId   String
+  title       String
+  notes       String?
+  status      String    @default("todo") // todo | in_progress | blocked | done
+  assigneeId  String?
+  dueDate     String? // YYYY-MM-DD
+  doneAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee  User?   @relation("AssignedTasks", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy User?   @relation("CreatedTasks", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([assigneeId])
 }
 
 model ProjectDailyLog {
@@ -1206,24 +1375,28 @@ model ProjectDailyLog {
 /// One typed row of a person's daily work on a project.
 /// workDate is the India (Asia/Kolkata) calendar day, set by the server; only today's own rows can change.
 model DailyWorkEntry {
-  id        String   @id @default(uuid())
-  tenantId  String
-  projectId String? // optional: a person can enter general work that belongs to no project
-  userId    String
-  workDate  String // YYYY-MM-DD, India time
-  workDone  String
-  hours     Float
-  status    String   @default("done") // done | in_progress | blocked
-  remarks   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(uuid())
+  tenantId   String
+  projectId  String? // optional: a person can enter general work that belongs to no project
+  userId     String
+  workDate   String // YYYY-MM-DD, India time
+  workDone   String
+  hours      Float
+  status     String   @default("done") // done | in_progress | blocked
+  remarks    String?
+  chargeable Boolean  @default(true) // the customer pays for these hours
+  requestId  String? // the support request this time was spent on
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user    User     @relation("UserDailyWorkEntries", fields: [userId], references: [id], onDelete: Cascade)
+  project Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  request SupportRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  user    User            @relation("UserDailyWorkEntries", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, workDate])
   @@index([projectId, workDate])
   @@index([userId, workDate])
+  @@index([requestId])
 }
 
 model ProjectAssignment {
@@ -1638,4 +1811,249 @@ model ClientError {
 
   @@index([tenantId, createdAt])
   @@index([createdAt])
+}
+
+// Items whose two old stock numbers differed when they were joined into one (12 Dec 2026)
+model StockCheck {
+  id           String    @id @default(uuid())
+  tenantId     String
+  skuId        String
+  projectQty   Float // the number the Inventory page showed
+  warehouseQty Float // the number orders used
+  resolvedQty  Float?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    Sku    @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, resolvedAt])
+}
+
+// Buying list shared by everyone in the company
+model BuyListItem {
+  id          String   @id @default(uuid())
+  tenantId    String
+  skuId       String
+  project     String   @default("")
+  quantity    Float
+  addedByName String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    Sku    @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, skuId, project])
+}
+
+// Small item picture, kept apart so item lists stay light
+model SkuPhoto {
+  skuId     String   @id
+  data      String // data:image/jpeg;base64, made small in the browser
+  updatedAt DateTime @updatedAt
+
+  sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+}
+
+// What one hour of a person costs the company. Only administrators and accountants may read it.
+model StaffCost {
+  id       String @id @default(uuid())
+  tenantId String
+  userId   String
+  fromDay  String // YYYY-MM-DD; the cost holds from this day until the next row
+  perHour  Float
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fromDay])
+  @@index([tenantId])
+}
+
+// Money the customer pays for a project: a step paid once, or the same amount every month, quarter or year
+model ProjectCharge {
+  id          String    @id @default(uuid())
+  projectId   String
+  title       String
+  amount      Float // without GST
+  taxRate     Float     @default(18)
+  hsnCode     String?
+  repeat      String? // month | quarter | year; null = once
+  startDay    String? // YYYY-MM-DD; once: planned day, repeating: the first invoice
+  endDay      String? // repeating: no invoices after this day
+  doneAt      DateTime? // once: the step is finished and can be invoiced
+  adMoney     Boolean   @default(false) // the customer's advertising money, not the company's own fee
+  noticedFor  String? // the period staff were last told about
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project  Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invoices ChargeInvoice[]
+
+  @@index([projectId])
+}
+
+// One period of a charge that was invoiced, or that needs no invoice
+model ChargeInvoice {
+  id        String   @id @default(uuid())
+  chargeId  String
+  period    String // YYYY-MM-DD, or "once"
+  invoiceId String? // null = no invoice needed
+  skipped   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  charge  ProjectCharge @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  invoice Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([chargeId, period])
+  @@index([invoiceId])
+}
+
+// Things that end on a day: support contracts, domains, hosting, SSL, licences. Passwords are never kept here.
+model ProjectRenewal {
+  id           String    @id @default(uuid())
+  projectId    String
+  kind         String // support | domain | hosting | ssl | licence | other
+  name         String
+  provider     String?
+  startDay     String? // YYYY-MM-DD
+  endDay       String // YYYY-MM-DD
+  price        Float? // what the customer pays, without GST
+  notes        String?
+  closedAt     DateTime? // will not be renewed
+  remindedDays Int? // the last reminder sent for this end date: 60, 30, 7 or 0
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([endDay])
+}
+
+model SupportRequest {
+  id          String    @id @default(uuid())
+  projectId   String
+  title       String
+  details     String?
+  priority    String    @default("normal") // low | normal | high | urgent
+  status      String    @default("open") // open | in_progress | waiting | solved
+  reportedBy  String? // the customer's person
+  assigneeId  String?
+  solution    String?
+  solvedAt    DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project  Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee User?            @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  hours    DailyWorkEntry[]
+
+  @@index([projectId])
+}
+
+// What a marketing customer gets every month: 12 posts, 4 reels, 1 report
+model PackageItem {
+  id        String @id @default(uuid())
+  projectId String
+  kind      String // the same words as ContentItem.kind
+  perMonth  Int
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind])
+}
+
+model ContentItem {
+  id           String    @id @default(uuid())
+  projectId    String
+  kind         String // post | reel | story | video | blog | ad | email | report | other
+  title        String
+  text         String?
+  platform     String?
+  link         String? // the design or the video
+  day          String? // YYYY-MM-DD, planned or posted
+  status       String    @default("idea") // idea | design | approval | change | approved | posted
+  assigneeId   String?
+  customerNote String?
+  answeredBy   String?
+  answeredAt   DateTime?
+  postedLink   String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee User?         @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  files    ProjectFile[]
+
+  @@index([projectId, day])
+}
+
+// The secret link a customer opens without login to approve content
+model ApprovalLink {
+  projectId String   @id
+  token     String   @unique
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id          String   @id @default(uuid())
+  projectId   String
+  name        String
+  platform    String
+  startDay    String? // YYYY-MM-DD
+  endDay      String? // YYYY-MM-DD
+  budget      Float?
+  paidByUs    Boolean  @default(false) // the company pays the platform and charges the customer
+  status      String   @default("active") // active | paused | ended
+  notes       String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  figures CampaignFigure[]
+
+  @@index([projectId])
+}
+
+model CampaignFigure {
+  id         String @id @default(uuid())
+  campaignId String
+  day        String // YYYY-MM-DD
+  spend      Float  @default(0)
+  leads      Int    @default(0)
+  clicks     Int?
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, day])
+}
+
+// Drawings, agreements and designs. Kept in the database: the live server's disk is wiped on every restart
+model ProjectFile {
+  id            String   @id @default(uuid())
+  projectId     String
+  contentId     String? // the picture of a content item
+  name          String
+  mimeType      String
+  byteSize      Int
+  data          Bytes
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  content ContentItem? @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([contentId])
 }

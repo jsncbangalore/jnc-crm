@@ -27,7 +27,7 @@ import {
   saveFallbackWebFormSettings,
   createDefaultWebFormSettings,
 } from './web-form-settings.util';
-import { UpdateWebFormSettingsDto, TestMailAccountDto } from './dto/settings.dto';
+import { BusinessSettingsDto, UpdateWebFormSettingsDto, TestMailAccountDto } from './dto/settings.dto';
 import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import { validateLogoField, hasValidImageMagicSignature, normalizeHttpsUrl } from '../common/shared-validation';
@@ -765,6 +765,23 @@ export class SettingsService {
 
       return getUnifiedCompanyProfile(tx, tenantId);
     });
+  }
+
+  async saveBusiness(dto: BusinessSettingsDto, user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+    const old = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { businessTypes: true, hiddenPages: true } });
+    const saved = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { businessTypes: dto.businessTypes, hiddenPages: dto.hiddenPages },
+      select: { businessTypes: true, hiddenPages: true },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId, actorId: user.id, actorName: user.employeeCode, action: 'BUSINESS_TYPE_UPDATED', entityName: 'Tenant', entityId: tenantId,
+        beforeState: JSON.stringify(old), afterState: JSON.stringify(saved),
+      },
+    });
+    return saved;
   }
 
   // --- TENANT-SCOPED ISOLATED MAIL ACCOUNTS ---

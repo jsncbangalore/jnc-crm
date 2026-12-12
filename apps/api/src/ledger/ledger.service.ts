@@ -383,7 +383,7 @@ export class LedgerService {
         where: {
           tenantId,
           supplierId: sup.id,
-          deletedAt: null,
+          deletedAt: null, status: { not: 'draft' },
           paymentStatus: { in: ['unpaid', 'partial'] },
         },
         include: { allocations: true },
@@ -540,7 +540,7 @@ export class LedgerService {
         where: {
           tenantId,
           supplierId: partyId,
-          deletedAt: null,
+          deletedAt: null, status: { not: 'draft' },
           paymentStatus: { not: 'paid' },
         },
         include: { allocations: true } as any,
@@ -756,7 +756,7 @@ export class LedgerService {
             where: {
               tenantId,
               supplierId: sup.id,
-              deletedAt: null,
+              deletedAt: null, status: { not: 'draft' },
             },
           }),
           // Compute unallocated advances for supplier
@@ -1375,7 +1375,7 @@ export class LedgerService {
           tenantId,
           supplierId: partyId,
           paymentStatus: { not: 'paid' },
-          deletedAt: null,
+          deletedAt: null, status: { not: 'draft' },
         },
         orderBy: [{ createdAt: 'asc' }],
       });
@@ -2024,7 +2024,7 @@ export class LedgerService {
     const postedBills = await this.prisma.purchaseBill.findMany({
       where: {
         tenantId,
-        deletedAt: null,
+        deletedAt: null, status: { not: 'draft' },
       },
       select: { id: true, invoiceNumber: true },
     });

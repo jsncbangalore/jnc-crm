@@ -15,8 +15,7 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { numberToIndianWords } from '../invoices/InvoiceDocumentTemplate';
-import { formatImageUrl } from './PurchaseBillsHub';
-import { fetchPrivateFileBlobUrl } from '../../services/api';
+import { BillFile } from './BillFile';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { openDedicatedPrintTab } from '../../utils/printHelper';
@@ -37,7 +36,11 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
   const { branding } = useBranding();
   const printRef = useRef<HTMLDivElement>(null);
   const [activeView, setActiveView] = useState<'soft_copy' | 'original_doc'>('soft_copy');
-  const [docBlobUrl, setDocBlobUrl] = useState<string | null>(null);
+
+  // Open on the uploaded file when there is one
+  useEffect(() => {
+    if (isOpen) setActiveView(bill?.documentUrl ? 'original_doc' : 'soft_copy');
+  }, [isOpen, bill?.id, bill?.documentUrl]);
 
   // Close on Escape key
   useEffect(() => {
@@ -78,34 +81,6 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
     }
     return [];
   }, [bill]);
-
-  useEffect(() => {
-    let activeBlob: string | null = null;
-    let isCancelled = false;
-
-    if (isOpen && bill?.documentUrl) {
-      fetchPrivateFileBlobUrl(bill.documentUrl)
-        .then((blobUrl) => {
-          if (!isCancelled) {
-            activeBlob = blobUrl;
-            setDocBlobUrl(blobUrl);
-          } else if (blobUrl.startsWith('blob:')) {
-            URL.revokeObjectURL(blobUrl);
-          }
-        })
-        .catch((err) => {
-          console.error('Failed to load bill document', err);
-        });
-    }
-
-    return () => {
-      isCancelled = true;
-      if (activeBlob && activeBlob.startsWith('blob:')) {
-        URL.revokeObjectURL(activeBlob);
-      }
-      setDocBlobUrl(null);
-    };
-  }, [isOpen, bill?.documentUrl]);
 
   const isIgst = Boolean(bill && (Number(bill.igst) > 0 || bill.softCopyData?.taxMode === 'igst'));
   const isVerified = Boolean(bill && (bill.isVerified || bill.verifiedAt || bill.status === 'verified'));
@@ -155,7 +130,7 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
       sgst = Number(Number(bill.sgst !== undefined && bill.sgst !== null ? bill.sgst : halfTax).toFixed(2));
     }
 
-    const calculatedSum = Number((taxable + (isIgst ? igst : (cgst + sgst))).toFixed(2));
+    const calculatedSum = Number((taxable + (isIgst ? igst : (cgst + sgst)) + (Number(bill.otherCharges) || 0)).toFixed(2));
     const roundOff = Number((rawGrandTotal - calculatedSum).toFixed(2));
 
     return {
@@ -169,6 +144,11 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
   }, [bill, isIgst]);
 
   if (!isOpen || !bill) return null;
+
+  // One rate on every item: show it. Several rates: the amounts alone, since no single % is right.
+  const rates = new Set<number>(parsedItems.map((it: any) => Number(it.taxRate ?? bill.taxRate ?? 0)));
+  const rateLabel = (split: number) => (rates.size === 1 ? ` @ ${[...rates][0] / split}%` : '');
+  const otherChargesVal = Number(bill.otherCharges) || 0;
 
   const handlePrint = async () => {
     if (!bill) return;
@@ -190,7 +170,7 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
         onClick={onClose}
         role="dialog"
         aria-modal="true"
-        aria-label="Digital Soft Copy Purchase Invoice"
+        aria-label="View bill"
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -200,13 +180,13 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
           className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-4xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden my-auto cursor-default print:border-none print:shadow-none print:max-h-none print:h-auto print:max-w-none print:w-full print:bg-white print:text-black print:rounded-none print:static print:m-0 print:overflow-visible"
         >
           {/* Header Bar */}
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex items-center justify-between print:hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] flex flex-wrap items-center justify-between gap-3 print:hidden">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30 shadow-glow-blue">
                 <FileText size={20} />
               </div>
               <div>
-                <h2 className="text-base font-black text-slate-950 dark:text-white">Digital Soft Copy Purchase Invoice</h2>
+                <h2 className="text-base font-black text-slate-950 dark:text-white">View bill</h2>
                 <p className="text-xs text-slate-400 font-mono">
                   {bill.invoiceNumber} • {bill.vendorName}
                 </p>
@@ -216,30 +196,26 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
             <div className="flex items-center gap-2">
               {/* Toggle Soft Copy vs Original Scan */}
               <div className="flex items-center bg-slate-100 dark:bg-[#141722] p-0.5 rounded-lg border border-slate-200 dark:border-[#2A3042] text-xs">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('soft_copy')}
-                  className={`px-3 py-1 rounded font-bold transition-all ${
-                    activeView === 'soft_copy'
-                      ? 'bg-crm-blue text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  Digital Soft Copy
-                </button>
-                {bill.documentUrl && (
+                {(
+                  [
+                    ['original_doc', 'Uploaded file'],
+                    ['soft_copy', 'Our soft copy'],
+                  ] as const
+                ).map(([key, label]) => (
                   <button
+                    key={key}
                     type="button"
-                    onClick={() => setActiveView('original_doc')}
-                    className={`px-3 py-1 rounded font-bold transition-all flex items-center gap-1 ${
-                      activeView === 'original_doc'
+                    aria-pressed={activeView === key}
+                    onClick={() => setActiveView(key)}
+                    className={`px-3 py-1 rounded font-bold transition-all ${
+                      activeView === key
                         ? 'bg-crm-blue text-white shadow-sm'
                         : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <Paperclip size={12} /> Original Scan
+                    {label}
                   </button>
-                )}
+                ))}
               </div>
 
               <button aria-label="Close" type="button"
@@ -256,7 +232,7 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
             {activeView === 'soft_copy' ? (
               <div
                 ref={printRef}
-                className="bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl max-w-3xl mx-auto space-y-6 font-sans border border-slate-200"
+                className="bill-paper bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl max-w-3xl mx-auto space-y-6 font-sans border border-slate-200"
               >
                 {/* Invoice Top Banner */}
                 <div className="flex justify-between items-start border-b border-slate-300 pb-5">
@@ -328,12 +304,13 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
                           </td>
                           <td className="p-2.5 text-center font-mono font-bold text-slate-900 border-r border-slate-200">
                             {it.quantity || 1} {it.unit || 'Nos'}
+                            {Number(it.discountPct) > 0 && <span className="block text-[10.5px] font-normal">less {it.discountPct}%</span>}
                           </td>
                           <td className="p-2.5 text-right font-mono text-slate-800 border-r border-slate-200">
                             ₹{Number(it.unitPrice || it.rate || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td className="p-2.5 text-right font-mono font-bold text-slate-900">
-                            ₹{Number((it.quantity || 1) * (it.unitPrice || it.rate || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            ₹{Number(it.subtotal ?? (it.quantity || 1) * (it.unitPrice || it.rate || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                         </tr>
                       ))}
@@ -365,18 +342,25 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
                     {!isIgst ? (
                       <>
                         <div className="flex justify-between text-slate-700">
-                          <span>CGST @ {(bill.taxRate / 2 || 9)}%:</span>
+                          <span>CGST{rateLabel(2)}:</span>
                           <span className="font-semibold text-slate-900">+₹{cgstVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
                         <div className="flex justify-between text-slate-700">
-                          <span>SGST @ {(bill.taxRate / 2 || 9)}%:</span>
+                          <span>SGST{rateLabel(2)}:</span>
                           <span className="font-semibold text-slate-900">+₹{sgstVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         </div>
                       </>
                     ) : (
                       <div className="flex justify-between text-slate-700">
-                        <span>IGST @ {bill.taxRate || 18}%:</span>
+                        <span>IGST{rateLabel(1)}:</span>
                         <span className="font-semibold text-slate-900">+₹{igstVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+
+                    {otherChargesVal > 0 && (
+                      <div className="flex justify-between text-slate-700">
+                        <span>Other charges:</span>
+                        <span className="font-semibold text-slate-900">+₹{otherChargesVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       </div>
                     )}
 
@@ -412,20 +396,13 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
                 )}
               </div>
             ) : (
-              /* Original Document View */
-              <div className="bg-black/60 rounded-2xl p-4 border border-slate-200 dark:border-[#2A3042] flex flex-col items-center justify-center min-h-[450px]">
-                {bill.documentUrl?.toLowerCase().endsWith('.pdf') ? (
-                  <iframe
-                    src={docBlobUrl || formatImageUrl(bill.documentUrl)}
-                    title="Original Document"
-                    className="w-full h-[70vh] rounded-xl border border-white/10"
-                  />
+              <div className="mx-auto max-w-3xl">
+                {bill.documentUrl ? (
+                  <BillFile url={bill.documentUrl} label={`Uploaded file for bill ${bill.invoiceNumber}`} />
                 ) : (
-                  <img
-                    src={docBlobUrl || formatImageUrl(bill.documentUrl)}
-                    alt="Original Receipt Scan"
-                    className="max-h-[70vh] rounded-xl shadow-2xl border border-white/10 object-contain"
-                  />
+                  <p className="py-16 text-center text-sm text-slate-500">
+                    No file was uploaded for this bill. Edit the bill to attach one.
+                  </p>
                 )}
               </div>
             )}
@@ -443,13 +420,15 @@ export const DigitalSoftCopyModal: React.FC<DigitalSoftCopyModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="btn bg-slate-100 hover:bg-slate-200 dark:bg-[#141722] dark:hover:bg-white/10 text-slate-800 dark:text-white text-xs px-4 py-2 font-bold gap-1.5 border border-slate-300 dark:border-[#2A3042]"
-              >
-                <Printer size={14} /> Print Invoice
-              </button>
+              {activeView === 'soft_copy' && (
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="btn bg-slate-100 hover:bg-slate-200 dark:bg-[#141722] dark:hover:bg-white/10 text-slate-800 dark:text-white text-xs px-4 py-2 font-bold gap-1.5 border border-slate-300 dark:border-[#2A3042]"
+                >
+                  <Printer size={14} /> Print soft copy
+                </button>
+              )}
 
               <button
                 type="button"

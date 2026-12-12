@@ -18,6 +18,7 @@ import { signupApi, getApiErrorMessage } from '../services/api';
 import { GST_STATE_CODE_BY_NAME, checkGstinMatchesState } from '../utils/taxValidation';
 import { getRoleRedirectPath } from '../utils/roles';
 import { PRODUCT_NAME } from '../config/brand';
+import { BUSINESS_TYPES, pagesFor } from '../utils/business';
 import { WELCOME_TOUR_FLAG } from '../components/onboarding/WelcomeTour';
 
 type Step = 'email' | 'signin' | 'code' | 'company' | 'creating';
@@ -80,6 +81,7 @@ export default function GetStartedPage() {
   const [codeEdited, setCodeEdited] = useState(false);
   const [state, setState] = useState('Karnataka');
   const [gstin, setGstin] = useState('');
+  const [types, setTypes] = useState<string[]>([]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -207,6 +209,7 @@ export default function GetStartedPage() {
       const mismatch = checkGstinMatchesState(gst, state);
       if (mismatch) return setError(mismatch);
     }
+    if (!types.length) return setError('Choose what your company does. You can choose more than one.');
     if (password.length < 12) return setError('Password must be at least 12 characters.');
     if (password !== confirm) return setError('The two passwords do not match.');
     if (!acceptTerms) return setError('Please accept the Terms and the Privacy policy.');
@@ -224,6 +227,7 @@ export default function GetStartedPage() {
         companyCode: companyCode.trim().toUpperCase(),
         state,
         gstin: gst || undefined,
+        businessTypes: types,
         acceptTerms: true,
         website: honeypot || undefined,
       });
@@ -431,8 +435,25 @@ export default function GetStartedPage() {
               </div>
               <div>
                 <label htmlFor="gs-gstin" className={label}>GSTIN (optional)</label>
-                <input id="gs-gstin" className={`${input} uppercase`} maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+                <input autoComplete="off" name="gstin" id="gs-gstin" className={`${input} uppercase`} maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
               </div>
+              <fieldset className="sm:col-span-2">
+                <legend className={label}>What does your company do? Choose all that fit</legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {BUSINESS_TYPES.map(([key, title, text]) => (
+                    <label key={key} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${types.includes(key) ? 'border-[#2E5EFF] bg-[#2E5EFF]/5 dark:border-[#8FB0FF] dark:bg-[#8FB0FF]/10' : 'border-slate-300 dark:border-[#2A3760]'}`}>
+                      <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={types.includes(key)} onChange={(e) => setTypes((t) => (e.target.checked ? [...t, key] : t.filter((x) => x !== key)))} />
+                      <span>
+                        <span className="block font-semibold text-slate-900 dark:text-white">{title}</span>
+                        <span className="block text-xs text-slate-600 dark:text-[#B8C2DE]">{text}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p role="status" className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#B8C2DE]">
+                  {types.length ? <>Your pages: {pagesFor(types).join(', ')}. You can change this later in Settings.</> : 'You only get the pages your company needs.'}
+                </p>
+              </fieldset>
               <div>
                 <label htmlFor="gs-password" className={label}>Password</label>
                 <input id="gs-password" type="password" autoComplete="new-password" aria-describedby="gs-pass-help" className={input} value={password} onChange={(e) => setPassword(e.target.value)} />

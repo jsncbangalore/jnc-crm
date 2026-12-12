@@ -150,7 +150,12 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, showDiscardConfirm, handleRequestClose]);
 
+  // Once per opening: running it again while someone types would pull them back to the first field
+  useEffect(() => {
+    if (!isOpen) return;
     // Initial focus on the first input or close button
     const timer = setTimeout(() => {
       if (modalRef.current) {
@@ -164,11 +169,8 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
       }
     }, 60);
 
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      clearTimeout(timer);
-    };
-  }, [isOpen, showDiscardConfirm, handleRequestClose]);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -177,7 +179,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="accessible-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 !m-0 flex items-center justify-center p-3 sm:p-4 bg-slate-900/35 backdrop-blur-xs overflow-y-auto"
     >
       <motion.div
         ref={modalRef}

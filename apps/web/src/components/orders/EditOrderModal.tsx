@@ -1,7 +1,10 @@
+import { ProjectSelect } from '../projects/ProjectSelect';
+import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Trash2, Edit3, User, Phone, Mail, MapPin, Package, AlertCircle, Save } from 'lucide-react';
 import { ordersApi, inventoryApi } from '../../services/api';
+import { withStockConfirm } from '../inventory/inventoryUi';
 import { Sku, Order } from '../../types';
 
 interface EditOrderModalProps {
@@ -36,6 +39,7 @@ export default function EditOrderModal({
   const [paymentStatus, setPaymentStatus] = useState('pending');
   const [status, setStatus] = useState('confirmed');
   const [notes, setNotes] = useState('');
+  const [projectId, setProjectId] = useState('');
 
   const [lines, setLines] = useState<OrderLineItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -50,6 +54,7 @@ export default function EditOrderModal({
       setPaymentStatus(order.paymentStatus || 'pending');
       setStatus(order.status || 'confirmed');
       setNotes(order.notes || '');
+      setProjectId(order.projectId || '');
 
       if (order.lines && order.lines.length > 0) {
         setLines(
@@ -175,6 +180,7 @@ export default function EditOrderModal({
         shippingAddress: shippingAddress.trim() || undefined,
         paymentStatus,
         notes: notes.trim() || undefined,
+        projectId: projectId !== (order.projectId || '') ? projectId : undefined,
         lines: validLines.map((l) => ({
           skuId: l.skuId || undefined,
           name: l.name.trim() || undefined,
@@ -185,7 +191,13 @@ export default function EditOrderModal({
 
       // 2. If status changed, update status
       if (status !== order.status) {
-        await ordersApi.updateStatus(order.id, { status });
+        const changed = await withStockConfirm((extra) => ordersApi.updateStatus(order.id, { status, ...extra }));
+        if (!changed) {
+          setStatus(order.status);
+          setError('The order details are saved. The status was not changed because there is not enough stock.');
+          onOrderUpdated?.(data);
+          return;
+        }
       }
 
       if (onOrderUpdated) {
@@ -484,6 +496,10 @@ export default function EditOrderModal({
             </div>
 
             {/* Notes */}
+            {PROJECTS_ON && <div>
+              <label className="label" htmlFor="editOrderProject">Project</label>
+              <ProjectSelect id="editOrderProject" value={projectId} onChange={setProjectId} className="input text-xs" />
+            </div>}
             <div>
               <label className="label">Order Notes / Terms</label>
               <textarea

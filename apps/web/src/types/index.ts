@@ -57,6 +57,10 @@ export interface Tenant {
   isDemo?: boolean;
   /** Set while the company is on a free trial; sign-in stops after this date. */
   trialEndsAt?: string | null;
+  /** What the company does (products, it, marketing). Empty = not chosen. */
+  businessTypes?: string[];
+  /** Menu pages the company switched off in Settings */
+  hiddenPages?: string[];
   /** 'platform' (created by the platform owner) or 'self_signup'. */
   signupSource?: string | null;
   isInternal?: boolean;
@@ -116,6 +120,7 @@ export interface User {
 }
 
 export interface Lead {
+  projectId?: string | null;
   id: string;
   leadNumber: string;
   source: LeadSource;
@@ -185,6 +190,8 @@ export interface Supplier {
   city?: string;
   notes?: string;
   leadTimeDays: number;
+  paymentTermsDays?: number | null;
+  state?: string | null;
   isActive: boolean;
   _count?: {
     stockMovements?: number;
@@ -229,6 +236,7 @@ export interface PaymentRecord {
 }
 
 export interface Order {
+  projectId?: string | null;
   id: string;
   orderNumber: string;
   status: OrderStatus;
@@ -340,6 +348,7 @@ export interface CompanyInvoiceProfile {
 }
 
 export interface Invoice {
+  projectId?: string | null;
   id: string;
   invoiceNumber: string;
   docType?: DocumentType;
