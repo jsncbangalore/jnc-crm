@@ -237,7 +237,7 @@ export default function DashboardPage() {
   // ── Loading Skeleton ────────────────────────────────────────────────────────
   if (loading && !kpis && !error) {
     return (
-      <div className="max-w-[1440px] mx-auto space-y-6 animate-pulse" data-testid="dashboard-loading">
+      <div className="space-y-6 animate-pulse" data-testid="dashboard-loading">
         <div className="h-10 w-48 bg-slate-200 dark:bg-slate-800 rounded-lg" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 h-72 bg-slate-200 dark:bg-slate-800 rounded-[12px]" />
@@ -250,7 +250,7 @@ export default function DashboardPage() {
   // ── Error State with Clear Retry ────────────────────────────────────────────
   if (error && !kpis) {
     return (
-      <div className="max-w-[1440px] mx-auto space-y-6" data-testid="dashboard-error">
+      <div className="space-y-6" data-testid="dashboard-error">
         <div className="flex items-center justify-between">
           <h1 className="text-[28px] font-semibold text-slate-900 dark:text-white">Dashboard</h1>
         </div>
@@ -271,7 +271,7 @@ export default function DashboardPage() {
   const followUpsDueList = kpis?.followUpsDue || [];
 
   return (
-    <div className="max-w-[1440px] mx-auto w-full min-w-0 overflow-x-hidden space-y-6 text-slate-900 dark:text-slate-100" data-testid="dashboard-container">
+    <div className="w-full min-w-0 overflow-x-hidden space-y-6 text-slate-900 dark:text-slate-100" data-testid="dashboard-container">
       {/* ── 1. PAGE HEADER ─────────────────────────────────────────────────── */}
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>

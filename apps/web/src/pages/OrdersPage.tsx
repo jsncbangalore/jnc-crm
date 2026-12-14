@@ -250,7 +250,7 @@ export default function OrdersPage() {
 
   if (error && orders.length === 0) {
     return (
-      <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 select-none">
+      <div className="space-y-6 select-none">
         <ErrorStateCard
           message={error.message}
           status={error.status}

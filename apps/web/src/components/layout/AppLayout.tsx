@@ -185,7 +185,7 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
       <Navbar />
       {!isImpersonating && <WelcomeTour />}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
-        <div className={`p-3 sm:p-5 lg:p-6 w-full min-w-0 overflow-x-hidden ${inSettings ? '' : 'max-w-[1600px] mx-auto'}`}>
+        <div className="p-3 sm:p-5 lg:p-6 w-full min-w-0 overflow-x-hidden">
           {children || <Outlet />}
         </div>
       </main>

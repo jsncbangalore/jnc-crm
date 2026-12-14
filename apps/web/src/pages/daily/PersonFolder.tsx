@@ -187,7 +187,7 @@ export default function PersonFolder({ person, isMine, canWrite, canRemoveOwn, t
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {person.name} · {person.employeeCode || '—'} · {roleLabel(person.role)} — press a date to see that day&apos;s work
-              {isMine && canWrite ? '. Enter today\'s work at the bottom.' : '.'}
+              {isMine && canWrite ? '. Enter today\'s work in the form.' : '.'}
             </p>
           </div>
         </div>
@@ -196,7 +196,7 @@ export default function PersonFolder({ person, isMine, canWrite, canRemoveOwn, t
         </button>
       </div>
 
-      <div className="max-w-3xl space-y-4">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         {/* Calendar */}
         <section className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-sm p-4">
           <div className="flex items-center justify-between mb-3">

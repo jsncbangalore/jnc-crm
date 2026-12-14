@@ -268,7 +268,7 @@ export default function CustomersPage() {
 
   if (error && customers.length === 0) {
     return (
-      <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 select-none">
+      <div className="space-y-6 select-none">
         <UnifiedErrorComponent
           error={error}
           page="Customers Page"
@@ -279,7 +279,7 @@ export default function CustomersPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 select-none">
+    <div className="space-y-6 select-none">
       {/* Toast Notification */}
       {toast && (
         <div

@@ -626,7 +626,7 @@ export default function DailyActivitiesPage() {
 
   if (view === 'person' && selectedPerson) {
     return (
-      <div className="p-4 sm:p-6 bg-slate-50 dark:bg-[#0F1117] min-h-full">
+      <div className="bg-slate-50 dark:bg-[#0F1117] min-h-full">
         <PersonFolder
           person={selectedPerson}
           isMine={selectedPerson.id === user?.id}
@@ -642,7 +642,7 @@ export default function DailyActivitiesPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 bg-slate-50 dark:bg-[#0F1117] min-h-full">
+    <div className="space-y-6 bg-slate-50 dark:bg-[#0F1117] min-h-full">
       {/* Header */}
       <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
@@ -674,7 +674,7 @@ export default function DailyActivitiesPage() {
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {view === 'project'
-                ? 'Press a date to see its work. Enter your own work for today at the bottom.'
+                ? 'Press a date to see its work. Enter your own work for today in the form.'
                 : tab === 'people'
                 ? isManager
                   ? seesEveryone
@@ -887,7 +887,7 @@ export default function DailyActivitiesPage() {
       {/* ═══════════════════════ PROJECT SHEET VIEW ═══════════════════════ */}
       {view === 'project' && selectedProject && (
         <>
-          <div className="max-w-3xl space-y-4">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
             {/* ── Calendar: press a date to see that day's work in a popup ── */}
             <section className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-sm p-4">
               <div className="flex items-center justify-between mb-3">
@@ -961,7 +961,7 @@ export default function DailyActivitiesPage() {
 
             {/* ── Team in this project (admins / managers): who entered today, hours, show one person's work ── */}
             {isManager && (
-              <section className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-sm p-4 space-y-3">
+              <section className="xl:row-span-2 bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-sm p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     <h3 className="text-sm font-black text-slate-950 dark:text-white flex items-center gap-2">
