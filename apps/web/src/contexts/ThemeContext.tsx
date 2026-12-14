@@ -37,6 +37,9 @@ const applyDOMTheme = (newTheme: Theme) => {
     root.classList.remove('dark');
   }
 
+  // The phone's status bar takes the colour of the top bar
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', newTheme === 'dark' ? '#181B26' : '#FFFFFF');
+
   // Without consent, do not write to localStorage; keep in memory only
   if (canStore('preferences')) {
     try {

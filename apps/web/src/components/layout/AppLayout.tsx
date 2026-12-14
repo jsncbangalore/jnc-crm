@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useNavigate, Link } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import Navbar from './Navbar';
 import MobileDock from './MobileDock';
 import SideNav from './SideNav';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
+import { BEFORE_SETTINGS_KEY, useNavModel } from '../../hooks/useNavModel';
 import { getProductName, PRODUCT_NAME } from '../../config/brand';
 import { authApi, setAccessToken, setImpersonationAccessToken, getImpersonationAccessToken, setCurrentTabUserId } from '../../services/api';
 import { clearTabSessionUser } from '../../utils/sessionSync';
@@ -22,6 +23,13 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
   const { user, updateUser, logout, sessionExpired, exitImpersonation, isImpersonating } = useAuth();
   const { branding } = useBranding();
   const { hasZeroPages } = useAllowedPages();
+  const { inSettings } = useNavModel();
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    if (inSettings) return;
+    try { sessionStorage.setItem(BEFORE_SETTINGS_KEY, pathname + search); } catch { /* ignore */ }
+  }, [inSettings, pathname, search]);
 
   // Forced password reset state
   const [currentPass, setCurrentPass] = useState('');
@@ -132,10 +140,10 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-[#0F1117] text-slate-900 dark:text-slate-100">
-      {/* ─── SIDE MENU (tablet: icons, desktop: full) ───── */}
-      <SideNav />
+      {/* ─── SIDE MENU (tablet: icons, desktop: full). Settings is a page of its own: the top bar has "Back to CRM" there ───── */}
+      {!inSettings && <SideNav />}
 
-      <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden pb-16 md:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
       {/* ─── SESSION EXPIRED BANNER ───── */}
       {sessionExpired && <SessionExpiredBanner />}
 
@@ -177,7 +185,7 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
       <Navbar />
       {!isImpersonating && <WelcomeTour />}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
-        <div className="p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto w-full min-w-0 overflow-x-hidden">
+        <div className={`p-3 sm:p-5 lg:p-6 w-full min-w-0 overflow-x-hidden ${inSettings ? '' : 'max-w-[1600px] mx-auto'}`}>
           {children || <Outlet />}
         </div>
       </main>

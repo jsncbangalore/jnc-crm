@@ -92,6 +92,10 @@
   ::-webkit-scrollbar-track { @apply bg-transparent; }
   ::-webkit-scrollbar-thumb { @apply bg-slate-400/70 dark:bg-slate-600 rounded-full; }
   ::-webkit-scrollbar-thumb:hover { @apply bg-slate-500 dark:bg-slate-500; }
+  /* Keeps the bottom bar above the iPhone's home line when the CRM is installed as an app */
+  .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
 
   /* Hide default browser datalist arrow icon */
   input::-webkit-calendar-picker-indicator {

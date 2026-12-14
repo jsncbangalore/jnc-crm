@@ -14,6 +14,7 @@ import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { useNavModel } from '../../hooks/useNavModel';
 import { Menu, X, LogOut, Sun, Moon, Settings, User, Cookie } from 'lucide-react';
 import BrandLogo from '../common/BrandLogo';
+import InstallAppButton from '../common/InstallAppButton';
 import { PRODUCT_NAME, BRAND } from '../../config/brand';
 import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
 
@@ -125,6 +126,7 @@ export default function MobileDock() {
                   <NavLink to="/account" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
                     <User size={17} className="text-crm-blue" /> My account
                   </NavLink>
+                  <InstallAppButton className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left" />
                   <button type="button" onClick={toggleTheme} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
                     {isDark ? <Sun size={17} className="text-amber-400" /> : <Moon size={17} className="text-indigo-600" />}
                     {isDark ? 'Light mode' : 'Dark mode'}

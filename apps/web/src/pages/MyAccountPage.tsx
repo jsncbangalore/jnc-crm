@@ -840,7 +840,7 @@ export default function MyAccountPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+    <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -851,7 +851,7 @@ export default function MyAccountPage() {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage your personal profile, security credentials, active devices, and view linked company branding profile.
+            Manage your personal profile, security credentials and active devices.
           </p>
         </div>
 
@@ -937,7 +937,7 @@ export default function MyAccountPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
             {/* Left: Avatar Card */}
             <div className="p-6 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 flex flex-col items-center text-center space-y-4">
               <div className="relative">
@@ -996,7 +996,7 @@ export default function MyAccountPage() {
             </div>
 
             {/* Right: Editable Form & Read-only Meta */}
-            <div className="md:col-span-2 space-y-6">
+            <div className="min-w-0 space-y-6">
               <form
                 onSubmit={handleSaveProfile}
                 className="p-6 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 space-y-4"
@@ -1182,102 +1182,6 @@ export default function MyAccountPage() {
                     >
                       Cookie settings
                     </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Company Branding, Tax & Banking Overview Card */}
-              <div className="p-6 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
-                      <Building2 size={18} />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">Company Branding, Tax & Banking Profile</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Central organization identity, GST tax profile, and default settlement account.
-                      </p>
-                    </div>
-                  </div>
-
-                  {['administrator', 'tenant_admin', 'admin'].includes(user?.role || '') && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/settings/branding')}
-                      className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5 font-bold self-start sm:self-auto cursor-pointer"
-                    >
-                      <Building2 size={13} className="text-crm-teal" />
-                      <span>Edit Branding & GST Profile &rarr;</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-                  {/* Company Display Name */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Company Display Name</span>
-                    <p className="font-bold text-slate-900 dark:text-white mt-0.5">
-                      {branding?.companyDisplayName || companyProfile?.name || user?.tenant?.name || PRODUCT_NAME}
-                    </p>
-                  </div>
-
-                  {/* GSTIN */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Company GSTIN</span>
-                    <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
-                      {companyProfile?.gstin || (user?.tenant as any)?.gstin || 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* PAN */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Company PAN</span>
-                    <p className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
-                      {companyProfile?.pan || (user?.tenant as any)?.pan || 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* Settlement Bank */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Settlement Bank</span>
-                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {companyProfile?.bankName || (user?.tenant as any)?.bankName || 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* Account Number */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Account Number</span>
-                    <p className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {(companyProfile?.bankAccountNumber || (user?.tenant as any)?.bankAccountNumber)
-                        ? `••••${String(companyProfile?.bankAccountNumber || (user?.tenant as any)?.bankAccountNumber).slice(-4)}`
-                        : 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* IFSC Code */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">IFSC Code</span>
-                    <p className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {companyProfile?.bankIfsc || (user?.tenant as any)?.bankIfsc || 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* Official Billing Email */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 sm:col-span-2">
-                    <span className="text-slate-500 dark:text-slate-400">Official Billing Email</span>
-                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {companyProfile?.email || (user?.tenant as any)?.email || user?.email || 'Not configured'}
-                    </p>
-                  </div>
-
-                  {/* Registered City & State */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-slate-500 dark:text-slate-400">Registered Location</span>
-                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {[companyProfile?.city || (user?.tenant as any)?.city, companyProfile?.state || (user?.tenant as any)?.state].filter(Boolean).join(', ') || 'Not configured'}
-                    </p>
                   </div>
                 </div>
               </div>

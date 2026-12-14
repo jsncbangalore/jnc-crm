@@ -59,7 +59,7 @@ export default function ActivityAnalyticsPage() {
   const recentActivities = data?.recentActivities || [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       <AnalyticsHeader
         title="Activity & Sales Productivity Analytics"
         subtitle="Daily outreach execution, follow-up adherence rates, channel distribution, and overdue task resolution"

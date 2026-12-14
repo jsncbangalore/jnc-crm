@@ -16,7 +16,7 @@ import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCa
 import TableSearch, { matchesSearch } from '../components/common/TableSearch';
 import PersonFolder from './daily/PersonFolder';
 import {
-  Person, WorkEntry, Draft, EMPTY_DRAFT, ENTRY_STATUS, roleLabel, indiaToday, shiftDay, showDay, showLongDay, monthOf, daysInMonth,
+  Person, WorkEntry, MANAGER_ROLES, SEE_EVERYONE, canSeeWork, rankOf, Draft, EMPTY_DRAFT, ENTRY_STATUS, roleLabel, indiaToday, shiftDay, showDay, showLongDay, monthOf, daysInMonth,
   shiftMonth, showMonth, leadingBlanks, WEEKDAYS, fmtHours, apiMessage, draftProblem, draftToPayload,
 } from './daily/dailyHelpers';
 
@@ -62,7 +62,6 @@ const PROJECT_STATUS_COLORS: Record<string, string> = {
 
 // Same role groups as the server (apps/api/src/activities/activities.service.ts)
 const PLATFORM_ROLES = ['platform_super_admin', 'platform_admin'];
-const MANAGER_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager', 'developer_lead'];
 const PROJECT_EDIT_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager'];
 const PROJECT_DELETE_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator'];
 
@@ -76,6 +75,7 @@ export default function DailyActivitiesPage() {
 
   const role = normalizeRole(user?.role);
   const isManager = MANAGER_ROLES.includes(role);
+  const seesEveryone = SEE_EVERYONE.includes(role);
   const canEditProjects = PROJECT_EDIT_ROLES.includes(role) && canCreateEdit('daily_activities');
   const canDeleteProjects = PROJECT_DELETE_ROLES.includes(role) && canDelete('daily_activities');
   const canAssign = isManager && canCreateEdit('daily_activities');
@@ -201,7 +201,7 @@ export default function DailyActivitiesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isManager, accessUsers]);
 
-  /** Hours entered today per person (managers see everyone, others only themselves). */
+  /** Hours entered today per person (managers see the people below them, others only themselves). */
   const fetchTodayByUser = async () => {
     try {
       const res = await activitiesApi.listEntries({ from: today, to: today });
@@ -267,12 +267,12 @@ export default function DailyActivitiesPage() {
     setTab('people');
   };
 
-  // Managers see everyone's folder (their own first); everyone else sees only their own
+  // Your own folder first, then the people below you from the highest role to the lowest (the server sends only those)
   const people: Person[] = useMemo(() => {
     if (!isManager) return me ? [me] : [];
     const list = [...(accessUsers || [])];
     if (me && !list.some((u) => u.id === me.id)) list.push(me);
-    return list.sort((a, b) => Number(b.id === user?.id) - Number(a.id === user?.id) || (a.name || '').localeCompare(b.name || ''));
+    return list.sort((a, b) => Number(b.id === user?.id) - Number(a.id === user?.id) || rankOf(b.role) - rankOf(a.role) || (a.name || '').localeCompare(b.name || ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isManager, accessUsers, user?.id]);
   const shownPeople = people.filter((p) => matchesSearch({ name: p.name, email: p.email, code: p.employeeCode, role: roleLabel(p.role) }, peopleSearch));
@@ -553,9 +553,9 @@ export default function DailyActivitiesPage() {
     const assigned = new Set((selectedProject?.assignments || []).map((a) => a.userId));
     const byId = new Map<string, { userId: string; user: Person; assigned: boolean }>();
     for (const u of accessUsers || []) byId.set(u.id, { userId: u.id, user: u, assigned: assigned.has(u.id) });
-    for (const a of selectedProject?.assignments || []) if (a.user && !byId.has(a.userId)) byId.set(a.userId, { userId: a.userId, user: a.user, assigned: true });
+    for (const a of selectedProject?.assignments || []) if (a.user && canSeeWork(user, a.user) && !byId.has(a.userId)) byId.set(a.userId, { userId: a.userId, user: a.user, assigned: true });
     return Array.from(byId.values()).sort((a, b) => Number(b.assigned) - Number(a.assigned) || (a.user.name || '').localeCompare(b.user.name || ''));
-  }, [accessUsers, selectedProject]);
+  }, [accessUsers, selectedProject, user]);
   const todayIds = selectedProject?.todayEnteredUserIds || [];
   const hoursByUser = useMemo(() => {
     const out: Record<string, number> = {};
@@ -677,7 +677,9 @@ export default function DailyActivitiesPage() {
                 ? 'Press a date to see its work. Enter your own work for today at the bottom.'
                 : tab === 'people'
                 ? isManager
-                  ? 'Every person has a folder. Open one to see their work by date.'
+                  ? seesEveryone
+                    ? 'Every person has a folder. Open one to see their work by date.'
+                    : 'Your folder and the folders of the people below you. Open one to see the work by date.'
                   : 'Open your folder to enter your work for today.'
                 : 'Project folders: work entered for each project.'}
             </p>
@@ -792,7 +794,8 @@ export default function DailyActivitiesPage() {
               )}
               {shownProjects.map((p) => {
                 const memberCount = p.assignments?.length || 0;
-                const entered = (p.todayEnteredUserIds || []).length;
+                const seen = (p.assignments || []).filter((a) => a.user && canSeeWork(user, a.user)).length;
+                const entered = (p.assignments || []).filter((a) => (p.todayEnteredUserIds || []).includes(a.userId)).length;
                 return (
                   <motion.div
                     key={p.id}
@@ -821,7 +824,7 @@ export default function DailyActivitiesPage() {
                               return (
                                 <span
                                   key={a.id}
-                                  title={done ? 'Entered today' : 'Not entered today'}
+                                  title={a.user && canSeeWork(user, a.user) ? (done ? 'Entered today' : 'Not entered today') : undefined}
                                   className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md font-medium ${
                                     done
                                       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
@@ -841,8 +844,8 @@ export default function DailyActivitiesPage() {
 
                       <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#2A3042] text-[10px] text-slate-400">
                         {isManager ? (
-                          <span className={`font-bold ${memberCount > 0 && entered >= memberCount ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-                            Today: {entered} of {memberCount} entered
+                          <span className={`font-bold ${seen > 0 && entered >= seen ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+                            Today: {entered} of {seen} entered
                           </span>
                         ) : (p.todayEnteredUserIds || []).includes(user?.id || '') ? (
                           <span className="font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1"><Check size={11} /> You entered today</span>
@@ -962,7 +965,7 @@ export default function DailyActivitiesPage() {
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     <h3 className="text-sm font-black text-slate-950 dark:text-white flex items-center gap-2">
-                      <Users size={15} className="text-crm-blue" /> Team ({projectMembers.length}) · everyone with Daily Activities access
+                      <Users size={15} className="text-crm-blue" /> Team ({projectMembers.length}){seesEveryone ? ' · everyone with Daily Activities access' : ' · you and the people below you'}
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {projectMembers.filter((m) => m.assigned).length} in this project · today {projectMembers.filter((m) => todayIds.includes(m.userId)).length} entered · press a name to see only their work

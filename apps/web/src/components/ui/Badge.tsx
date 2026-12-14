@@ -32,5 +32,7 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
     delivered:  'badge-delivered',
     cancelled:  'badge-cancelled',
   };
-  return <span className={`${map[status] || 'badge'} whitespace-nowrap`}>{status.charAt(0).toUpperCase() + status.slice(1)}</span>;
+  // Older and imported orders can have other words, such as in_production or ready_for_dispatch
+  const text = String(status).replace(/_/g, ' ');
+  return <span className={`${map[status] || 'badge-processing'} whitespace-nowrap`}>{text.charAt(0).toUpperCase() + text.slice(1)}</span>;
 }

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { visibleWorkUserIds } from '../activities/work-visibility';
 import { ScopedUser, ScopingService } from '../auth/scoping.service';
 import { AuditService } from '../audit/audit.service';
 import { getEffectivePermissionsForUser } from '../auth/effective-page-access';
@@ -173,7 +174,9 @@ export class ProjectsService {
     const people = await this.prisma.user.findMany({ where: { id: { in: byPerson.map((b) => b.userId) } }, select: person.select });
     const { assignments, budget, _count, ...rest } = project;
     const seeAll = is(user, SEE_PROJECTS);
-    const ids = [...new Set(byPerson.map((b) => b.userId))].filter((u) => seeAll || u === user.id);
+    const visible = await visibleWorkUserIds(this.prisma, tenantId, user);
+    const mayList = (userId: string) => !visible || visible.includes(userId);
+    const ids = [...new Set(byPerson.map((b) => b.userId))].filter(mayList);
     const hoursOf = (userId: string, chargeable?: boolean) =>
       byPerson.filter((b) => b.userId === userId && (chargeable === undefined || b.chargeable === chargeable)).reduce((s, b) => s + (b._sum.hours || 0), 0);
     return {
@@ -183,7 +186,7 @@ export class ProjectsService {
       budget: seeAll ? budget : null,
       members: assignments.map((a) => a.user),
       // Others' work stays private between staff, as in Daily Activities
-      entries: seeAll ? entries : entries.filter((e) => e.user.id === user.id),
+      entries: entries.filter((e) => mayList(e.user.id)),
       hoursByPerson: ids.map((u) => ({ user: people.find((p) => p.id === u), hours: hoursOf(u), chargeable: hoursOf(u, true) })).sort((a, b) => b.hours - a.hours),
       documents,
       can: { edit: is(user, EDITORS), remove: is(user, ADMINS), seeAll, team: is(user, SEE_ALL), billing: is(user, BILLING), money: is(user, MONEY) },

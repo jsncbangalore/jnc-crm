@@ -33,8 +33,13 @@ export interface ColumnDef<T> {
    * 'p3': Visible by default on screens >= 1536px (hidden under 1536px unless explicitly checked)
    */
   priority?: 'p1' | 'p2' | 'p3';
-  width?: string; // Percentage or CSS width (e.g., '14%')
-  minWidth?: string; // CSS min-width (e.g., '120px')
+  /**
+   * Long text such as a name: takes the space that is left and is shortened with "…".
+   * Every other column is as wide as its longest value, so numbers, amounts and statuses are never cut.
+   */
+  grow?: boolean;
+  width?: string; // For a `grow` column: its share of the space that is left (e.g., '26%')
+  minWidth?: string; // For a `grow` column: CSS min-width (e.g., '120px')
   maxWidth?: string;
   align?: 'left' | 'center' | 'right';
   isMoney?: boolean;
@@ -46,6 +51,9 @@ export interface ColumnDef<T> {
   className?: string;
   headerClassName?: string;
 }
+
+const growStyle = <T,>(col: ColumnDef<T>): React.CSSProperties | undefined =>
+  col.grow ? { width: col.width, minWidth: col.minWidth || '110px', maxWidth: 0 } : undefined;
 
 export type RowDensity = 'compact' | 'comfortable' | 'spacious';
 
@@ -429,27 +437,13 @@ export function DataTable<T extends Record<string, any>>({
         </div>
       </div>
 
-      {/* Main Table Container: fixed layout, sticky header, sticky first and last columns */}
-      <div className="w-full min-w-0 overflow-x-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#181B26] shadow-sm">
+      {/* Main table: columns fit their content; on a narrow screen it scrolls sideways and the first and last columns stay */}
+      <div className="w-full min-w-0 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#181B26] shadow-sm">
         <table
           ref={tableRef}
-          className={`w-full table-fixed border-collapse ${tableClassName}`}
+          className={`w-full border-collapse ${tableClassName}`}
           style={{ width: '100%', minWidth: '100%' }}
         >
-          {/* Colgroup defining responsive fixed column widths */}
-          <colgroup>
-            {activeColumns.map((col) => (
-              <col
-                key={col.id}
-                style={{
-                  width: col.width || undefined,
-                  minWidth: col.minWidth || undefined,
-                  maxWidth: col.maxWidth || undefined,
-                }}
-              />
-            ))}
-          </colgroup>
-
           <thead className="bg-slate-50/90 dark:bg-[#131620] border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider sticky top-0 z-20 backdrop-blur-sm">
             <tr>
               {activeColumns.map((col, idx) => {
@@ -477,6 +471,7 @@ export function DataTable<T extends Record<string, any>>({
                     key={col.id}
                     scope="col"
                     onClick={() => handleSort(col.id, col)}
+                    style={growStyle(col)}
                     className={`${headerPadding} ${alignClass} ${stickyClasses} ${col.headerClassName || ''} ${
                       col.sortable ? 'cursor-pointer select-none hover:text-slate-900 dark:hover:text-white' : ''
                     } transition-colors`}
@@ -590,9 +585,10 @@ export function DataTable<T extends Record<string, any>>({
                       <td
                         key={col.id}
                         title={cellTitle}
+                        style={growStyle(col)}
                         className={`${cellPadding} ${alignClass} ${moneyClass} ${stickyClasses} ${col.className || ''}`}
                       >
-                        <div className="w-full truncate">
+                        <div className={col.grow ? 'w-full truncate' : 'whitespace-nowrap'}>
                           {renderedContent}
                         </div>
                       </td>

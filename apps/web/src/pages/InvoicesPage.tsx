@@ -195,6 +195,16 @@ function InvoiceRowActions({
   );
 }
 
+const DOC_TABS = [
+  { id: 'all', label: 'All Documents' },
+  { id: 'tax_invoice', label: 'Tax Invoices' },
+  { id: 'sez_invoice', label: 'SEZ / LUT (0%)' },
+  { id: 'proforma_invoice', label: 'Proforma' },
+  { id: 'delivery_challan', label: 'Delivery Challans' },
+  { id: 'credit_note', label: 'Credit Notes' },
+  { id: 'purchase_order', label: 'Purchase Orders' },
+];
+
 export default function InvoicesPage() {
   const { user } = useAuth();
   const canAdmin =
@@ -600,18 +610,10 @@ export default function InvoicesPage() {
       </div>
 
       {/* ─── FILTERS & SEARCH BAR ────────────────────────────────────── */}
-      <div className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-sm max-w-full min-w-0">
-        {/* Document Type Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full max-w-full min-w-0 pb-1 md:pb-0 scrollbar-none">
-          {[
-            { id: 'all', label: 'All Documents' },
-            { id: 'tax_invoice', label: 'Tax Invoices' },
-            { id: 'sez_invoice', label: 'SEZ / LUT (0%)' },
-            { id: 'proforma_invoice', label: 'Proforma' },
-            { id: 'delivery_challan', label: 'Delivery Challans' },
-            { id: 'credit_note', label: 'Credit Notes' },
-            { id: 'purchase_order', label: 'Purchase Orders' },
-          ].map((tab) => (
+      <div className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] flex flex-wrap items-center justify-between gap-3 shadow-sm max-w-full min-w-0">
+        {/* Document Type Tabs: they wrap instead of scrolling; the search goes below when both do not fit on one line */}
+        <div className="hidden min-w-0 flex-wrap items-center gap-1.5 sm:flex">
+          {DOC_TABS.map((tab) => (
             <button type="button"
               key={tab.id}
               onClick={() => setDocTypeFilter(tab.id)}
@@ -627,8 +629,17 @@ export default function InvoicesPage() {
         </div>
 
         {/* Search & Status Filters */}
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <div className="relative flex-1 md:w-64">
+        <div className="grid min-w-full flex-1 grid-cols-2 items-center gap-2 sm:flex sm:min-w-[340px] 2xl:max-w-md">
+          {/* Phone: one list in place of the tabs, so the box stays short */}
+          <select
+            className="input py-2 text-xs font-bold sm:hidden"
+            aria-label="Document type"
+            value={docTypeFilter}
+            onChange={(e) => setDocTypeFilter(e.target.value)}
+          >
+            {DOC_TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+          </select>
+          <div className="relative order-last col-span-2 sm:order-none sm:flex-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
@@ -640,7 +651,7 @@ export default function InvoicesPage() {
           </div>
 
           <select
-            className="input py-1.5 text-xs w-28"
+            className="input py-2 text-xs sm:w-28 sm:py-1.5"
             aria-label="Filter documents by payment status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -687,7 +698,8 @@ export default function InvoicesPage() {
           {
             id: 'customer',
             header: 'Customer',
-            width: '26%',
+            grow: true,
+            width: '40%',
             minWidth: '180px',
             priority: 'p1',
             sortable: true,

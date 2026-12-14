@@ -52,7 +52,7 @@ export default function ReceivablesAnalyticsPage() {
   const totalAR = summary.totalReceivable || 1;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       <AnalyticsHeader
         title="Accounts Receivable (AR) & Aging Analytics"
         subtitle="Outstanding balance aging buckets, Days Sales Outstanding (DSO), debtor concentration, and cash flow forecast"

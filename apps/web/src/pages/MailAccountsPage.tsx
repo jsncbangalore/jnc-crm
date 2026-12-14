@@ -281,7 +281,7 @@ export default function MailAccountsPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="space-y-6">
       {/* ─── HEADER ──────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#2A3042]">
         <div className="flex items-center gap-3">
@@ -354,7 +354,7 @@ export default function MailAccountsPage() {
             <p className="text-xs text-slate-500 font-medium">Loading configured mail accounts...</p>
           </div>
         ) : accounts.length === 0 ? (
-          <div className="card text-center py-16 space-y-4 max-w-lg mx-auto">
+          <div className="card text-center py-16 space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-crm-blue/10 text-crm-blue flex items-center justify-center mx-auto">
               <Mail size={28} />
             </div>

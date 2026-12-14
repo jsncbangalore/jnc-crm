@@ -12,6 +12,7 @@ import { sanitizeHtml } from '../common/html-sanitize.util';
 import { normalizeRole, canAccessPage } from '../common/roles-permissions';
 import { getEffectivePermissionsForUser } from '../auth/effective-page-access';
 import { ProjectsService } from '../projects/projects.service';
+import { MANAGER_ROLES, canSeeWork, visibleWorkUserIds } from './work-visibility';
 
 /** Calendar day in India (Asia/Kolkata) as YYYY-MM-DD. The server runs in UTC, so never use new Date() parts directly. */
 export function indiaToday(now: Date = new Date()): string {
@@ -36,7 +37,6 @@ const MAX_HOURS_PER_DAY = 24;
 
 // Canonical roles (see common/roles-permissions). Old names (admin, sub_admin, ...) are mapped by normalizeRole.
 const PLATFORM_ROLES = ['platform_super_admin', 'platform_admin'];
-const MANAGER_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager', 'developer_lead'];
 const PROJECT_EDIT_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator', 'project_manager'];
 const PROJECT_DELETE_ROLES = [...PLATFORM_ROLES, 'administrator', 'sub_administrator'];
 
@@ -89,11 +89,12 @@ export class ActivitiesService {
       },
     });
 
-    // Who has entered something today, per project (for "Today: X of Y entered")
+    // Who has entered something today, per project (for "Today: X of Y entered"), only for people this person may see
+    const visible = await visibleWorkUserIds(this.prisma, tenantId, user);
     const todayRows = projects.length
       ? await this.prisma.dailyWorkEntry.groupBy({
           by: ['projectId', 'userId'],
-          where: { tenantId, workDate: today, projectId: { in: projects.map((p) => p.id) } },
+          where: { tenantId, workDate: today, projectId: { in: projects.map((p) => p.id) }, ...(visible ? { userId: { in: visible } } : {}) },
         })
       : [];
     const enteredByProject = new Map<string, string[]>();
@@ -128,7 +129,7 @@ export class ActivitiesService {
 
   // ─── Member Assignment ───────────────────────────────────────────────────────
 
-  /** Every active user of the company who can open the Daily Activities page. */
+  /** Active users who can open the Daily Activities page: yourself and the people whose work you may see. */
   async getAssignableUsers(user: ScopedUser) {
     this.requireRole(user, MANAGER_ROLES, 'Only Admins, Project Managers and Dev Leads can assign members.');
     const tenantId = requireTenantId(user);
@@ -138,7 +139,7 @@ export class ActivitiesService {
       orderBy: { name: 'asc' },
     });
     const withAccess = await Promise.all(
-      users.map(async (u) => {
+      users.filter((u) => canSeeWork(user, u)).map(async (u) => {
         try {
           const access = await getEffectivePermissionsForUser(this.prisma, { id: u.id, role: u.role, tenantId });
           return canAccessPage(access, 'daily_activities', 'view') ? u : null;
@@ -155,15 +156,18 @@ export class ActivitiesService {
     await this.findProjectOrFail(projectId, user);
     const tenantId = requireTenantId(user);
 
-    const validUsers = memberIds?.length
+    // You only add or remove people you can see. Anyone above you who is in the project stays in it.
+    const visible = await visibleWorkUserIds(this.prisma, tenantId, user);
+    const wanted = (memberIds || []).filter((id) => !visible || visible.includes(id));
+    const validUsers = wanted.length
       ? await this.prisma.user.findMany({
-          where: { id: { in: memberIds }, tenantId, deletedAt: null },
+          where: { id: { in: wanted }, tenantId, deletedAt: null },
           select: { id: true },
         })
       : [];
 
     await this.prisma.$transaction([
-      this.prisma.projectAssignment.deleteMany({ where: { projectId } }),
+      this.prisma.projectAssignment.deleteMany({ where: { projectId, ...(visible ? { userId: { in: visible } } : {}) } }),
       ...(validUsers.length
         ? [
             this.prisma.projectAssignment.createMany({
@@ -196,9 +200,13 @@ export class ActivitiesService {
       if (!isActivitiesManager(user)) await this.requireProjectMember(user, project);
     }
 
-    // Members only ever see their own rows; managers can see everyone's (optionally one person)
+    // Your own rows and those of the people below you (optionally one person); never of anyone above you
     const onlyMine = !isActivitiesManager(user) || q.mine === 'true';
-    const userId = onlyMine ? user.id : q.userId || undefined;
+    const visible = onlyMine ? [user.id] : await visibleWorkUserIds(this.prisma, tenantId, user);
+    if (!onlyMine && q.userId && visible && !visible.includes(q.userId)) {
+      throw new ForbiddenException('You can only see your own work and the work of people below you.');
+    }
+    const userId = onlyMine ? user.id : q.userId || (visible ? { in: visible } : undefined);
 
     const entries = await this.prisma.dailyWorkEntry.findMany({
       where: {
@@ -279,11 +287,11 @@ export class ActivitiesService {
 
   async listLogs(user: ScopedUser, projectId: string) {
     const project = await this.findProjectOrFail(projectId, user);
-    const manager = isActivitiesManager(user);
-    if (!manager) await this.requireProjectMember(user, project);
+    if (!isActivitiesManager(user)) await this.requireProjectMember(user, project);
+    const visible = await visibleWorkUserIds(this.prisma, project.tenantId, user);
 
     return this.prisma.projectDailyLog.findMany({
-      where: { projectId, ...(manager ? {} : { uploadedById: user.id }) },
+      where: { projectId, ...(visible ? { uploadedById: { in: visible } } : {}) },
       orderBy: { logDate: 'desc' },
       include: { uploadedBy: { select: userSelect } },
     });

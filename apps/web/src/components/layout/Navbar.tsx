@@ -12,6 +12,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import {
+  ArrowLeft,
   LayoutDashboard, Users, ShoppingCart, Package, Truck, LogOut,
   FileText, Bell, ShieldCheck, X,
   Receipt, Sun, Moon, ClipboardList, Search, Plus,
@@ -23,7 +24,8 @@ import CreateQuotationModal from '../quotations/CreateQuotationModal';
 import DropdownPortal from '../common/DropdownPortal';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { PROJECTS_ON } from '../../utils/business';
-import { useNavModel } from '../../hooks/useNavModel';
+import { canSeeWork } from '../../pages/daily/dailyHelpers';
+import { BEFORE_SETTINGS_KEY, useNavModel } from '../../hooks/useNavModel';
 import { LAYERS } from '../../constants/layers';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
@@ -48,7 +50,7 @@ export default function Navbar() {
   } = useAllowedPages();
 
   const isPlatformOwner = isPlatform;
-  const { pageTitle } = useNavModel();
+  const { pageTitle, inSettings } = useNavModel();
 
   // Dropdown states
   const [profileOpen, setProfileOpen] = useState(false);
@@ -271,7 +273,7 @@ export default function Navbar() {
             }
             for (const a of p?.assignments || []) {
               const u = a?.user;
-              if (!u || seenMembers.has(u.id)) continue;
+              if (!u || seenMembers.has(u.id) || !canSeeWork(user, u)) continue;
               const hay = `${u.name || ''} ${u.email || ''} ${u.employeeCode || ''}`.toLowerCase();
               if (hay.includes(needle)) {
                 seenMembers.add(u.id);
@@ -339,7 +341,7 @@ export default function Navbar() {
       <div className="relative h-14 px-3 sm:px-4 md:px-5 flex items-center justify-between gap-2 sm:gap-4">
         
         {/* Left: phone shows the logo + page title; tablet/desktop show the page title (the logo is in the side menu) */}
-        <div className="flex items-center gap-2.5 min-w-0 shrink md:w-48 lg:w-56">
+        <div className={`flex items-center gap-2.5 min-w-0 shrink ${inSettings ? 'md:shrink-0' : 'md:w-48 lg:w-56'}`}>
           <NavLink
             to={isPlatformOwner ? '/platform/companies' : (hasPage('dashboard') ? '/dashboard' : homePageRoute)}
             className="md:hidden shrink-0"
@@ -347,6 +349,19 @@ export default function Navbar() {
           >
             <BrandLogo size={30} variant="icon" />
           </NavLink>
+          {inSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                let to = '';
+                try { to = sessionStorage.getItem(BEFORE_SETTINGS_KEY) || ''; } catch { /* ignore */ }
+                navigate(to || (isPlatformOwner ? '/platform/companies' : hasPage('dashboard') ? '/dashboard' : homePageRoute));
+              }}
+              className="hidden md:inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-[#2A3042] dark:text-slate-200 dark:hover:bg-white/5"
+            >
+              <ArrowLeft size={16} aria-hidden="true" /> Back to CRM
+            </button>
+          )}
           <h1 className="text-[15px] md:text-base font-black text-slate-900 dark:text-white tracking-tight truncate" data-testid="page-title">
             {pageTitle || PRODUCT_NAME}
           </h1>

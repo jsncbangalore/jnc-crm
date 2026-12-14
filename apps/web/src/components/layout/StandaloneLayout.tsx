@@ -313,7 +313,7 @@ export default function StandaloneLayout({ children }: { children?: React.ReactN
 
       {/* Main Content Area */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
-        <div className="p-3 sm:p-5 lg:p-6 max-w-[1700px] mx-auto w-full min-w-0 overflow-x-hidden">
+        <div className="p-3 sm:p-5 lg:p-6 w-full min-w-0 overflow-x-hidden">
           {children || <Outlet />}
         </div>
       </main>

@@ -39,9 +39,10 @@ export default function SideNav() {
     });
   };
 
+  // Every row and heading shares the height of the menu: on a short window they move closer, so nothing is cut off
   const linkClass = (active: boolean, labels: boolean) =>
     `group flex items-center gap-3 rounded-xl text-[13px] font-semibold transition-colors ${
-      labels ? 'px-3 py-2' : 'justify-center w-11 h-11 mx-auto'
+      labels ? 'px-3 basis-9 min-h-[26px]' : 'justify-center w-11 mx-auto basis-11 min-h-[30px]'
     } ${
       active
         ? 'bg-crm-blue/10 dark:bg-crm-blue/20 text-crm-blue dark:text-white'
@@ -61,20 +62,20 @@ export default function SideNav() {
 
   const renderMenu = (labels: boolean, onClick?: () => void) => (
     <>
-      <nav aria-label="Main menu" className={`flex-1 overflow-y-auto overflow-x-hidden py-3 ${labels ? 'px-3' : 'px-2'} space-y-4 scrollbar-thin`}>
+      <nav aria-label="Main menu" className={`flex flex-1 min-h-0 flex-col gap-0.5 overflow-y-auto overflow-x-hidden py-2 ${labels ? 'px-3' : 'px-2'} scrollbar-thin`}>
         {groups.map((g, gi) => (
-          <div key={g.title || `g${gi}`} className="space-y-1">
+          <React.Fragment key={g.title || `g${gi}`}>
             {g.title &&
               (labels ? (
-                <p className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">{g.title}</p>
+                <p className="flex min-h-[18px] basis-8 items-end px-3 pb-0.5 text-[10px] leading-none font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">{g.title}</p>
               ) : (
-                <div className="mx-3 border-t border-slate-200 dark:border-[#2A3042]" aria-hidden="true" />
+                <div className="mx-3 my-1 shrink-0 border-t border-slate-200 dark:border-[#2A3042]" aria-hidden="true" />
               ))}
             {g.items.map((item) => renderItem(item, labels, onClick))}
-          </div>
+          </React.Fragment>
         ))}
       </nav>
-      <div className={`border-t border-slate-200 dark:border-[#2A3042] py-3 ${labels ? 'px-3' : 'px-2'} space-y-1`}>
+      <div className={`border-t border-slate-200 dark:border-[#2A3042] flex shrink-0 flex-col py-2 ${labels ? 'px-3' : 'px-2'}`}>
         <NavLink to="/settings" onClick={onClick} title={labels ? undefined : 'Settings'} aria-label="Settings" className={linkClass(inSettings, labels)}>
           <Settings size={18} className={`shrink-0 ${inSettings ? 'text-crm-blue' : 'opacity-80'}`} />
           {labels && <span>Settings</span>}

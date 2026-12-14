@@ -20,6 +20,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useAuth, CompanyChoice } from '../../contexts/AuthContext';
+import InstallAppButton from '../common/InstallAppButton';
 import { getRoleRedirectPath } from '../../utils/roles';
 import { authApi, platformAuthApi, subscribeColdStart, getApiErrorMessage, getApiBaseUrl } from '../../services/api';
 import { checkApiCompatibility } from '../../utils/versionCheck';
@@ -957,6 +958,12 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
           <Link to="/get-started" className="font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
             Start a 7-day free trial
           </Link>
+        </div>
+      )}
+
+      {!isPlatform && (
+        <div className="flex justify-center md:hidden">
+          <InstallAppButton className="inline-flex h-11 items-center gap-2 rounded-[10px] border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200" />
         </div>
       )}
 

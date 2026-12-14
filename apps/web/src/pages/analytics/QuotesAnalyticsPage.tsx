@@ -50,7 +50,7 @@ export default function QuotesAnalyticsPage() {
   const recentQuotes = data?.recentQuotes || [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       <AnalyticsHeader
         title="Active Quotes & Pipeline Analytics"
         subtitle="Forecasted pipeline value, probability-weighted revenue, deal size averages, and quote conversion rates"

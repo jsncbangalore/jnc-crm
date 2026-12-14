@@ -83,6 +83,9 @@ const DEFAULT_PHONE_PRIORITY = ['leads', 'quotations', 'orders', 'invoices', 'in
 /** Paths that are shown inside the Settings page */
 export const SETTINGS_PATHS = ['/settings', '/account', '/users', '/settings/branding', '/settings/mail', '/audit-logs'];
 
+/** The CRM page that was open before Settings: "Back to CRM" returns there */
+export const BEFORE_SETTINGS_KEY = 'crm_before_settings';
+
 const isActivePath = (pathname: string, item: NavLinkItem) =>
   [item.to, ...(item.match || [])].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 

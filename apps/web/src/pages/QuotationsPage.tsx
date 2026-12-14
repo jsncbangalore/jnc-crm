@@ -479,7 +479,8 @@ export default function QuotationsPage() {
           {
             id: 'client',
             header: 'Client',
-            width: '26%',
+            grow: true,
+            width: '40%',
             minWidth: '180px',
             priority: 'p1',
             sortable: true,

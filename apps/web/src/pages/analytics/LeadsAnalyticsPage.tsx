@@ -76,7 +76,7 @@ export default function LeadsAnalyticsPage() {
   const recentLeads = data?.recentLeads || [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       <AnalyticsHeader
         title="Total Leads Analytics"
         subtitle="Real-time lead acquisition velocity, source attribution, conversion rates, and pipeline quality"
@@ -173,7 +173,7 @@ export default function LeadsAnalyticsPage() {
                 <p className="text-xs text-slate-500">Daily number of captured inquiries across all integrated channels</p>
               </div>
 
-              <div className="h-64 w-full">
+              <div className="h-64 w-full lg:h-[clamp(16rem,calc(100vh-27rem),40rem)]">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={trend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <defs>
@@ -201,13 +201,13 @@ export default function LeadsAnalyticsPage() {
             </div>
 
             {/* Stage Conversion Funnel */}
-            <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+            <div className="flex flex-col gap-4 p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 shadow-xs">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">Funnel Stage Distribution</h2>
                 <p className="text-xs text-slate-500">Progression from discovery to deal conversion</p>
               </div>
 
-              <div className="space-y-3 pt-2">
+              <div className="flex flex-1 flex-col justify-between gap-3 pt-2">
                 {[
                   { stage: 'New', count: statusDist.new || 0, color: 'bg-blue-500' },
                   { stage: 'Contacted', count: statusDist.contacted || 0, color: 'bg-indigo-500' },

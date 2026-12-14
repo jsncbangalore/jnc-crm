@@ -5,13 +5,13 @@ import { useNavModel, SettingsSection } from '../../hooks/useNavModel';
 import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
 
 /**
- * One Settings place inside the normal app layout.
+ * One Settings place, as a page of its own: AppLayout hides the main menu here and the top bar shows "Back to CRM".
  * - Desktop: list of sections on the left, the chosen section on the right.
  * - Phone and tablet: the list (at /settings) → tap a section → it opens full width with a "← Settings" back link.
  * Desktop: the arrow at the top of the list hides it to icons only (and shows it again); the choice is remembered.
  * Each person only sees the sections their role allows. Old addresses (/users, /account …) still work.
  */
-const MINI_KEY = 'crm_settings_list_mini';
+const MINI_KEY = 'crm_settings_list_small'; // new name: the list starts open now that the main menu is hidden here
 
 export default function SettingsLayout() {
   const { settingsSections, isActive } = useNavModel();
@@ -79,7 +79,7 @@ export default function SettingsLayout() {
   return (
     <div className="lg:flex lg:gap-6 lg:items-start" data-testid="settings-layout">
       {/* Section list: always on desktop; on phone/tablet only at /settings */}
-      <aside className={`${atIndex ? 'block' : 'hidden'} lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'} lg:transition-[width] shrink-0 lg:sticky lg:top-20`}>
+      <aside className={`${atIndex ? 'block' : 'hidden'} lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'} lg:transition-[width] shrink-0 lg:sticky lg:top-0`}>
         <h2 className="lg:hidden flex items-center gap-2 text-xl font-black text-slate-950 dark:text-white mb-3">
           <Settings size={20} className="text-crm-blue" /> Settings
         </h2>

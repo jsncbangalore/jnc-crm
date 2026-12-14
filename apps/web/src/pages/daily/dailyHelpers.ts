@@ -1,8 +1,21 @@
 // Shared helpers for the Daily Activities page (project folders and person folders).
 import { format } from 'date-fns';
-import { normalizeRole } from '../../config/roles-permissions';
+import { ROLE_RANKS, normalizeRole } from '../../config/roles-permissions';
 
 export type Person = { id: string; name: string; employeeCode: string; role: string; email?: string };
+
+// Who may see whose daily work; the server decides with the same rule (apps/api/src/activities/work-visibility.ts)
+export const SEE_EVERYONE = ['platform_super_admin', 'platform_admin', 'administrator'];
+export const MANAGER_ROLES = [...SEE_EVERYONE, 'sub_administrator', 'project_manager', 'developer_lead'];
+export const rankOf = (role?: string | null) => ROLE_RANKS[normalizeRole(role)] || 0;
+
+/** Yourself always; administrators everyone; other managers only the roles below them */
+export const canSeeWork = (viewer: { id: string; role?: string | null } | null | undefined, person: { id: string; role?: string | null }) => {
+  if (!viewer) return false;
+  if (viewer.id === person.id) return true;
+  const role = normalizeRole(viewer.role);
+  return SEE_EVERYONE.includes(role) || (MANAGER_ROLES.includes(role) && rankOf(person.role) < rankOf(role));
+};
 
 export type WorkEntry = {
   id: string;

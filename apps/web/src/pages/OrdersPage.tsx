@@ -316,7 +316,7 @@ export default function OrdersPage() {
         const orderColumns: ColumnDef<Order>[] = [
           {
             id: 'orderNumber',
-            header: 'Order #',
+            header: 'Order',
             width: '10%',
             minWidth: '85px',
             priority: 'p1',
@@ -325,6 +325,7 @@ export default function OrdersPage() {
             sortable: true,
             sortAccessor: (o) => o.orderNumber,
             cell: (order) => (
+              <>
               <button type="button"
                 onClick={() => setExpandedOrderId(expandedOrderId === order.id ? null : order.id)}
                 className="font-mono text-xs text-crm-amber font-bold whitespace-nowrap hover:underline text-left inline-flex items-center gap-1"
@@ -332,13 +333,16 @@ export default function OrdersPage() {
               >
                 {order.orderNumber}
               </button>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">{format(new Date(order.confirmedAt), 'dd MMM yyyy')}</div>
+              </>
             ),
           },
           {
             id: 'customer',
             header: 'Customer',
-            width: '15%',
-            minWidth: '105px',
+            grow: true,
+            width: '30%',
+            minWidth: '145px',
             priority: 'p1',
             sortable: true,
             sortAccessor: (o) => o.customerName,
@@ -369,9 +373,10 @@ export default function OrdersPage() {
           },
           {
             id: 'equipmentItems',
-            header: 'Equipment Items',
-            width: '12%',
-            minWidth: '85px',
+            header: 'Items',
+            grow: true,
+            width: '25%',
+            minWidth: '115px',
             priority: 'p2',
             cell: (order) => (
               <div>
@@ -394,7 +399,7 @@ export default function OrdersPage() {
           },
           {
             id: 'totalAmount',
-            header: 'Taxable & Total',
+            header: 'Total',
             width: '12%',
             minWidth: '85px',
             priority: 'p1',
@@ -495,6 +500,7 @@ export default function OrdersPage() {
             width: '8%',
             minWidth: '65px',
             priority: 'p2',
+            defaultVisible: false, // shown under the order number; Columns brings this one back for sorting
             sortable: true,
             sortAccessor: (o) => new Date(o.confirmedAt).getTime(),
             cell: (order) => (

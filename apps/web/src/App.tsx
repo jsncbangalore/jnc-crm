@@ -34,6 +34,7 @@ import SharedCartPage from './pages/SharedCartPage';
 import DailyActivitiesPage from './pages/DailyActivitiesPage';
 import ProjectsPage from './pages/ProjectsPage';
 import { PROJECTS_ON } from './utils/business';
+import { isInstalledApp } from './utils/installApp';
 import ApprovalPage from './pages/ApprovalPage';
 import LeadsAnalyticsPage from './pages/analytics/LeadsAnalyticsPage';
 import QuotesAnalyticsPage from './pages/analytics/QuotesAnalyticsPage';
@@ -190,9 +191,9 @@ function RootIndexRoute() {
     );
   }
 
-  // Not logged in -> Show Public Index (Marketing / Landing) Page
+  // Not logged in -> Show Public Index (Marketing / Landing) Page; the installed app goes to sign-in instead
   if (!isAuthenticated || !user) {
-    return <LandingPage />;
+    return isInstalledApp() ? <Navigate to="/login" replace /> : <LandingPage />;
   }
 
   // Zero pages granted -> Show standalone NoAccessGranted screen with NO navigation surfaces (Requirement 2)

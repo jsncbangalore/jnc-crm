@@ -15,11 +15,7 @@ import { authApi, auditApi } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { parseClientUserAgent, ParsedClientInfo } from '../utils/browserParser';
 
-export interface AuditLogsPageProps {
-  embedded?: boolean;
-}
-
-export default function AuditLogsPage({ embedded = false }: AuditLogsPageProps) {
+export default function AuditLogsPage() {
   const { user } = useAuth();
 
   // Active view tab
@@ -190,7 +186,7 @@ export default function AuditLogsPage({ embedded = false }: AuditLogsPageProps) 
   };
 
   return (
-    <div className={`space-y-6 ${embedded ? '' : 'p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto'}`}>
+    <div className="space-y-6">
       {/* ═══════════════════════════════════════════════════════════════════════
           PAGE HEADER
           ═══════════════════════════════════════════════════════════════════════ */}
