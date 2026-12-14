@@ -38,6 +38,7 @@ const PRE_MIGRATION_USER_COLUMNS: Record<string, boolean> = {
   phoneVerifiedAt: true,
   isActive: true,
   mustResetPassword: true,
+  onboardingSeenAt: true, // the welcome note reads it right after sign-in
   lastPasswordChangeAt: true,
   photoUrl: true,
   lastLoginAt: true,

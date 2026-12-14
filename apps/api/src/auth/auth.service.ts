@@ -490,6 +490,7 @@ export class AuthService {
           {
             jti,
             matchedIds: tenantMatched.map((u) => u.id),
+            keepSignedIn: Boolean(loginDto.keepSignedIn),
             purpose: 'company_selection',
           },
           { secret: process.env.JWT_SECRET, expiresIn: '5m' },
@@ -648,7 +649,7 @@ export class AuthService {
     }
 
     await this.resetFailedAttempts(lockKey, user.id);
-    return this._buildLoginResponse(user, ipAddress, undefined, false, userAgent, 'company', false, trustedDeviceToken);
+    return this._buildLoginResponse(user, ipAddress, undefined, Boolean(payload.keepSignedIn), userAgent, 'company', false, trustedDeviceToken);
   }
 
   // ─── Platform Login Handler (used by PlatformAuthController) ───────────────
@@ -3974,7 +3975,7 @@ export class AuthService {
     });
 
     // Generate fresh tokens using incremented tokenVersion so the user session stays active without 401 kickout
-    const tokens = this.generateTokens(updatedUser);
+    const tokens = this.generateTokens(updatedUser, undefined, true);
     const tokenHash = crypto.createHash('sha256').update(tokens.refreshToken).digest('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -5389,7 +5390,7 @@ export class AuthService {
       user,
       clientIp,
       undefined,
-      false,
+      true, // same length as the 7 day cookie; the platform portal stays at 8 hours
       userAgent,
       portal,
       true, // bypass2Fa
@@ -6100,7 +6101,21 @@ export class AuthService {
       };
     }
 
-    const tokens = this.generateTokens(user, undefined, false);
+    const tokens = this.generateTokens(user, undefined, true);
+    // Without this row the new token is unknown, and the next visit would sign the person out
+    await this.prisma.refreshSession?.create({
+      data: {
+        userId: user.id,
+        tokenHash: crypto.createHash('sha256').update(tokens.refreshToken).digest('hex'),
+        familyId: tokens.familyId,
+        expiresAt: new Date(Date.now() + (user.role === 'platform_super_admin' ? 8 : 7 * 24) * 60 * 60 * 1000),
+        isRevoked: false,
+        userAgent: userAgent ? userAgent.substring(0, 500) : null,
+        ipAddress: maskIp(clientIp || '127.0.0.1'),
+        lastUsedAt: new Date(),
+        deviceLabel: parseDeviceLabel(userAgent),
+      },
+    });
     const effectivePages = await this.getEffectivePages(user);
     const homePage = await this.getHomePage(user);
 

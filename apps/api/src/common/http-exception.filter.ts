@@ -320,8 +320,12 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
 
     // ─── STRICT PRODUCTION MASKS & GENERIC AUTH RESPONSES ───────────────────
     if (status === HttpStatus.TOO_MANY_REQUESTS || (status as number) === 429) {
+      // The sign-up form acts on these two, such as "a code was already sent": keep their own words
+      const reply = exception instanceof HttpException ? (exception.getResponse() as any) : null;
+      const own = ['RESEND_TOO_SOON', 'TOO_MANY_CODES'].includes(reply?.code) ? reply : null;
       code = 'TOO_MANY_REQUESTS';
-      const existingRetry = response.getHeader('Retry-After') || (exception as any)?.retryAfter || (exception as any)?.timeToBlockExpire;
+      if (own) code = own.code;
+      const existingRetry = own?.retryAfterSeconds || (own && 3600) || response.getHeader('Retry-After') || (exception as any)?.retryAfter || (exception as any)?.timeToBlockExpire;
       let retrySeconds = parseInt(String(existingRetry), 10);
       if (isNaN(retrySeconds) || retrySeconds <= 0) {
         retrySeconds = 900;
@@ -331,7 +335,7 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
       }
       const minutes = Math.max(1, Math.ceil(retrySeconds / 60));
       // Standard 429 rate limit message: Too many attempts. Try again in / Please wait N minutes.
-      message = `Too many attempts. Please wait ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+      message = own ? own.message : `Too many attempts. Please wait ${minutes} minute${minutes === 1 ? '' : 's'}.`;
       field = undefined;
       fieldErrors = [];
     } else if (isProduction) {

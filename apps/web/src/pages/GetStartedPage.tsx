@@ -166,7 +166,7 @@ export default function GetStartedPage() {
       }
       if (data?.code === 'RESEND_TOO_SOON' && moveToCodeStep) {
         // A code was sent a moment ago: let them type it.
-        setResendIn(Number(data.retryAfterSeconds) || 60);
+        setResendIn(Number(data.retryAfter) || 60);
         go('code');
         setNotice(`Enter the code we sent to ${value}.`);
         return;
