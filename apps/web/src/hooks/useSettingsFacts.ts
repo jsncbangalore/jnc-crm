@@ -1,6 +1,6 @@
 /** What is set up and what is still missing, for the Settings overview. Asks the server only for pages this person may open. */
 import { useEffect, useState } from 'react';
-import api, { authApi, bankAccountsApi, brandingApi, flowsApi, mailAccountsApi, usersApi, webhooksApi } from '../services/api';
+import api, { authApi, bankAccountsApi, brandingApi, flowsApi, mailAccountsApi, usersApi, webhooksApi, whatsappApi } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { HIDEABLE_PAGES } from '../utils/business';
 import type { SettingsGroup } from './useSettingsMenu';
@@ -36,8 +36,8 @@ export function useSettingsFacts(groups: SettingsGroup[], on: boolean): Facts | 
     };
     void Promise.all([
       ask('security', () => authApi.getTwoFactorStatus()), ask('details', () => brandingApi.getProfile()), ask('banks', () => bankAccountsApi.getAll()), ask('mail', () => mailAccountsApi.list()),
-      ask('people', () => usersApi.list()), ask('teams', () => api.get('/teams')), ask('flows', () => flowsApi.list()), ask('indiamart', () => webhooksApi.getConfig()), ask('meta', () => api.get('/webhooks/facebook/status')),
-    ]).then(([two, company, banks, mails, people, teams, flows, leads, page]) => {
+      ask('people', () => usersApi.list()), ask('teams', () => api.get('/teams')), ask('flows', () => flowsApi.list()), ask('indiamart', () => webhooksApi.getConfig()), ask('meta', () => api.get('/webhooks/facebook/status')), ask('whatsapp', () => whatsappApi.status()),
+    ]).then(([two, company, banks, mails, people, teams, flows, leads, page, wa]) => {
       if (!live) return;
       const text: Record<string, string> = {};
       const todo: Todo[] = [];
@@ -75,8 +75,9 @@ export function useSettingsFacts(groups: SettingsGroup[], on: boolean): Facts | 
         const s = leads.stats || {};
         text.indiamart = s.indiamartCount > 0 ? 'Receiving leads' : 'No leads yet';
         text.website = s.websiteCount > 0 ? 'Receiving leads' : 'No leads yet';
-        text.meta = page?.isConnected || s.whatsappCount > 0 ? 'Connected' : 'Not connected';
+        text.meta = page?.isConnected || s.facebookCount > 0 ? 'Connected' : 'Not connected';
       }
+      if (wa) text.whatsapp = wa.connected ? wa.account?.phone || 'Connected' : 'Not connected';
       setFacts({ text, todo });
     });
     return () => {

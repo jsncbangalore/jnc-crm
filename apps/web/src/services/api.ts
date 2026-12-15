@@ -1847,7 +1847,7 @@ export const invoicesApi = {
     api.post(`/invoices/${id}/email`, data || {}),
   downloadPdf: (
     id: string,
-    options?: { templateType?: string; copyLabel?: string; paperSize?: string; disposition?: string } | string,
+    options?: { templateType?: string; copyLabel?: string; paperSize?: string; disposition?: string; letterhead?: string; mono?: string } | string,
   ) => {
     const params = typeof options === 'string' ? { templateType: options } : options || {};
     return api.get(`/invoices/${id}/pdf`, {
@@ -2149,7 +2149,22 @@ export const activitiesApi = {
 };
 
 // ─── Webhooks & Ingestion Configuration ─────────────────────────────────────
+/** The company's own WhatsApp account */
+export const whatsappApi = {
+  status: () => api.get('/whatsapp'),
+  connect: (data: { phoneNumberId: string; wabaId: string; token?: string; appSecret?: string; pin?: string }) => api.post('/whatsapp/connect', data),
+  setLimit: (dailyLimit: number) => api.patch('/whatsapp/limit', { dailyLimit }),
+  saveAppSecret: (appSecret: string) => api.post('/whatsapp/app-secret', { appSecret }),
+  disconnect: () => api.delete('/whatsapp'),
+  templates: () => api.get('/whatsapp/templates'),
+  test: (data: { to: string; name: string; language: string; values: string[] }) => api.post('/whatsapp/test', data),
+  log: (page: number, failed?: boolean) => api.get('/whatsapp/log', { params: { page, ...(failed ? { failed: 1 } : {}) } }),
+  talk: (leadId: string) => api.get(`/whatsapp/lead/${leadId}`),
+  reply: (leadId: string, text: string) => api.post(`/whatsapp/lead/${leadId}`, { text }),
+};
+
 export const webhooksApi = {
+  newVerifyToken: () => api.post('/webhooks/verify-token'),
   getConfig: () => api.get('/webhooks/config'),
   regenerateKey: () => api.post('/webhooks/regenerate-key'),
   getInquiryInfo: (key?: string) => api.get(key ? `/webhooks/inquiry-info/${key}` : '/webhooks/inquiry-info'),

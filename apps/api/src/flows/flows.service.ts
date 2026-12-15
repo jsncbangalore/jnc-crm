@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { fillTemplate, waNumber } from '../whatsapp/whatsapp.util';
 import { AuditService } from '../audit/audit.service';
 import { ScopedUser } from '../auth/scoping.service';
 import { requireTenantId } from '../common/tenant.util';
@@ -9,6 +11,7 @@ import { SaveFlowDto, TestMessageDto, TryFlowDto } from './flows.dto';
 import { Details, Step, checkPasses, cleanSteps, cleanTrigger, everyStep, fill, letter, plan } from './flow-steps';
 
 const NEEDS_MAIL = 'Connect your company email first (Settings, Mail accounts). Flows send from your own address.';
+const NEEDS_WHATSAPP = 'Connect WhatsApp first (Settings, Leads and email, WhatsApp). The flow sends from your own number.';
 const SAMPLE: Details = { name: 'Ravi Kumar', company: 'Kumar Traders', product: 'CCTV camera', quantity: '4 Nos', lead_number: 'LD/26-27/0001', assigned: 'Priya' };
 
 @Injectable()
@@ -18,6 +21,7 @@ export class FlowsService {
     private readonly mail: NotificationsService,
     private readonly audit: AuditService,
     private readonly engine: FlowEngineService,
+    private readonly whatsapp: WhatsAppService,
   ) {}
 
   private async mailReady(tenantId: string) {
@@ -37,16 +41,18 @@ export class FlowsService {
   async list(user: ScopedUser) {
     const tenantId = requireTenantId(user);
     const week = new Date(Date.now() - 7 * 86_400_000);
-    const [flows, runs, failed, mailReady, people] = await Promise.all([
+    const [flows, runs, failed, mailReady, whatsappReady, people] = await Promise.all([
       this.prisma.leadFlow.findMany({ where: { tenantId, deletedAt: null }, orderBy: [{ isOn: 'desc' }, { updatedAt: 'desc' }] }),
       this.prisma.leadFlowRun.groupBy({ by: ['flowId', 'state'], where: { tenantId }, _count: { _all: true } }),
       this.prisma.leadFlowLog.findMany({ where: { tenantId, result: 'failed', createdAt: { gt: week } }, select: { run: { select: { flowId: true } } }, take: 2000 }),
       this.mailReady(tenantId),
+      this.whatsapp.ready(tenantId),
       this.prisma.user.findMany({ where: { tenantId, isActive: true, deletedAt: null }, select: { id: true, name: true, role: true }, orderBy: { name: 'asc' } }),
     ]);
     const count = (flowId: string, state: string) => runs.find((r) => r.flowId === flowId && r.state === state)?._count._all || 0;
     return {
       mailReady,
+      whatsappReady,
       people,
       flows: flows.map((f) => ({
         id: f.id, name: f.name, isOn: f.isOn, trigger: { event: f.event, sources: f.sources, status: f.status }, steps: f.steps, stopWhenClosed: f.stopWhenClosed, updatedAt: f.updatedAt,
@@ -96,6 +102,7 @@ export class FlowsService {
   private async mayRun(steps: Step[], tenantId: string) {
     if (!steps.length) throw new BadRequestException('Add at least one step first.');
     if (everyStep(steps).some((s) => s.type === 'email') && !(await this.mailReady(tenantId))) throw new BadRequestException(NEEDS_MAIL);
+    if (everyStep(steps).some((s) => s.type === 'whatsapp_send') && !(await this.whatsapp.ready(tenantId))) throw new BadRequestException(NEEDS_WHATSAPP);
   }
 
   async create(dto: SaveFlowDto, user: ScopedUser) {
@@ -178,7 +185,10 @@ export class FlowsService {
         if (facts.customerEmail) add(fill(s.subject, details), fill(s.body, details));
         else add('Not sent: the lead has no email address');
       } else if (s.type === 'whatsapp') add(`Task: send WhatsApp to ${details.name}`, fill(s.message, details));
-      else if (s.type === 'task') add(fill(s.title, details), fill(s.note, details));
+      else if (s.type === 'whatsapp_send') {
+        if (lead && !waNumber(lead.customerPhone)) add('Not sent: the lead has no mobile number');
+        else add(`WhatsApp to ${details.name}`, fillTemplate(s, s.values.map((v) => fill(v, details))));
+      } else if (s.type === 'task') add(fill(s.title, details), fill(s.note, details));
       else if (s.type === 'wait') add(`${s.amount} ${s.amount === 1 ? s.unit.slice(0, -1) : s.unit}`);
       else if (s.type === 'assign') add(s.userId ? names.get(s.userId) || 'Person not found' : 'Sales person with the fewest open leads');
       else if (s.type === 'status') {

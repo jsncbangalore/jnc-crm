@@ -15,10 +15,11 @@ const MAX_DEPTH = 3;
 const MAX_WAIT_MINUTES = 90 * 24 * 60;
 
 export type WaitUnit = 'minutes' | 'hours' | 'days';
-export type CheckKind = 'status_is' | 'status_not' | 'not_contacted' | 'has_email' | 'source_is' | 'value_over';
+export type CheckKind = 'status_is' | 'status_not' | 'not_contacted' | 'has_email' | 'source_is' | 'value_over' | 'wa_answered';
 export type Step =
   | { id: string; type: 'email'; subject: string; body: string }
-  | { id: string; type: 'whatsapp'; message: string }
+  | { id: string; type: 'whatsapp'; message: string } // a task: a person presses Send
+  | { id: string; type: 'whatsapp_send'; name: string; language: string; body: string; fields: string[]; named: boolean; values: string[] } // an approved text, sent by itself
   | { id: string; type: 'task'; title: string; note: string }
   | { id: string; type: 'wait'; amount: number; unit: WaitUnit }
   | { id: string; type: 'assign'; userId: string } // '' = the sales person with the fewest open leads
@@ -74,6 +75,13 @@ export function cleanSteps(input: unknown): Step[] {
           return { id, type: 'email', subject: words(raw.subject, 'The email subject', 200).replace(/[\r\n]+/g, ' '), body: words(raw.body, 'The email message', 5000) };
         case 'whatsapp':
           return { id, type: 'whatsapp', message: words(raw.message, 'The WhatsApp message', 1000) };
+        case 'whatsapp_send': {
+          const name = typeof raw.name === 'string' && /^[a-z0-9_]{1,512}$/.test(raw.name) ? raw.name : bad('Choose an approved WhatsApp text.');
+          const language = typeof raw.language === 'string' && /^[a-zA-Z_]{2,10}$/.test(raw.language) ? raw.language : bad('Choose an approved WhatsApp text.');
+          const fields = Array.isArray(raw.fields) && raw.fields.length <= 20 && raw.fields.every((f: unknown) => typeof f === 'string' && /^\w{1,60}$/.test(f)) ? (raw.fields as string[]) : bad('Choose the WhatsApp text again.');
+          const values = fields.map((f, n) => words(raw.values?.[n], `The WhatsApp detail {{${f}}}`, 300));
+          return { id, type: 'whatsapp_send', name, language, body: String(raw.body ?? '').slice(0, 2000), fields, named: raw.named === true, values };
+        }
         case 'task':
           return { id, type: 'task', title: words(raw.title, 'The task', 200), note: words(raw.note, 'The task note', 1000, false) };
         case 'wait': {
@@ -88,7 +96,7 @@ export function cleanSteps(input: unknown): Step[] {
         case 'status':
           return { id, type: 'status', status: one(raw.status, STATUSES, 'Choose the stage to move the lead to.') };
         case 'check': {
-          const check = one(raw.check, ['status_is', 'status_not', 'not_contacted', 'has_email', 'source_is', 'value_over'] as const, 'Choose what to check.');
+          const check = one(raw.check, ['status_is', 'status_not', 'not_contacted', 'has_email', 'source_is', 'value_over', 'wa_answered'] as const, 'Choose what to check.');
           let value = String(raw.value ?? '').trim();
           if (check === 'status_is' || check === 'status_not') value = one(value, STATUSES, 'Choose the stage to check.');
           else if (check === 'source_is') value = one(value, SOURCES, 'Choose the source to check.');
@@ -147,6 +155,7 @@ export interface LeadFacts {
   customerEmail?: string | null;
   estimatedValue?: number | null;
   contacted: boolean;
+  answered?: boolean; // the customer wrote on WhatsApp
 }
 export function checkPasses(step: { check: CheckKind; value: string }, lead: LeadFacts): boolean {
   switch (step.check) {
@@ -158,6 +167,8 @@ export function checkPasses(step: { check: CheckKind; value: string }, lead: Lea
       return !lead.contacted;
     case 'has_email':
       return Boolean(lead.customerEmail?.trim());
+    case 'wa_answered':
+      return Boolean(lead.answered);
     case 'source_is':
       return sourceOf(lead.source) === step.value;
     case 'value_over':

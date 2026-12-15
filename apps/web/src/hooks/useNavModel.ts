@@ -120,7 +120,7 @@ export function useNavModel() {
 
   const inSettings = SETTINGS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const current = allItems.find((i) => isActivePath(pathname, i));
-  const pageTitle = inSettings ? 'Settings' : current?.label || (pathname.startsWith('/notifications') ? 'Notifications' : '');
+  const pageTitle = ['/start-setup', '/settings/mail'].includes(pathname) ? 'Leads and email' : inSettings ? 'Settings' : current?.label || (pathname.startsWith('/notifications') ? 'Notifications' : '');
 
   return { groups, allItems, phoneBar, inSettings, current, pageTitle, isActive: (i: NavLinkItem) => isActivePath(pathname, i) };
 }

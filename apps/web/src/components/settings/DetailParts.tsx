@@ -1,46 +1,103 @@
-/** The pieces of the detail pages in Settings (flows, lead sources, mail): numbers, views, and lists that load page by page. */
+/** The pieces of the Leads and email pages (analytics, flows, lead sources, mail): one look for all of them. */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { Check, Copy, Eye, EyeOff } from 'lucide-react';
 import { flowsApi, leadSourcesApi } from '../../services/api';
-import { KINDS, STAGES, StepType } from '../flows/flowModel';
-import { Empty, ErrorNote, Loading, Pager, serverMessage, tableBox, tbodyCls, theadCls, timeOf } from '../inventory/inventoryUi';
+import { KINDS, StepType } from '../flows/flowModel';
+import { Empty, ErrorNote, Loading, Pager, control, plainBtn, serverMessage, tableBox, tbodyCls, theadCls, timeOf } from '../inventory/inventoryUi';
 
-export const Numbers = ({ items }: { items: [label: string, value: number, bad?: boolean][] }) => (
-  <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+export const card = 'rounded-2xl border border-slate-200 bg-white dark:border-[#2A3042] dark:bg-[#181B26]';
+export const iconBtn = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white';
+
+/** A few numbers in one line */
+export const Strip = ({ items }: { items: [label: string, value: number, bad?: boolean][] }) => (
+  <dl className={`${card} grid grid-cols-2 gap-px overflow-hidden !bg-slate-200 dark:!bg-[#2A3042] ${items.length === 3 ? 'grid-cols-3' : 'sm:grid-cols-4'}`}>
     {items.map(([label, value, bad]) => (
-      <div key={label} className="rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-[#2A3042] dark:bg-[#181B26]">
-        <dt className="text-sm text-slate-600 dark:text-slate-400">{label}</dt>
-        <dd className={`text-2xl font-black tabular-nums ${bad && value > 0 ? 'text-red-700 dark:text-red-300' : 'text-slate-900 dark:text-white'}`}>{value.toLocaleString('en-IN')}</dd>
+      <div key={label} className="bg-white px-4 py-3 dark:bg-[#181B26] sm:px-5">
+        <dd className={`text-2xl font-bold tabular-nums ${bad && value > 0 ? 'text-red-700 dark:text-red-300' : 'text-slate-900 dark:text-white'}`}>{value.toLocaleString('en-IN')}</dd>
+        <dt className="text-xs text-slate-600 dark:text-slate-400">{label}</dt>
       </div>
     ))}
   </dl>
 );
 
-/** The chosen view is in the address (&view=), so Back works and a view can be linked */
-export function useView<T extends string>(start: T, all: readonly T[]): T {
-  const [params] = useSearchParams();
-  const view = params.get('view') as T;
-  return all.includes(view) ? view : start;
-}
-
-export function Views({ now, items }: { now: string; items: [key: string, label: string][] }) {
-  const { pathname } = useLocation();
-  const [params] = useSearchParams();
-  const tab = params.get('tab');
+/** A small choice between a few views, in one bar */
+export function Segments<T extends string>({ label, now, items, onChange }: { label: string; now: T; items: [key: T, label: string, count?: number][]; onChange: (key: T) => void }) {
   return (
-    <nav aria-label="Views" className="flex gap-1 overflow-x-auto border-b border-slate-200 scrollbar-none dark:border-[#2A3042]">
-      {items.map(([key, label]) => (
-        <Link key={key} to={`${pathname}?${tab ? `tab=${tab}&` : ''}view=${key}`} aria-current={now === key ? 'page' : undefined} className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-bold ${now === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>{label}</Link>
+    <div role="group" aria-label={label} className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-200/70 p-1 scrollbar-none dark:bg-white/5">
+      {items.map(([key, text, count]) => (
+        <button key={key} type="button" aria-pressed={now === key} onClick={() => onChange(key)} className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold ${now === key ? 'bg-white text-slate-900 shadow-sm dark:bg-[#2A3042] dark:text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>
+          {text}{count !== undefined && <span className="text-xs tabular-nums opacity-70">{count.toLocaleString('en-IN')}</span>}
+        </button>
       ))}
-    </nav>
+    </div>
   );
 }
+
+/** Is it connected, in one line; what can be done is on the right */
+export const StatusBar = ({ good, title, text, children, testId }: { good: boolean; title: string; text?: string; children?: React.ReactNode; testId?: string }) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3" data-testid={testId}>
+    <div className="flex min-w-0 items-center gap-3">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ring-4 ${good ? 'bg-emerald-500 ring-emerald-500/20' : 'bg-amber-500 ring-amber-500/20'}`} aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-base font-bold text-slate-900 dark:text-white">{title}</p>
+        {text && <p className="text-sm text-slate-600 dark:text-slate-400">{text}</p>}
+      </div>
+    </div>
+    {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+  </div>
+);
+
+export const GoodNote = ({ children }: { children?: React.ReactNode }) =>
+  children ? <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{children}</p> : null;
+
+/** Something to copy. `secret` is the part that stays hidden until the eye is pressed. */
+export function CopyField({ label, value, secret, onError }: { label: string; value: string; secret?: string; onError: (m: string) => void }) {
+  const [done, setDone] = useState(false);
+  const [show, setShow] = useState(false);
+  const copy = () =>
+    navigator.clipboard.writeText(value).then(
+      () => {
+        setDone(true);
+        setTimeout(() => setDone(false), 2500);
+      },
+      () => onError('It could not be copied. Select the text and copy it by hand.'),
+    );
+  return (
+    <div>
+      <p className="mb-1.5 text-sm font-semibold text-slate-800 dark:text-slate-200">{label}</p>
+      <div className="flex gap-2">
+        <input type="text" readOnly aria-label={label} value={secret && !show ? value.replace(secret, '•'.repeat(12)) : value} onFocus={(e) => e.currentTarget.select()} className={`${control} min-w-0 flex-1 truncate font-mono text-xs`} />
+        {secret && <button type="button" onClick={() => setShow(!show)} disabled={!value} aria-label={show ? 'Hide' : 'Show all of it'} title={show ? 'Hide' : 'Show all of it'} className={iconBtn}>{show ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>}
+        <button type="button" onClick={copy} disabled={!value} className={plainBtn}>{done ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} {done ? 'Copied' : 'Copy'}</button>
+      </div>
+    </div>
+  );
+}
+
+export const Switch = ({ on, label, disabled, onClick, testId }: { on: boolean; label: string; disabled?: boolean; onClick: () => void; testId?: string }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} title={on ? 'On' : 'Off'} disabled={disabled} onClick={onClick} data-testid={testId} className="flex min-h-[36px] items-center gap-2 text-sm font-semibold text-slate-900 disabled:opacity-50 dark:text-white">
+    <span className={`relative h-6 w-11 rounded-full transition-colors ${on ? 'bg-emerald-600' : 'bg-slate-400 dark:bg-slate-600'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-[left] ${on ? 'left-[22px]' : 'left-0.5'}`} /></span>
+    <span className="w-6 text-left">{on ? 'On' : 'Off'}</span>
+  </button>
+);
+
+export const HowStep = ({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) => (
+  <li className="flex gap-3">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-crm-blue text-xs font-bold text-white">{n}</span>
+    <div className="min-w-0 flex-1 space-y-2 text-sm text-slate-700 dark:text-slate-300">
+      <p className="font-bold leading-6 text-slate-900 dark:text-white">{title}</p>
+      {children}
+    </div>
+  </li>
+);
 
 /** Loads one page of something; `load` must stay the same function between renders */
 export function usePaged<T>(load: (page: number) => Promise<{ data: T }>, problem: string) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => setPage(1), [load]);
   useEffect(() => {
     let live = true;
     load(page)
@@ -51,74 +108,6 @@ export function usePaged<T>(load: (page: number) => Promise<{ data: T }>, proble
     };
   }, [load, page, problem]);
   return { data, error, setPage };
-}
-
-interface SourceData {
-  counts: { total: number; today: number; month: number; won: number; waiting: number };
-  leads: { id: string; leadNumber: string; customerName: string; customerPhone: string; productName: string | null; productCategory: string | null; status: string; createdAt: string; assignedTo: { name: string } | null }[] | null;
-  page: number;
-  pages: number;
-  problems: { id: string; at: string; failed: boolean; text: string }[];
-}
-
-const stageName = (key: string) => STAGES.find(([k]) => k === key)?.[1] || key;
-
-/** IndiaMART, Facebook and WhatsApp, Website form: numbers, the leads that came in, the connection and what went wrong */
-export function LeadSource({ source, name, children, problems = true }: { source: 'indiamart' | 'meta' | 'website'; name: string; children: React.ReactNode; problems?: boolean }) {
-  const load = useCallback((page: number) => leadSourcesApi.overview(source, page), [source]);
-  const { data, error, setPage } = usePaged<SourceData>(load, 'The numbers could not be loaded.');
-  const failed = data?.problems.filter((p) => p.failed).length || 0;
-  const view = useView(data && data.counts.total > 0 && data.leads ? 'leads' : 'connection', ['leads', 'connection', 'problems'] as const);
-  if (!data) return error ? <><ErrorNote>{error}</ErrorNote>{children}</> : <Loading label="Loading..." />;
-  const { counts, leads } = data;
-
-  return (
-    <div className="space-y-4">
-      <ErrorNote>{error}</ErrorNote>
-      <Numbers items={[['Today', counts.today], ['This month', counts.month], ['Won', counts.won], ['Not contacted yet', counts.waiting]]} />
-      <Views now={view} items={[['leads', 'Leads'], ['connection', 'Connection'], ...(problems ? [['problems', failed ? `Problems (${failed})` : 'Problems'] as [string, string]] : [])]} />
-      {view === 'connection' && children}
-      {view === 'leads' &&
-        (!leads ? (
-          <Empty title="You do not have access to Leads" text="Ask your administrator if you need to see the customers." />
-        ) : !leads.length ? (
-          <Empty title={`No leads from ${name} yet`} text="They show here as soon as they arrive." />
-        ) : (
-          <>
-            <div className={tableBox}>
-              <table className="w-full text-sm">
-                <thead className={theadCls}><tr>{['Customer', 'Product', 'Stage', 'Sales person', 'Came in'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2.5 font-bold">{h}</th>)}</tr></thead>
-                <tbody className={tbodyCls}>
-                  {leads.map((l) => (
-                    <tr key={l.id}>
-                      <td className="px-3 py-2.5"><Link to={`/leads?lead=${l.id}`} className="font-semibold text-crm-blue hover:underline">{l.customerName}</Link><span className="block text-xs text-slate-600 dark:text-slate-400">{l.customerPhone}</span></td>
-                      <td className="px-3 py-2.5">{l.productName || l.productCategory || '-'}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5">{stageName(l.status)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5">{l.assignedTo?.name || 'Nobody'}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5">{timeOf(l.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex justify-end text-sm text-slate-700 dark:text-slate-300"><Pager page={data.page} pages={data.pages} onPage={setPage} /></div>
-          </>
-        ))}
-      {view === 'problems' &&
-        (data.problems.length ? (
-          <ul className="space-y-2">
-            {data.problems.map((p) => (
-              <li key={p.id} className={`rounded-xl border px-4 py-3 text-sm ${p.failed ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200' : 'border-slate-200 bg-white text-slate-800 dark:border-[#2A3042] dark:bg-[#181B26] dark:text-slate-200'}`}>
-                <span className="block text-xs opacity-80">{timeOf(p.at)} · {p.failed ? 'Not added' : 'Already in Leads'}</span>
-                {p.text}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty title="No problems in the last 30 days" />
-        ))}
-    </div>
-  );
 }
 
 interface FlowLogs {
@@ -180,8 +169,8 @@ export function MailLog({ failed }: { failed?: boolean }) {
             {data.items.map((m) => (
               <tr key={m.id}>
                 <td className="whitespace-nowrap px-3 py-2.5">{timeOf(m.sentAt)}</td>
-                <td className="break-all px-3 py-2.5">{m.recipient}</td>
-                <td className="px-3 py-2.5">{m.subject || '-'}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">{m.recipient}</td>
+                <td className="min-w-[220px] px-3 py-2.5">{m.subject || '-'}</td>
                 <td className="px-3 py-2.5">{m.status === 'failed' ? <><b className="text-red-700 dark:text-red-300">Not sent</b><span className="block max-w-xs break-words text-xs text-slate-600 dark:text-slate-400">{m.errorMessage}</span></> : 'Sent'}</td>
               </tr>
             ))}

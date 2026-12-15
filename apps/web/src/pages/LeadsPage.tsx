@@ -25,6 +25,7 @@ import { useAllowedPages } from '../hooks/useAllowedPages';
 import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCard';
 import { CompactLeadCard, formatIndianCurrency } from '../components/leads/CompactLeadCard';
 import { LeadDrawer } from '../components/leads/LeadDrawer';
+import { MakeOrderModal } from '../components/leads/MakeOrderModal';
 import { LeadLostReasonModal } from '../components/leads/LeadLostReasonModal';
 import { LeadsSummaryStrip, LeadsSummaryData } from '../components/leads/LeadsSummaryStrip';
 import { LeadsFilterRow } from '../components/leads/LeadsFilterRow';
@@ -92,6 +93,7 @@ export default function LeadsPage() {
   const { user } = useAuth();
   const { showAlert } = usePopup();
   const navigate = useNavigate();
+  const [orderFor, setOrderFor] = useState<Lead | null>(null); // making an order for this lead
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Active Main Tab: Pipeline vs Client Directory vs Lead Setup
@@ -425,7 +427,7 @@ export default function LeadsPage() {
       try {
         await leadsApi.updateStatus(lead.id, { status: targetStatus });
         if (lead.quotations && lead.quotations.length > 0) {
-          showAlert('Lead Won!', `Congratulations! Lead converted. Would you like to create an order now?`);
+          if (hasPage('orders') && canCreateEdit('quotations')) setOrderFor(lead);
         }
       } catch (err: any) {
         revertOptimisticMove(lead.id, lead.status);
@@ -1066,11 +1068,17 @@ export default function LeadsPage() {
         salesReps={boardData.salesReps}
         onCreateQuote={handleCreateQuote}
         canEditLead={canCreate}
-        hasOrderAccess={hasPage('orders')}
+        hasOrderAccess={hasPage('orders') && canCreateEdit('quotations')}
         onConvertToOrder={(lead) => {
-          showAlert('Convert to Order', `Converting quotation for ${lead.customerName} to official Sales Order...`);
+          setOrderFor(lead);
         }}
       />
+      {orderFor && (
+        <MakeOrderModal
+          key={orderFor.id} lead={orderFor} onClose={() => setOrderFor(null)} onCreateQuote={() => handleCreateQuote(orderFor)}
+          onDone={() => { setSelectedLead(null); fetchBoardData(true); }}
+        />
+      )}
 
       {/* ─── 5. LOST REASON MODAL (Requirement 8) ────────────────────────── */}
       <LeadLostReasonModal

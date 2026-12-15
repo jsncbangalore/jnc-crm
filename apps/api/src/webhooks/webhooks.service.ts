@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import {
+import { Optional,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -14,6 +14,8 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { waChanges } from '../whatsapp/whatsapp.util';
 import { LeadsService } from '../leads/leads.service';
 import { PrismaService } from '../prisma/prisma.service';
 import * as crypto from 'crypto';
@@ -44,7 +46,14 @@ export class WebhooksService {
   constructor(
     private leadsService: LeadsService,
     private prisma: PrismaService,
+    @Optional() private whatsapp?: WhatsAppService,
   ) {}
+
+  /** The secrets a delivery from Meta may be signed with: the one of the company's own app, or of ours */
+  async metaSecrets(tenantId: string): Promise<string[]> {
+    const own = await this.whatsapp?.appSecret(tenantId);
+    return [own, process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET].filter((s): s is string => Boolean(s));
+  }
 
   /**
    * Find active tenant by matching provided plain webhook key (via SHA-256 hash)
@@ -282,7 +291,11 @@ export class WebhooksService {
 
     try {
       const parsedPayload = JSON.parse(delivery.payload);
-      await this.processMetaOrWhatsAppLead(parsedPayload, delivery.tenantId, delivery.provider as any);
+      if (this.whatsapp && waChanges(parsedPayload).length) {
+        await this.whatsapp.receive(parsedPayload, delivery.tenantId, (one) => this.processMetaOrWhatsAppLead(one, delivery.tenantId, 'whatsapp'));
+      } else {
+        await this.processMetaOrWhatsAppLead(parsedPayload, delivery.tenantId, delivery.provider as any);
+      }
 
       await (this.prisma as any).webhookDelivery.update({
         where: { id: deliveryId },
@@ -648,7 +661,8 @@ export class WebhooksService {
       WebhooksService.webhookKeyCache.set(tenantId, activeKey);
     }
 
-    const [whatsappCount, indiamartCount, websiteCount, lastLead, lastIndiamart, lastWebsite] = await Promise.all([
+    const [facebookCount, whatsappCount, indiamartCount, websiteCount, lastLead, lastIndiamart, lastWebsite] = await Promise.all([
+      this.prisma.lead.count({ where: { tenantId, source: { in: ['meta', 'facebook_lead_ads', 'instagram_lead_ads'] }, deletedAt: null } }),
       this.prisma.lead.count({ where: { tenantId, source: { in: ['whatsapp', 'meta', 'facebook_lead_ads', 'instagram_lead_ads'] }, deletedAt: null } }),
       this.prisma.lead.count({ where: { tenantId, source: 'indiamart', deletedAt: null } }),
       this.prisma.lead.count({ where: { tenantId, source: 'web', deletedAt: null } }),
@@ -694,6 +708,7 @@ export class WebhooksService {
       hasMetaToken: Boolean(metaTokenRow),
       stats: {
         whatsappCount,
+        facebookCount,
         indiamartCount,
         websiteCount,
         lastLeadAt: lastLead?.createdAt || null,

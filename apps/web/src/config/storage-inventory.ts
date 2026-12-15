@@ -66,6 +66,14 @@ export const STORAGE_INVENTORY: StorageItemDefinition[] = [
 
   // ─── Optional Preferences (Local Storage) ───────────────────────────────
   {
+    name: 'crm_print_choices',
+    purpose: 'Remembers which copies, paper and colour you chose the last time you printed a document.',
+    category: 'preferences',
+    type: 'localStorage',
+    duration: 'Persistent until cleared',
+    whenSet: 'When you open the print window',
+  },
+  {
     name: 'crm_theme',
     purpose: 'Remembers your chosen visual appearance (light mode or dark mode) so the application loads without visual flicker.',
     category: 'preferences',

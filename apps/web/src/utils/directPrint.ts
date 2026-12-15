@@ -108,10 +108,10 @@ export function executeDirectPrint(htmlContent: string, options: DirectPrintOpti
       let sheetWidth = '100%';
 
       if (paperSize === 'A5') {
-        pageRule = '@page { size: 148mm 210mm portrait !important; margin: 5mm !important; }';
+        pageRule = '@page { size: A5 portrait !important; margin: 5mm !important; }';
         sheetWidth = '100%';
       } else if (paperSize === '4x6') {
-        pageRule = '@page { size: 4in 6in portrait !important; margin: 3mm !important; }';
+        pageRule = '@page { size: 4in 6in !important; margin: 3mm !important; }';
         sheetWidth = '100%';
       }
 
@@ -198,9 +198,10 @@ export function executeDirectPrint(htmlContent: string, options: DirectPrintOpti
       break-inside: avoid !important;
     }
 
+    /* Invoices and the like keep their own cells: they are printed just as they look on the screen */
+    th:not(#printable-tax-invoice th), td:not(#printable-tax-invoice td) { padding: 2.5px 4.5px !important; }
     th, td {
       border: 1px solid #000000;
-      padding: 2.5px 4.5px !important;
       box-sizing: border-box !important;
     }
 
@@ -297,7 +298,7 @@ export function executeDirectPrint(htmlContent: string, options: DirectPrintOpti
 
     @media print {
       @page {
-        size: ${paperSize === 'A5' ? '148mm 210mm portrait' : paperSize === '4x6' ? '4in 6in portrait' : 'A4 portrait'} !important;
+        size: ${paperSize === 'A5' ? 'A5 portrait' : paperSize === '4x6' ? '4in 6in' : 'A4 portrait'} !important;
         margin: ${paperSize === 'A5' ? '5mm' : paperSize === '4x6' ? '3mm' : '8mm 8mm'} !important;
       }
       html, body {

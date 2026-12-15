@@ -7,7 +7,7 @@ import { ScopedUser } from '../auth/scoping.service';
 import { LeadSourcesService } from './lead-sources.service';
 import { SOURCES, SourceKey, pageOf } from './lead-sources.util';
 
-/** The numbers and lists on the Settings pages of IndiaMART, Facebook and WhatsApp, Website form and Mail accounts */
+/** The numbers and lists on the Settings pages Lead analytics and Mail accounts */
 @Controller()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 export class LeadSourcesController {
@@ -16,8 +16,8 @@ export class LeadSourcesController {
   @Get('lead-sources/:key')
   @PageAccess('lead_setup')
   overview(@Param('key') key: string, @Query('page') page: string, @CurrentUser() user: ScopedUser) {
-    if (!Object.prototype.hasOwnProperty.call(SOURCES, key)) throw new NotFoundException('This page was not found.');
-    return this.service.overview(key as SourceKey, user, pageOf(page));
+    if (key !== 'all' && key !== 'other' && !Object.prototype.hasOwnProperty.call(SOURCES, key)) throw new NotFoundException('This page was not found.');
+    return this.service.overview(key as SourceKey | 'all' | 'other', user, pageOf(page));
   }
 
   @Get('sent-mail')

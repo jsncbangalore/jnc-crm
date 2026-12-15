@@ -4,7 +4,7 @@ import { ScopedUser, ScopingService } from '../auth/scoping.service';
 import { getEffectivePermissionsForUser } from '../auth/effective-page-access';
 import { canAccessPage, isAdminOrSubAdminRole } from '../common/roles-permissions';
 import { requireTenantId } from '../common/tenant.util';
-import { SOURCES, SourceKey, indiaStarts, maskEmail } from './lead-sources.util';
+import { ALL_SOURCE_NAMES, SOURCES, SOURCE_KEYS, SourceKey, indiaStarts, maskEmail, sourceKeyOf } from './lead-sources.util';
 
 const PER_PAGE = 20;
 const CLOSED = ['won', 'lost'];
@@ -30,31 +30,42 @@ export class LeadSourcesService {
     }
   }
 
-  async overview(key: SourceKey, user: ScopedUser, page: number) {
+  async overview(key: SourceKey | 'all' | 'other', user: ScopedUser, page: number) {
     const tenantId = requireTenantId(user);
     const { today, month } = indiaStarts();
     const scope = await this.leadScope(user);
-    const all = { tenantId, deletedAt: null, source: { in: [...SOURCES[key].leads] } };
+    const all = { tenantId, deletedAt: null };
     const mine = scope ? { AND: [scope, all] } : all;
-    const count = (more: object) => this.prisma.lead.count({ where: { AND: [mine, more] } });
+    const chosen = key === 'all' ? {} : { source: key === 'other' ? { notIn: ALL_SOURCE_NAMES } : { in: [...SOURCES[key].leads] } };
+    const count = async (more: object) => (await this.prisma.lead.groupBy({ by: ['source'], where: { AND: [mine, more] }, _count: { _all: true } })).map((r) => ({ key: sourceKeyOf(r.source), n: r._count._all }));
     const [total, now, thisMonth, won, waiting, items, problems] = await Promise.all([
       count({}), count({ createdAt: { gte: today } }), count({ createdAt: { gte: month } }), count({ status: 'won' }), count({ status: 'new' }),
       scope
         ? this.prisma.lead.findMany({
-            where: mine, orderBy: { createdAt: 'desc' }, skip: (page - 1) * PER_PAGE, take: PER_PAGE,
+            where: { AND: [mine, chosen] }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * PER_PAGE, take: PER_PAGE,
             select: { id: true, leadNumber: true, customerName: true, customerPhone: true, productName: true, productCategory: true, status: true, source: true, createdAt: true, assignedTo: { select: { name: true } } },
           })
         : null,
       this.problems(tenantId, key, Boolean(scope)),
     ]);
-    return { counts: { total, today: now, month: thisMonth, won, waiting }, leads: items, page, pages: Math.max(1, Math.ceil(total / PER_PAGE)), problems };
+    const countsOf = (wanted: string) => {
+      const sum = (rows: { key: string; n: number }[]) => rows.reduce((s, r) => (wanted === 'all' || r.key === wanted ? s + r.n : s), 0);
+      return { total: sum(total), today: sum(now), month: sum(thisMonth), won: sum(won), waiting: sum(waiting) };
+    };
+    const counts = countsOf(key);
+    return {
+      counts, sources: [...SOURCE_KEYS, 'other'].map((k) => ({ key: k, ...countsOf(k) })),
+      leads: items && items.map((l) => ({ ...l, from: sourceKeyOf(l.source) })), page, pages: Math.max(1, Math.ceil(counts.total / PER_PAGE)), problems,
+    };
   }
 
   /** The last 30 days: what could not be added, and enquiries from customers who were here already */
-  private async problems(tenantId: string, key: SourceKey, names: boolean) {
+  private async problems(tenantId: string, key: SourceKey | 'all' | 'other', names: boolean) {
+    if (key === 'other') return [];
+    const logs = key === 'all' ? SOURCE_KEYS.flatMap((k) => [...SOURCES[k].logs]) : [...SOURCES[key].logs];
     const rows = await this.prisma.auditLog.findMany({
       where: {
-        tenantId, action: 'WEBHOOK_DELIVERY', actorName: { in: [...SOURCES[key].logs] }, timestamp: { gt: new Date(Date.now() - MONTH_MS) },
+        tenantId, action: 'WEBHOOK_DELIVERY', actorName: { in: logs }, timestamp: { gt: new Date(Date.now() - MONTH_MS) },
         OR: [{ afterState: { contains: '"status":"ERROR"' } }, { afterState: { contains: '"status":"DUPLICATE"' } }],
       },
       orderBy: { timestamp: 'desc' }, take: 100, select: { id: true, afterState: true, timestamp: true },

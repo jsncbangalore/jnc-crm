@@ -6,7 +6,7 @@ import { AccessibleModal } from '../common/AccessibleModal';
 import { askConfirm } from '../common/ConfirmDialog';
 import { flowsApi } from '../../services/api';
 import { ErrorNote, Loading, countOf, mainBtn, plainBtn, serverMessage, timeOf } from '../inventory/inventoryUi';
-import { FlowLog, Numbers, Views, useView } from '../settings/DetailParts';
+import { FlowLog, GoodNote, Segments, Switch, card, iconBtn } from '../settings/DetailParts';
 import { FlowEditor } from './FlowEditor';
 import { Flow, KINDS, Person, READY, StepType, allSteps, triggerText } from './flowModel';
 
@@ -14,6 +14,7 @@ interface Data {
   flows: Flow[];
   people: Person[];
   mailReady: boolean;
+  whatsappReady: boolean;
 }
 
 export default function FlowsTab() {
@@ -24,7 +25,7 @@ export default function FlowsTab() {
   const [choosing, setChoosing] = useState(false);
   const [history, setHistory] = useState<Flow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const view = useView('flows', ['flows', 'log', 'problems'] as const);
+  const [log, setLog] = useState<'all' | 'problems' | null>(null); // what all flows did
 
   const load = useCallback(async () => {
     try {
@@ -71,7 +72,7 @@ export default function FlowsTab() {
   if (edit)
     return (
       <>
-        {notice && <p role="status" className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{notice}</p>}
+        {notice && <div className="mb-4"><GoodNote>{notice}</GoodNote></div>}
         <FlowEditor
           start={edit} people={data?.people || []}
           onClose={() => { setEdit(null); setNotice(null); void load(); }}
@@ -92,70 +93,63 @@ export default function FlowsTab() {
     </div>
   );
 
-  const sum = (k: keyof Flow['counts']) => data.flows.reduce((n, f) => n + f.counts[k], 0);
-  const problems = sum('failed');
+  const problems = data.flows.reduce((n, f) => n + f.counts.failed, 0);
+  const change = (f: Flow) => { setNotice(null); setEdit({ id: f.id, isOn: f.isOn, name: f.name, trigger: f.trigger, steps: f.steps, stopWhenClosed: f.stopWhenClosed }); };
   return (
     <div className="space-y-4">
       {data.flows.length > 0 && (
-        <>
-          <Numbers items={[['On now', data.flows.filter((f) => f.isOn).length], ['Leads in a flow', sum('running')], ['Finished', sum('done')], ['Problems, last 7 days', problems, true]]} />
-          <Views now={view} items={[['flows', 'Flows'], ['log', 'What happened'], ['problems', problems ? `Problems (${problems})` : 'Problems']]} />
-        </>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-slate-600 dark:text-slate-400"><b className="text-slate-900 dark:text-white">{data.flows.filter((f) => f.isOn).length}</b> of {data.flows.length} on</p>
+          <div className="flex flex-wrap gap-2">
+            {problems > 0 && <button type="button" onClick={() => setLog('problems')} className={`${plainBtn} !text-red-700 dark:!text-red-300`}><AlertTriangle size={14} aria-hidden="true" /> {countOf(problems, 'problem')}</button>}
+            <button type="button" onClick={() => setLog('all')} className={plainBtn}><History size={14} aria-hidden="true" /> History</button>
+            <button type="button" onClick={() => setChoosing(true)} className={mainBtn}><Plus size={15} aria-hidden="true" /> New flow</button>
+          </div>
+        </div>
       )}
-      {view !== 'flows' && data.flows.length > 0 ? <FlowLog key={view} problems={view === 'problems'} /> : <>
-      {data.flows.length > 0 && <div className="flex justify-end"><button type="button" onClick={() => setChoosing(true)} className={mainBtn}><Plus size={15} aria-hidden="true" /> New flow</button></div>}
-
-      {!data.mailReady && (
-        <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
-          <AlertTriangle size={16} aria-hidden="true" /> To send emails from a flow, connect your company email first.
-          <Link to="/settings/mail" className="font-bold underline">Open Mail accounts</Link>
+      {!data.mailReady && !data.whatsappReady && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle size={15} aria-hidden="true" /> Nothing can be sent yet. <Link to="/settings/mail" className="font-bold underline">Connect email</Link> or <Link to="/start-setup?tab=whatsapp" className="font-bold underline">WhatsApp</Link>
         </p>
       )}
-      {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{notice}</p>}
+      <GoodNote>{notice}</GoodNote>
       <ErrorNote>{error}</ErrorNote>
 
       {!data.flows.length ? (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-[#2A3042] dark:bg-[#12151F] sm:p-6">
-          <p className="text-base font-bold text-slate-900 dark:text-white">Start with a ready-made flow</p>
-          <p className="mb-4 mt-1 text-sm text-slate-600 dark:text-slate-400">You can change every word. Nothing is sent until you turn the flow on.</p>
+        <div className="space-y-3">
+          <p className="text-base font-bold text-slate-900 dark:text-white">Choose a flow to start</p>
           {ready}
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className={`${card} divide-y divide-slate-100 dark:divide-[#2A3042]/70`}>
           {data.flows.map((f) => (
-            <li key={f.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-[#2A3042] dark:bg-[#181B26]">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${f.isOn ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-300'}`}><Zap size={19} aria-hidden="true" /></span>
-                <div className="min-w-0 flex-1 basis-56">
-                  <p className="break-words font-bold text-slate-900 dark:text-white">{f.name}</p>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">{triggerText(f.trigger)} · {countOf(allSteps(f.steps).length, 'step')}</p>
-                </div>
-                <button
-                  type="button" role="switch" aria-checked={f.isOn} aria-label={`${f.name}: ${f.isOn ? 'on' : 'off'}`} disabled={busy === f.id} onClick={() => void turn(f)}
-                  className="flex items-center gap-2 rounded-full py-1 pr-1 text-sm font-bold text-slate-900 disabled:opacity-50 dark:text-white"
-                >
-                  <span className={`relative h-6 w-11 rounded-full transition-colors ${f.isOn ? 'bg-emerald-600' : 'bg-slate-400 dark:bg-slate-600'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-[left] ${f.isOn ? 'left-[22px]' : 'left-0.5'}`} /></span>
-                  <span className="w-6">{f.isOn ? 'On' : 'Off'}</span>
-                </button>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => { setNotice(null); setEdit({ id: f.id, isOn: f.isOn, name: f.name, trigger: f.trigger, steps: f.steps, stopWhenClosed: f.stopWhenClosed }); }} className={plainBtn}><Pencil size={14} aria-hidden="true" /> Change</button>
-                  <button type="button" onClick={() => setHistory(f)} className={plainBtn}><History size={14} aria-hidden="true" /> History</button>
-                  <button type="button" onClick={() => void remove(f)} aria-label={`Delete ${f.name}`} title="Delete" className={plainBtn}><Trash2 size={14} aria-hidden="true" /></button>
-                </div>
+            <li key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <span className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg sm:flex ${f.isOn ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-400'}`}><Zap size={17} aria-hidden="true" /></span>
+              <button type="button" onClick={() => change(f)} className="group min-w-0 flex-1 basis-52 text-left">
+                <span className="block break-words text-sm font-bold text-slate-900 group-hover:text-crm-blue dark:text-white">{f.name}</span>
+                <span className="block text-xs text-slate-600 dark:text-slate-400">
+                  {[triggerText(f.trigger), countOf(allSteps(f.steps).length, 'step'), f.counts.running ? `${f.counts.running} running` : '', f.counts.done ? `${f.counts.done} finished` : ''].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+              <Switch on={f.isOn} label={f.name} disabled={busy === f.id} onClick={() => void turn(f)} />
+              <div className="flex">
+                <button type="button" onClick={() => change(f)} aria-label={`Change ${f.name}`} title="Change" className={iconBtn}><Pencil size={15} aria-hidden="true" /></button>
+                <button type="button" onClick={() => setHistory(f)} aria-label={`History of ${f.name}`} title="History" className={iconBtn}><History size={15} aria-hidden="true" /></button>
+                <button type="button" onClick={() => void remove(f)} aria-label={`Delete ${f.name}`} title="Delete" className={`${iconBtn} hover:!text-red-600`}><Trash2 size={15} aria-hidden="true" /></button>
               </div>
-              {f.counts.running + f.counts.done + f.counts.stopped > 0 && (
-                <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-sm text-slate-700 dark:border-[#2A3042] dark:text-slate-300">
-                  <span><b>{f.counts.running}</b> in the flow now</span><span><b>{f.counts.done}</b> finished</span><span><b>{f.counts.stopped}</b> stopped</span>
-                  {f.counts.failed > 0 && <button type="button" onClick={() => setHistory(f)} className="font-bold text-red-700 underline dark:text-red-300">{countOf(f.counts.failed, 'problem')} in the last 7 days</button>}
-                </p>
-              )}
             </li>
           ))}
         </ul>
       )}
 
-      </>}
-
+      {log && (
+        <AccessibleModal isOpen onClose={() => setLog(null)} title="History" icon={<History size={18} className="text-crm-blue" />} maxWidth="max-w-4xl">
+          <div className="space-y-4 p-4 sm:p-5">
+            <Segments label="What to show" now={log} items={[['all', 'All'], ['problems', 'Problems']]} onChange={setLog} />
+            <FlowLog key={log} problems={log === 'problems'} />
+          </div>
+        </AccessibleModal>
+      )}
       <AccessibleModal isOpen={choosing} onClose={() => setChoosing(false)} title="New flow" subtitle="Nothing is sent until you turn it on." icon={<Zap size={20} className="text-crm-blue" />} maxWidth="max-w-2xl">
         <div className="p-4 sm:p-5">{ready}</div>
       </AccessibleModal>

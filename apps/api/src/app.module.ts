@@ -30,6 +30,7 @@ import { SettingsModule } from './settings/settings.module';
 import { ActivitiesModule } from './activities/activities.module';
 import { ProjectsModule } from './projects/projects.module';
 import { FlowsModule } from './flows/flows.module';
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { LeadSourcesModule } from './lead-sources/lead-sources.module';
 import { RememberModule } from './remember/remember.module';
 import { PlatformModule } from './platform/platform.module';
@@ -69,6 +70,7 @@ import { ClientErrorsController } from './common/client-errors.controller';
     ProjectsModule,
     FlowsModule,
     LeadSourcesModule,
+    WhatsAppModule,
     RememberModule,
     PlatformModule,
     PlatformAuditModule,

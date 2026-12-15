@@ -121,6 +121,9 @@ model Tenant {
   webhookDeliveries    WebhookDelivery[]
   bankAccounts         CompanyBankAccount[]
   clientErrors         ClientError[]
+  whatsAppAccount      WhatsAppAccount?
+  whatsAppMessages     WhatsAppMessage[]
+  whatsAppStops        WhatsAppStop[]
 
   @@index([status])
 }
@@ -229,6 +232,7 @@ model User {
   pageAccess                  UserPageAccess?
   passwordResetFlows          PasswordResetFlow[]  @relation("UserPasswordResetFlows")
   clientErrors                ClientError[]
+  whatsApp                    WhatsAppMessage[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, employeeCode])
@@ -487,16 +491,17 @@ model Lead {
   updatedAt  DateTime  @updatedAt
   deletedAt  DateTime?
 
-  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  company    Company?       @relation(fields: [companyId], references: [id])
-  contact    Contact?       @relation(fields: [contactId], references: [id])
-  assignedTo User?          @relation("AssignedLeads", fields: [assignedToId], references: [id])
-  createdBy  User?          @relation("CreatedLeads", fields: [createdById], references: [id])
-  project    Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company    Company?          @relation(fields: [companyId], references: [id])
+  contact    Contact?          @relation(fields: [contactId], references: [id])
+  assignedTo User?             @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  createdBy  User?             @relation("CreatedLeads", fields: [createdById], references: [id])
+  project    Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
   activities LeadActivity[]
   quotations Quotation[]
   shares     LeadShare[]
   flowRuns   LeadFlowRun[]
+  whatsApp   WhatsAppMessage[]
 
   @@unique([tenantId, leadNumber])
   @@index([tenantId])
@@ -1082,8 +1087,8 @@ model Invoice {
   convertedFrom Invoice?  @relation("ConvertedDocument", fields: [convertedFromId], references: [id], onDelete: SetNull)
   convertedTo   Invoice[] @relation("ConvertedDocument")
 
-  @@index([convertedFromId])
   @@unique([tenantId, invoiceNumber])
+  @@index([convertedFromId])
   @@index([tenantId])
   @@index([projectId])
 }
@@ -2145,4 +2150,59 @@ model ProjectFile {
 
   @@index([projectId])
   @@index([contentId])
+}
+
+/// A client company's own WhatsApp account at Meta
+model WhatsAppAccount {
+  id            String   @id @default(uuid())
+  tenantId      String   @unique
+  phoneNumberId String
+  wabaId        String
+  token         String // encrypted
+  phone         String   @default("")
+  name          String   @default("")
+  dailyLimit    Int      @default(200)
+  problem       String? // what Meta complained about last; null = fine
+  connectedById String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model WhatsAppMessage {
+  id        String   @id @default(uuid())
+  tenantId  String
+  leadId    String?
+  userId    String?
+  direction String // out | in
+  phone     String // digits only, with the country code
+  text      String
+  template  String?
+  metaId    String?
+  status    String // sending | sent | delivered | read | failed | unknown | received
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lead   Lead?  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, metaId])
+  @@index([tenantId, direction, createdAt])
+  @@index([tenantId, phone, createdAt])
+  @@index([leadId])
+}
+
+/// Customers who wrote STOP
+model WhatsAppStop {
+  id        String   @id @default(uuid())
+  tenantId  String
+  phone     String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, phone])
 }

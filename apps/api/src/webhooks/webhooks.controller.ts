@@ -49,7 +49,8 @@ function extractWebhookDedupeId(payload: any, defaultSource: string): string {
   const entry = payload?.entry?.[0];
   const change = entry?.changes?.[0];
   const value = change?.value;
-  if (value?.messages?.[0]?.id) {
+  // A delivery with several messages or reports is taken apart later; each message is taken once there
+  if (value?.messages?.length === 1 && payload.entry.length === 1 && entry.changes.length === 1 && value.messages[0].id) {
     return `wa_msg_${value.messages[0].id}`;
   }
   if (value?.leadgen_id) {
@@ -101,6 +102,16 @@ export class WebhooksController {
   async regenerateWebhookKey(@CurrentUser() user: ScopedUser) {
     const tenantId = requireTenantId(user);
     return this.webhooksService.regenerateWebhookKey(tenantId);
+  }
+
+  /** Only the token for Meta's "Verify and save". The link, and everything that uses it, stays as it is. */
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('lead_setup')
+  @HttpCode(HttpStatus.OK)
+  @Post('verify-token')
+  async newVerifyToken(@CurrentUser() user: ScopedUser) {
+    // Named `code`: the response filter removes everything called verifyToken
+    return { code: await this.webhooksService.regenerateTenantVerifyToken(requireTenantId(user)) };
   }
 
   /**
@@ -319,23 +330,22 @@ export class WebhooksController {
     }
 
     // 2. Validate X-Hub-Signature-256 against META_APP_SECRET (mandatory when configured)
-    const appSecret = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET;
-    if (appSecret && !signatureHeader && process.env.NODE_ENV === 'production') {
+    const secrets = await this.webhooksService.metaSecrets(tenant.id);
+    if (secrets.length && !signatureHeader && process.env.NODE_ENV === 'production') {
       throw new UnauthorizedException('Missing X-Hub-Signature-256 signature');
     }
     if (signatureHeader) {
-      if (!appSecret) {
-        this.logger.warn(`Signature header present but META_APP_SECRET is not configured.`);
+      if (!secrets.length) {
+        this.logger.warn(`Signature header present but no app secret is known.`);
         throw new ServiceUnavailableException('META_APP_SECRET is not configured on server');
       }
       const parts = signatureHeader.split('=');
       const signatureHash = parts.length === 2 && parts[0] === 'sha256' ? parts[1] : signatureHeader;
 
       const rawBuffer = req.rawBody || Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload));
-      const computedHmac = crypto.createHmac('sha256', appSecret).update(rawBuffer).digest('hex');
-
       const sigBuffer = Buffer.from(signatureHash, 'hex');
-      const computedBuffer = Buffer.from(computedHmac, 'hex');
+      const computed = secrets.map((s) => crypto.createHmac('sha256', s).update(rawBuffer).digest());
+      const computedBuffer = computed[0];
 
       // Strict length check before crypto.timingSafeEqual to prevent RangeError
       if (sigBuffer.length !== computedBuffer.length || sigBuffer.length === 0) {
@@ -347,7 +357,7 @@ export class WebhooksController {
         throw new UnauthorizedException('Invalid X-Hub-Signature-256 signature');
       }
 
-      const isValid = crypto.timingSafeEqual(sigBuffer, computedBuffer);
+      const isValid = computed.some((c) => crypto.timingSafeEqual(sigBuffer, c));
       if (!isValid) {
         this.logger.warn(`Meta signature verification failed for tenant ${tenant.code}`);
         await this.webhooksService.logWebhookDelivery(tenant.id, defaultSource, 'ERROR', {

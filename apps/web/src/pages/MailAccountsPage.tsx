@@ -6,7 +6,8 @@ import {
   ChevronUp, Check, X, Info, Zap, ArrowRight, Activity, Send
 } from 'lucide-react';
 import { mailAccountsApi, leadSourcesApi } from '../services/api';
-import { MailLog, Numbers, SentMail, Views, usePaged, useView } from '../components/settings/DetailParts';
+import { GoodNote, MailLog, Segments, SentMail, Strip, card, iconBtn, usePaged } from '../components/settings/DetailParts';
+import { ErrorNote, Loading, mainBtn } from '../components/inventory/inventoryUi';
 import { askConfirm } from '../components/common/ConfirmDialog';
 import { MailAccount, DomainHealthResult } from '../types';
 
@@ -15,7 +16,7 @@ const firstPage = (page: number) => leadSourcesApi.sentMail(page);
 export default function MailAccountsPage() {
   const [accounts, setAccounts] = useState<MailAccount[]>([]);
   const { data: sent } = usePaged<SentMail>(firstPage, 'The emails could not be loaded.');
-  const view = useView(accounts.length ? 'sent' : 'accounts', ['sent', 'accounts', 'problems'] as const);
+  const [show, setShow] = useState<'all' | 'failed'>('all'); // which emails
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -285,287 +286,67 @@ export default function MailAccountsPage() {
     }
   };
 
+  if (loading && !accounts.length) return <Loading label="Loading..." />;
+  const checks = (h: DomainHealthResult) =>
+    [['SPF', h.spf.status === 'found', h.spf.record && h.spf.status === 'found' ? h.spf.record : h.spf.fix], ['DKIM', h.dkim.status === 'found', h.dkim.fix], ['DMARC', h.dmarc.status === 'found', h.dmarc.fix]] as [string, boolean, string | undefined][];
+
   return (
-    <div className="space-y-6">
-      {/* ─── HEADER ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#2A3042]">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">Mail accounts</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Invoices, quotations and flows are sent from your own email address.</p>
-        </div>
+    <div className="space-y-4">
+      <GoodNote>{successMessage}</GoodNote>
+      {!showModal && <ErrorNote>{errorMessage}</ErrorNote>}
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchAccounts}
-            className="btn-secondary text-xs flex items-center gap-1.5"
-            title="Refresh accounts"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="btn-primary text-xs flex items-center gap-1.5 shadow-glow-blue"
-          >
-            <Plus size={14} />
-            <span>Add Mail Account</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ─── ALERTS ──────────────────────────────────────────────────────── */}
-      <AnimatePresence>
-        {successMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 flex items-center gap-3 text-xs font-semibold shadow-sm"
-          >
-            <CheckCircle2 size={18} className="shrink-0" />
-            <span>{successMessage}</span>
-          </motion.div>
-        )}
-
-        {errorMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 flex items-center gap-3 text-xs font-semibold shadow-sm"
-          >
-            <AlertCircle size={18} className="shrink-0" />
-            <span>{errorMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {sent && <Numbers items={[['Sent today', sent.counts.today], ['Sent this month', sent.counts.month], ['Not sent this month', sent.counts.failed, true], ['Accounts', accounts.length]]} />}
-      <Views now={view} items={[['sent', 'Sent emails'], ['accounts', 'Accounts'], ['problems', sent?.counts.failed ? `Problems (${sent.counts.failed})` : 'Problems']]} />
-      {view !== 'accounts' && <MailLog key={view} failed={view === 'problems'} />}
-
-      {/* ─── ACCOUNTS LIST ───────────────────────────────────────────────── */}
-      {view === 'accounts' && <div className="space-y-4">
-        {loading ? (
-          <div className="card text-center py-16 space-y-3">
-            <RefreshCw size={24} className="animate-spin text-crm-blue mx-auto" />
-            <p className="text-xs text-slate-500 font-medium">Loading configured mail accounts...</p>
+      {!accounts.length ? (
+        <div className={`${card} flex flex-wrap items-center gap-4 p-5`}>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-crm-blue/10 text-crm-blue"><Mail size={20} aria-hidden="true" /></span>
+          <div className="min-w-0 flex-1 basis-52">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">No email connected</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">Invoices and quotations go out from your own address.</p>
           </div>
-        ) : accounts.length === 0 ? (
-          <div className="card text-center py-16 space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-crm-blue/10 text-crm-blue flex items-center justify-center mx-auto">
-              <Mail size={28} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">No email connected yet</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                Connect your company email (Google, Microsoft, GoDaddy or another) to send invoices and quotations from the CRM.
-              </p>
-            </div>
-            <button type="button"
-              onClick={openAddModal}
-              className="btn-primary text-xs inline-flex items-center gap-2 px-4 py-2"
-            >
-              <Plus size={14} /> Connect your email
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4">
-            {accounts.map((acc) => {
-              const health = healthMap[acc.id];
-              const isCheckingHealth = loadingHealth[acc.id];
-
-              return (
-                <div
-                  key={acc.id}
-                  className="card p-5 space-y-4 hover:border-slate-300 dark:hover:border-slate-700 transition-all shadow-xs"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#222738]">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-crm-blue flex items-center justify-center font-bold text-sm shrink-0">
-                        <Mail size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-slate-900 dark:text-white">
-                            {acc.name}
-                          </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                            Active
-                          </span>
-                          {acc.purpose === 'ALL' ? (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                              All Purposes (Alerts, Invoices, Sales)
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                              {acc.purpose}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 font-mono mt-0.5">
-                          {acc.email} {acc.senderName && <span className="text-slate-400">({acc.senderName})</span>}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 self-end sm:self-auto">
-                      <button type="button"
-                        onClick={() => openEditModal(acc)}
-                        className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1"
-                      >
-                        <Edit3 size={12} /> Edit
-                      </button>
-                      <button type="button"
-                        onClick={() => handleDeleteAccount(acc.id, acc.email)}
-                        className="btn-ghost text-xs px-2.5 py-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
-                        title="Delete Mail Account"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
+          <button type="button" onClick={openAddModal} className={mainBtn}><Plus size={15} aria-hidden="true" /> Connect email</button>
+        </div>
+      ) : (
+        <ul className={`${card} divide-y divide-slate-100 dark:divide-[#2A3042]/70`}>
+          {accounts.map((acc) => {
+            const health = healthMap[acc.id];
+            const checking = loadingHealth[acc.id];
+            const bad = health ? checks(health).filter(([, ok]) => !ok).length : 0;
+            return (
+              <li key={acc.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-crm-blue/10 text-crm-blue sm:flex"><Mail size={17} aria-hidden="true" /></span>
+                  <div className="min-w-0 flex-1 basis-52">
+                    <p className="break-all text-sm font-bold text-slate-900 dark:text-white">{acc.email}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">{acc.senderName || acc.name}{acc.purpose === 'BILLING_INVOICES' ? ' · invoices only' : acc.purpose === 'SALES_OUTBOUND' ? ' · sales only' : acc.purpose === 'PRIMARY_ALERTS' ? ' · alerts only' : ''}</p>
                   </div>
-
-                  {/* SMTP Connection Specs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#151823] border border-slate-200 dark:border-[#2A3042]/50">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">SMTP Server</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 truncate block mt-0.5">
-                        {acc.smtpHost}
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#151823] border border-slate-200 dark:border-[#2A3042]/50">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Port & TLS Security</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mt-0.5">
-                        <ShieldCheck size={14} className="text-emerald-500" />
-                        <span>Port {acc.smtpPort}</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 uppercase font-mono">
-                          {acc.encryption === 'ssl' || acc.smtpPort === 465 ? 'SSL (Strict)' : 'STARTTLS (Strict)'}
-                        </span>
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#151823] border border-slate-200 dark:border-[#2A3042]/50">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Auth User</span>
-                      <span className="font-mono text-slate-800 dark:text-slate-200 truncate block mt-0.5">
-                        {acc.smtpUser}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Domain Health Checks Section */}
-                  <div className="pt-2">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <Activity size={14} className="text-crm-teal" />
-                        <span>Domain Deliverability Health (SPF, DKIM, DMARC)</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => loadDomainHealth(acc.id)}
-                        disabled={isCheckingHealth}
-                        className="text-[11px] font-semibold text-crm-blue hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <RefreshCw size={11} className={isCheckingHealth ? 'animate-spin' : ''} />
-                        <span>{isCheckingHealth ? 'Checking DNS...' : 'Re-check DNS'}</span>
-                      </button>
-                    </div>
-
-                    {isCheckingHealth && !health ? (
-                      <div className="text-[11px] text-slate-400 flex items-center gap-2 py-2">
-                        <RefreshCw size={12} className="animate-spin" />
-                        <span>Checking SPF, DKIM, and DMARC records for {acc.email.split('@')[1]}...</span>
-                      </div>
-                    ) : health ? (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                        {/* SPF Status */}
-                        <div className={`p-2.5 rounded-xl border text-xs ${
-                          health.spf.status === 'found'
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 text-emerald-900 dark:text-emerald-300'
-                            : 'bg-red-50/50 dark:bg-red-950/20 border-red-200 dark:border-red-800/40 text-red-900 dark:text-red-300'
-                        }`}>
-                          <div className="flex items-center justify-between font-bold">
-                            <span className="text-[11px] uppercase tracking-wider">SPF Record</span>
-                            {health.spf.status === 'found' ? (
-                              <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                                <CheckCircle2 size={13} /> Verified
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">
-                                <AlertCircle size={13} /> Missing / Invalid
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] mt-1 text-slate-600 dark:text-slate-400 leading-relaxed font-mono">
-                            {health.spf.status === 'found' && health.spf.record ? health.spf.record : health.spf.fix}
-                          </p>
-                        </div>
-
-                        {/* DKIM Status */}
-                        <div className={`p-2.5 rounded-xl border text-xs ${
-                          health.dkim.status === 'found'
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 text-emerald-900 dark:text-emerald-300'
-                            : health.dkim.status === 'not_found_common'
-                            ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40 text-amber-900 dark:text-amber-300'
-                            : 'bg-red-50/50 dark:bg-red-950/20 border-red-200 dark:border-red-800/40 text-red-900 dark:text-red-300'
-                        }`}>
-                          <div className="flex items-center justify-between font-bold">
-                            <span className="text-[11px] uppercase tracking-wider">DKIM Signature</span>
-                            {health.dkim.status === 'found' ? (
-                              <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                                <CheckCircle2 size={13} /> Found ({health.dkim.selector || 'default'})
-                              </span>
-                            ) : health.dkim.status === 'not_found_common' ? (
-                              <span className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-                                <AlertCircle size={13} /> Not found for common names
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">
-                                <AlertCircle size={13} /> Missing
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] mt-1 text-slate-600 dark:text-slate-400 leading-relaxed font-mono truncate" title={health.dkim.fix}>
-                            {health.dkim.fix}
-                          </p>
-                        </div>
-
-                        {/* DMARC Status */}
-                        <div className={`p-2.5 rounded-xl border text-xs ${
-                          health.dmarc.status === 'found'
-                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 text-emerald-900 dark:text-emerald-300'
-                            : 'bg-red-50/50 dark:bg-red-950/20 border-red-200 dark:border-red-800/40 text-red-900 dark:text-red-300'
-                        }`}>
-                          <div className="flex items-center justify-between font-bold">
-                            <span className="text-[11px] uppercase tracking-wider">DMARC Policy</span>
-                            {health.dmarc.status === 'found' ? (
-                              <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                                <CheckCircle2 size={13} /> Verified
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">
-                                <AlertCircle size={13} /> Missing
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] mt-1 text-slate-600 dark:text-slate-400 leading-relaxed font-mono truncate" title={health.dmarc.fix}>
-                            {health.dmarc.fix}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-slate-400">DNS deliverability check not loaded.</div>
-                    )}
+                  <div className="flex items-center">
+                    <button type="button" onClick={() => openEditModal(acc)} aria-label={`Change ${acc.email}`} title="Change" className={iconBtn}><Edit3 size={15} aria-hidden="true" /></button>
+                    <button type="button" onClick={() => handleDeleteAccount(acc.id, acc.email)} aria-label={`Remove ${acc.email}`} title="Remove" className={`${iconBtn} hover:!text-red-600`}><Trash2 size={15} aria-hidden="true" /></button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>}
+                <details className="mt-2 text-sm sm:ml-[52px]">
+                  <summary className={`w-fit cursor-pointer text-xs font-semibold ${bad ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400'}`}>
+                    {health ? (bad ? `May land in spam: ${bad} of 3 checks missing` : 'Set up well') : checking ? 'Checking...' : 'Details'}
+                  </summary>
+                  <dl className="mt-2 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                    {health && checks(health).map(([name, ok, text]) => (
+                      <div key={name} className="flex gap-3"><dt className={`w-14 shrink-0 font-bold ${ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>{name}</dt><dd className="min-w-0 break-words">{ok ? 'Found. ' : ''}{text}</dd></div>
+                    ))}
+                    <div className="flex gap-3"><dt className="w-14 shrink-0 font-bold">Server</dt><dd className="min-w-0 break-all">{acc.smtpHost}, port {acc.smtpPort}, user {acc.smtpUser}</dd></div>
+                  </dl>
+                  <button type="button" onClick={() => void loadDomainHealth(acc.id)} disabled={checking} className="mt-2 text-xs font-bold text-crm-blue hover:underline disabled:opacity-50">{checking ? 'Checking...' : 'Check again'}</button>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {sent && <Strip items={[['Sent today', sent.counts.today], ['This month', sent.counts.month], ['Not sent', sent.counts.failed, true]]} />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segments label="Which emails" now={show} items={[['all', 'All emails'], ['failed', 'Not sent']]} onChange={setShow} />
+        {accounts.length > 0 && <button type="button" onClick={openAddModal} className={mainBtn}><Plus size={15} aria-hidden="true" /> Add email</button>}
+      </div>
+      <MailLog key={show} failed={show === 'failed'} />
 
       {/* ─── ADD / EDIT MAIL ACCOUNT MODAL ───────────────────────────────── */}
       <AnimatePresence>
@@ -585,12 +366,12 @@ export default function MailAccountsPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      {editingAccount ? 'Edit Mail Account' : 'Set Up Mail Account'}
+                      {editingAccount ? 'Change email' : 'Connect your email'}
                     </h3>
                     <p className="text-xs text-slate-500">
                       {wizardStep === 1
-                        ? 'Step 1: Enter your business email address'
-                        : 'Step 2: Authenticate and verify connection'}
+                        ? 'Step 1 of 2'
+                        : 'Step 2 of 2: test, then save'}
                     </p>
                   </div>
                 </div>
@@ -630,7 +411,7 @@ export default function MailAccountsPage() {
                       <Mail size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-                      We will automatically detect your mail server (Google Workspace, Microsoft 365, GoDaddy, Hostinger, Zoho, etc.) and configure TLS settings.
+                      The CRM finds the mail server by itself.
                     </p>
                   </div>
 
@@ -759,7 +540,7 @@ export default function MailAccountsPage() {
                           Use for all purposes
                         </span>
                         <span className="text-[11px] text-slate-500 block">
-                          Use this account for customer invoices, system alerts, and sales outbound emails.
+                          Invoices, quotations, alerts and flows.
                         </span>
                       </div>
                       <input

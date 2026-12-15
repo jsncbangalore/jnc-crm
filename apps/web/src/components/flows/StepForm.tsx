@@ -1,9 +1,11 @@
 /** The form for one step, or for how the flow starts */
 import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { flowsApi } from '../../services/api';
 import { ErrorNote, Field, control, plainBtn, serverMessage } from '../inventory/inventoryUi';
-import { CHECKS, DETAILS, Flow, Person, SOURCES, STAGES, Step } from './flowModel';
+import { CHECKS, DETAILS, Flow, Person, SOURCES, STAGES, Step, summary } from './flowModel';
+import { NoTemplates, templateKey, useTemplates } from '../flow-studio/WhatsAppTab';
 import { TypeSelect } from '../common/TypeSelect';
 
 const full = `${control} w-full`;
@@ -13,8 +15,10 @@ function Message({ label, value, onChange, rows, max, oneLine }: { label: string
   const box = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const add = (key: string) => {
     const el = box.current;
-    const from = el?.selectionStart ?? value.length;
-    const to = el?.selectionEnd ?? from;
+    let from = el?.selectionStart ?? value.length;
+    let to = el?.selectionEnd ?? from;
+    // Never inside another detail: {name{company}} would be sent to the customer like that
+    for (const m of value.matchAll(/\{[a-z_]+\}/g)) if (from > m.index! && from < m.index! + m[0].length) from = to = m.index! + m[0].length;
     const text = `{${key}}`;
     onChange(value.slice(0, from) + text + value.slice(to));
     requestAnimationFrame(() => {
@@ -75,6 +79,8 @@ export function StepForm({ step, people, onChange }: { step: Step; people: Perso
           <ErrorNote>{note.error}</ErrorNote>
         </div>
       );
+    case 'whatsapp_send':
+      return <WhatsAppSend step={step} onChange={onChange} />;
     case 'whatsapp':
       return (
         <div className="space-y-3">
@@ -123,6 +129,32 @@ export function StepForm({ step, people, onChange }: { step: Step; people: Perso
     default:
       return <p className="text-sm text-slate-700 dark:text-slate-300">The flow ends here for this lead.</p>;
   }
+}
+
+/** An approved text from Meta; each of its places gets a customer detail */
+function WhatsAppSend({ step, onChange }: { step: Step; onChange: (patch: Partial<Step>) => void }) {
+  const { list, error } = useTemplates();
+  const choose = (key: string) => {
+    const t = list?.items.find((x) => templateKey(x) === key);
+    if (t) onChange({ name: t.name, language: t.language, body: t.body, fields: t.fields, named: t.named, values: t.fields.map((_, i) => ['{name}', '{product}'][i] || '') });
+  };
+  if (error) return <div className="space-y-3"><ErrorNote>{error}</ErrorNote><Link to="/start-setup?tab=whatsapp" className="text-sm font-bold text-crm-blue hover:underline">Open WhatsApp settings</Link></div>;
+  if (!list) return <p className="text-sm text-slate-600 dark:text-slate-400">Asking Meta for your texts...</p>;
+  if (!list.items.length) return <NoTemplates others={list.others} />;
+  const key = templateKey(step);
+  return (
+    <div className="space-y-4">
+      <Field label="Approved text">
+        <select value={key} onChange={(e) => choose(e.target.value)} className={full}>
+          {!list.items.some((t) => templateKey(t) === key) && <option value={key}>{step.name ? `${step.name} (not found at Meta)` : 'Choose'}</option>}
+          {list.items.map((t) => <option key={templateKey(t)} value={templateKey(t)}>{t.name} ({t.language})</option>)}
+        </select>
+      </Field>
+      {step.fields?.map((f, i) => <Message key={`${key}${f}`} label={`In place of {{${f}}}`} oneLine max={300} value={step.values?.[i] || ''} onChange={(v) => onChange({ values: step.fields!.map((_, n) => (n === i ? v : step.values?.[n] || '')) })} />)}
+      {step.name && <p className="whitespace-pre-line rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-500/10 dark:text-emerald-100">{summary(step, [])}</p>}
+      <p className="text-xs text-slate-600 dark:text-slate-400">Sent by itself. Send only to customers who agreed to get your messages. Who writes STOP gets nothing more.</p>
+    </div>
+  );
 }
 
 export function StartForm({ flow, onChange }: { flow: Pick<Flow, 'trigger' | 'stopWhenClosed'>; onChange: (patch: Partial<Flow>) => void }) {

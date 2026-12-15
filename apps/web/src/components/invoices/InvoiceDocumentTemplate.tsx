@@ -204,10 +204,10 @@ export default function InvoiceDocumentTemplate({
 
   const effectiveTotal = isDC
     ? effectiveSubtotal
-    : isSEZ
-    ? effectiveSubtotal
     : (invoice.totalAmount && invoice.totalAmount > 0
         ? invoice.totalAmount
+        : isSEZ
+        ? effectiveSubtotal
         : (effectiveSubtotal + (invoice.igstAmount || 0) + (invoice.cgstAmount || 0) + (invoice.sgstAmount || 0)));
 
   // BUG-10: the printed Total is rounded to the rupee, so show an explicit Round-off line and
@@ -342,7 +342,7 @@ export default function InvoiceDocumentTemplate({
         <div>
           {/* Top Company Header with Logo & Details */}
           <div className="text-center space-y-1 pb-2 border-b border-black">
-            {resolvedLogo && !logoFailed ? (
+            {!includeHeader ? null : resolvedLogo && !logoFailed ? (
               <div className="flex justify-center mb-1">
                 <img
                   src={resolvedLogo}
@@ -369,11 +369,11 @@ export default function InvoiceDocumentTemplate({
                 </button>
               </div>
             ) : null}
-            <h2 className="text-sm font-bold text-black uppercase tracking-wider">
+            {includeHeader && <h2 className="text-sm font-bold text-black uppercase tracking-wider">
               {effectiveCompanyName}
-            </h2>
-            {companyAddressText && <p className="text-[10px] text-black">{companyAddressText}</p>}
-            {(profile?.phone || profile?.email) && (
+            </h2>}
+            {includeHeader && companyAddressText && <p className="text-[10px] text-black">{companyAddressText}</p>}
+            {includeHeader && (profile?.phone || profile?.email) && (
               <p className="text-[10px] text-black">
                 {[profile?.phone ? `Contact No: ${profile.phone}` : '', profile?.email ? `E-mail: ${profile.email}` : ''].filter(Boolean).join(', ')}
               </p>
@@ -403,7 +403,7 @@ export default function InvoiceDocumentTemplate({
             </div>
             <div className="p-2 space-y-1 text-right">
               <p className="font-bold text-black">Date :- <span className="font-normal">{formatDateDMY(invoice.invoiceDate)}</span></p>
-              <p className="font-bold text-black">PO-No :- <span className="font-mono font-bold">{invoice.invoiceNumber}</span></p>
+              <p className="font-bold text-black">PO-No :- <span className="font-bold">{invoice.invoiceNumber}</span></p>
             </div>
           </div>
 
@@ -534,14 +534,14 @@ export default function InvoiceDocumentTemplate({
         )}
 
         {/* ── 3. COMPANY HEADER & INVOICE METADATA TABLE ─────────────────── */}
-        {includeHeader ? (
+        {(
           <table className="w-full border-collapse border-b border-black bg-white text-black">
             <tbody>
               <tr>
                 {/* Left Half (50%): Company Details + Logo */}
                 <td className="w-1/2 p-2 align-top border-r border-black space-y-0.5 text-[10.5px]">
-                  {/* Brand Logo */}
-                  {resolvedLogo && !logoFailed ? (
+                  {/* Brand Logo. Without header the paper has the logo, name and address printed on it. */}
+                  {!includeHeader ? null : resolvedLogo && !logoFailed ? (
                     <div className="mb-1 flex items-center">
                       <img
                         src={resolvedLogo}
@@ -570,11 +570,11 @@ export default function InvoiceDocumentTemplate({
                     </div>
                   ) : null}
 
-                  <p className="font-bold text-xs text-black leading-tight">{effectiveCompanyName}</p>
-                  {(profile?.addressLine1 || profile?.address) ? (
+                  {includeHeader && <p className="font-bold text-xs text-black leading-tight">{effectiveCompanyName}</p>}
+                  {includeHeader && (profile?.addressLine1 || profile?.address) ? (
                     <p className="text-black font-medium leading-tight">{profile.addressLine1 || profile.address}</p>
                   ) : null}
-                  {profile && (profile.city || profile.pincode || profile.addressLine2) ? (
+                  {includeHeader && profile && (profile.city || profile.pincode || profile.addressLine2) ? (
                     <p className="text-black font-medium leading-tight">{`${profile.addressLine2 || ''} ${profile.city || ''} ${profile.pincode || ''}`.trim()}</p>
                   ) : null}
                   {profile?.gstin ? (
@@ -586,7 +586,7 @@ export default function InvoiceDocumentTemplate({
                   {(profile?.state || resolvedCompanyStateCode) ? (
                     <p className="text-black font-medium leading-tight">State Name : {profile?.state || 'Karnataka'}, Code - {resolvedCompanyStateCode || '29'}</p>
                   ) : null}
-                  {profile?.email ? (
+                  {includeHeader && profile?.email ? (
                     <p className="text-black font-medium leading-tight">Email : {profile.email}</p>
                   ) : null}
                 </td>
@@ -598,7 +598,7 @@ export default function InvoiceDocumentTemplate({
                       <tr className="border-b border-black">
                         <td className="p-1.5 w-1/2 border-r border-black text-black">
                           <span className="font-bold text-black">{isDC ? 'DC No' : isCreditNote ? 'CN No' : isProforma ? 'Proforma No' : 'Invoice No'} : </span>
-                          <span className="font-mono font-bold text-black">{invoice.invoiceNumber}</span>
+                          <span className="inline-block font-bold text-black">{invoice.invoiceNumber}</span>
                         </td>
                         <td className="p-1.5 w-1/2 text-black">
                           <span className="font-bold text-black">Dated: </span>
@@ -649,7 +649,7 @@ export default function InvoiceDocumentTemplate({
                       {isSEZ && (
                         <tr>
                           <td colSpan={2} className="p-1.5 bg-gray-50 text-black">
-                            <p className="font-bold text-black">LUT/Bond No : <span className="font-mono font-bold text-black">{invoice.lutBondNo || profile?.lutBondNo || ''}</span></p>
+                            <p className="font-bold text-black">LUT/Bond No : <span className="font-bold text-black">{invoice.lutBondNo || profile?.lutBondNo || ''}</span></p>
                             <p className="text-black font-semibold">{invoice.lutValidity || profile?.lutValidity || ''}</p>
                           </td>
                         </tr>
@@ -660,10 +660,6 @@ export default function InvoiceDocumentTemplate({
               </tr>
             </tbody>
           </table>
-        ) : (
-          <div className="p-3 border-b border-black text-center text-xs font-semibold text-slate-400 bg-gray-50 italic">
-            [Header & Logo Space Omitted for Pre-Printed Stationery]
-          </div>
         )}
 
         {/* ── 4. BILLING & DELIVERY ADDRESS BOX (PERFECT 50% - 50% SPLIT) ─── */}
@@ -1047,7 +1043,7 @@ export default function InvoiceDocumentTemplate({
                               <p className="font-bold text-[10.5px] text-black">Company's Bank Details</p>
                               <p><span className="font-medium">A/C Holder's Name : </span><strong>{profile?.bankDetails?.accountHolderName || effectiveCompanyName}</strong></p>
                               <p><span className="font-medium">Bank Name : </span><strong>{profile?.bankDetails?.bankName || ''}</strong></p>
-                              <p><span className="font-medium">A/c No : </span><strong className="font-mono">{profile?.bankDetails?.accountNumber || ''}</strong></p>
+                              <p><span className="font-medium">A/c No : </span><strong>{profile?.bankDetails?.accountNumber || ''}</strong></p>
                               <p><span className="font-medium">Branch & IFS Code : </span><strong>{profile?.bankDetails?.branch || ''} {profile?.bankDetails?.ifscCode ? `& ${profile.bankDetails.ifscCode}` : ''}</strong></p>
                             </>
                           ) : (
@@ -1059,7 +1055,7 @@ export default function InvoiceDocumentTemplate({
                             <p className="text-[9.5px] text-black font-medium">Received the above goods in sound condition & correct quantity.</p>
                             <div className="pt-3 flex justify-between items-end text-[9.5px] text-black font-medium">
                               <span>Receiver's Sign & Date</span>
-                              <span className="font-mono text-black font-bold">Official Company Seal</span>
+                              <span className="text-black font-bold">Official Company Seal</span>
                             </div>
                           </div>
                         )}

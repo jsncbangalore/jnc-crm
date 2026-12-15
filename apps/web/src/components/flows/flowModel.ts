@@ -1,7 +1,7 @@
 /** Lead flows: the words, the step kinds, ready-made flows and the small helpers that change the list of steps. */
-import { Clock, Flag, GitBranch, ListTodo, LucideIcon, Mail, MessageCircle, StopCircle, UserPlus } from 'lucide-react';
+import { Clock, Flag, GitBranch, ListTodo, LucideIcon, Mail, MessageCircle, Send, StopCircle, UserPlus } from 'lucide-react';
 
-export type StepType = 'email' | 'whatsapp' | 'task' | 'wait' | 'assign' | 'status' | 'check' | 'stop';
+export type StepType = 'email' | 'whatsapp_send' | 'whatsapp' | 'task' | 'wait' | 'assign' | 'status' | 'check' | 'stop';
 export interface Step {
   id: string;
   type: StepType;
@@ -16,6 +16,12 @@ export interface Step {
   status?: string;
   check?: string;
   value?: string;
+  // whatsapp_send: the approved text, and what goes into its places
+  name?: string;
+  language?: string;
+  fields?: string[];
+  named?: boolean;
+  values?: string[];
   yes?: Step[];
   no?: Step[];
 }
@@ -43,7 +49,7 @@ export const STAGES: [string, string][] = [['new', 'New'], ['contacted', 'Contac
 export const SOURCES: [string, string][] = [['indiamart', 'IndiaMART'], ['web', 'Website'], ['whatsapp', 'WhatsApp'], ['meta', 'Facebook and Instagram'], ['manual', 'Added by hand']];
 export const CHECKS: [string, string][] = [
   ['not_contacted', 'Nobody has contacted the customer yet'], ['status_is', 'The lead is in the stage'], ['status_not', 'The lead is not in the stage'],
-  ['has_email', 'The lead has an email address'], ['source_is', 'The lead came from'], ['value_over', 'The deal value is more than'],
+  ['has_email', 'The lead has an email address'], ['wa_answered', 'The customer answered on WhatsApp'], ['source_is', 'The lead came from'], ['value_over', 'The deal value is more than'],
 ];
 export const DETAILS: [string, string][] = [
   ['name', 'Customer name'], ['company', 'Customer company'], ['product', 'Product'], ['quantity', 'Quantity'], ['lead_number', 'Lead number'], ['assigned', 'Sales person'], ['my_company', 'My company'], ['my_phone', 'My phone'],
@@ -52,6 +58,7 @@ const labelOf = (list: [string, string][], key?: string) => list.find(([k]) => k
 
 export const KINDS: Record<StepType, { label: string; hint: string; icon: LucideIcon; tone: string }> = {
   email: { label: 'Send email', hint: 'From your company address', icon: Mail, tone: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
+  whatsapp_send: { label: 'Send WhatsApp', hint: 'By itself, from your own number', icon: Send, tone: 'bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-300' },
   whatsapp: { label: 'WhatsApp task', hint: 'Message ready, your team presses Send', icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
   task: { label: 'Make a task', hint: 'For the sales person of the lead', icon: ListTodo, tone: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300' },
   wait: { label: 'Wait', hint: 'Minutes, hours or days', icon: Clock, tone: 'bg-slate-200 text-slate-700 dark:bg-slate-500/25 dark:text-slate-200' },
@@ -65,6 +72,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 export const newStep = (type: StepType): Step => ({
   id: newId(), type,
   ...(type === 'email' ? { subject: '', body: 'Dear {name},\n\n\n\nRegards,\n{assigned}' }
+    : type === 'whatsapp_send' ? { name: '', language: '', body: '', fields: [], named: false, values: [] }
     : type === 'whatsapp' ? { message: 'Hello {name}, ' }
     : type === 'task' ? { title: 'Call {name}', note: '' }
     : type === 'wait' ? { amount: 1, unit: 'days' as const }
@@ -81,6 +89,8 @@ export function summary(s: Step, people: Person[]): string {
       return s.subject || '';
     case 'whatsapp':
       return s.message || '';
+    case 'whatsapp_send':
+      return (s.body || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (all, f) => s.values?.[(s.fields || []).indexOf(f)] || all);
     case 'task':
       return s.title || '';
     case 'wait':
@@ -99,7 +109,7 @@ export const triggerText = (t: Trigger) =>
   t.event === 'status_change' ? `A lead moves to ${labelOf(STAGES, t.status)}` : t.sources.length ? `A new lead comes from ${t.sources.map((s) => labelOf(SOURCES, s)).join(', ')}` : 'A new lead comes in';
 
 export const isEmpty = (s: Step) =>
-  (s.type === 'email' && (!s.subject?.trim() || !s.body?.trim())) || (s.type === 'whatsapp' && !s.message?.trim()) || (s.type === 'task' && !s.title?.trim()) ||
+  (s.type === 'email' && (!s.subject?.trim() || !s.body?.trim())) || (s.type === 'whatsapp' && !s.message?.trim()) || (s.type === 'whatsapp_send' && (!s.name || (s.fields || []).some((_, i) => !s.values?.[i]?.trim()))) || (s.type === 'task' && !s.title?.trim()) ||
   (s.type === 'wait' && !(Number(s.amount) >= 1)) || (s.type === 'check' && s.check === 'value_over' && !(Number(s.value) > 0));
 
 export const allSteps = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...allSteps(s.yes || []), ...allSteps(s.no || [])]);

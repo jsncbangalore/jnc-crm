@@ -1,10 +1,16 @@
 /** The names leads are stored under, and the names their deliveries are logged under, for each page in Settings */
 export const SOURCES = {
   indiamart: { leads: ['indiamart'], logs: ['INDIAMART'] },
-  meta: { leads: ['whatsapp', 'meta', 'facebook_lead_ads', 'instagram_lead_ads'], logs: ['WHATSAPP', 'META', 'FACEBOOK_LEAD_ADS', 'INSTAGRAM_LEAD_ADS'] },
+  whatsapp: { leads: ['whatsapp'], logs: ['WHATSAPP'] },
+  meta: { leads: ['meta', 'facebook_lead_ads', 'instagram_lead_ads'], logs: ['META', 'FACEBOOK_LEAD_ADS', 'INSTAGRAM_LEAD_ADS'] },
   website: { leads: ['web', 'website_demo', 'public_contact_form'], logs: ['WEB', 'WEBSITE'] },
 } as const;
 export type SourceKey = keyof typeof SOURCES;
+export const SOURCE_KEYS = Object.keys(SOURCES) as SourceKey[];
+
+/** 'other': added by hand, imported, or from a source without a page of its own */
+export const sourceKeyOf = (source: string): SourceKey | 'other' => SOURCE_KEYS.find((k) => (SOURCES[k].leads as readonly string[]).includes(source)) || 'other';
+export const ALL_SOURCE_NAMES: string[] = SOURCE_KEYS.flatMap((k) => [...SOURCES[k].leads]);
 
 export const pageOf = (value?: string) => Math.min(10_000, Math.max(1, Math.floor(Number(value)) || 1));
 

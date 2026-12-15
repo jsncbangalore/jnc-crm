@@ -8,9 +8,10 @@ import { AuditModule } from '../audit/audit.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { InventoryModule } from '../inventory/inventory.module';
+import { FlowsModule } from '../flows/flows.module';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, AuditModule, LedgerModule, PaymentsModule, InventoryModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, AuditModule, LedgerModule, PaymentsModule, InventoryModule, FlowsModule],
   controllers: [InvoicingController],
   providers: [InvoicingService],
   exports: [InvoicingService],

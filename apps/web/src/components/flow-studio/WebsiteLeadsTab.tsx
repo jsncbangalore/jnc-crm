@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Globe, Copy, Check, ExternalLink, Code2, CheckCircle2, RefreshCw, Eye, Send, Plus, Trash2, Sliders, Palette, Package, AlertCircle, Pencil, X, RotateCcw, SlidersHorizontal,
-} from 'lucide-react';
+/** Leads from the company's own website: connect a form that is there, or make one here and put it on the website. */
+import React, { useEffect, useState } from 'react';
+import { ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { getPublicWebhookBaseUrl, webFormApi } from '../../services/api';
 import { askConfirm } from '../common/ConfirmDialog';
+import { ErrorNote, Field, Loading, control, countOf, mainBtn, plainBtn, serverMessage, timeOf } from '../inventory/inventoryUi';
+import { CopyField, GoodNote, Segments, StatusBar, Switch, card, iconBtn } from '../settings/DetailParts';
 import WebsiteConnectPanel from './WebsiteConnectPanel';
 
 interface ProductItem {
@@ -43,16 +44,17 @@ const DEFAULT_FIELDS: Record<string, FieldConfigItem> = {
 };
 
 const FIELD_LABELS: Record<string, string> = {
-  name: 'Client Name',
-  phone: 'Mobile / WhatsApp Number',
-  email: 'Email Address',
-  company: 'Company / Organization',
-  city: 'City / Location',
-  product: 'Product / System Selection',
-  quantity: 'Target Quantity / Units',
-  urgency: 'Timeline / Urgency',
-  message: 'Custom Notes / Specifications',
+  name: 'Name', phone: 'Phone', email: 'Email', company: 'Company', city: 'City', product: 'Product', quantity: 'Quantity', urgency: 'How soon', message: 'Message',
 };
+const SHADOWS: Record<string, string> = { none: 'none', soft: '0 4px 15px rgba(0,0,0,0.04)', medium: '0 8px 30px rgba(0,0,0,0.06)', deep: '0 15px 40px rgba(0,0,0,0.12)' };
+const BORDERS: Record<string, string> = { none: 'none', subtle: '1px solid #e2e8f0', dark: '1px solid #334155' };
+const LOOK: [key: 'height' | 'width' | 'radius' | 'shadow' | 'border', label: string, options: [string, string][]][] = [
+  ['height', 'Height', [['600px', 'Small'], ['700px', 'Normal'], ['800px', 'Tall'], ['900px', 'Taller'], ['1000px', 'Full']]],
+  ['width', 'Width', [['100%', 'Full width'], ['800px', '800 px'], ['640px', '640 px'], ['500px', '500 px']]],
+  ['radius', 'Corners', [['0px', 'Square'], ['8px', 'A little round'], ['16px', 'Round'], ['24px', 'Very round']]],
+  ['shadow', 'Shadow', [['none', 'None'], ['soft', 'Soft'], ['medium', 'Medium'], ['deep', 'Deep']]],
+  ['border', 'Border', [['none', 'None'], ['subtle', 'Light'], ['dark', 'Dark']]],
+];
 
 export default function WebsiteLeadsTab() {
   const [loading, setLoading] = useState(true);
@@ -61,7 +63,7 @@ export default function WebsiteLeadsTab() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const [tenantKey, setTenantKey] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'connect' | 'settings' | 'products' | 'fields' | 'embed' | 'preview'>('connect');
+  const [activeTab, setActiveTab] = useState<'connect' | 'form' | 'share'>('connect');
   const [publicBaseUrl, setPublicBaseUrl] = useState('');
   const [webStats, setWebStats] = useState<{ count: number; lastAt: string | null; lastName: string | null }>({ count: 0, lastAt: null, lastName: null });
   const [statsLoading, setStatsLoading] = useState(false);
@@ -81,26 +83,8 @@ export default function WebsiteLeadsTab() {
     allowedOrigins: [],
   });
 
-  // Product Add & Edit State
-  const [newProdName, setNewProdName] = useState('');
-  const [newProdCat, setNewProdCat] = useState('');
-  const [editingProdIndex, setEditingProdIndex] = useState<number | null>(null);
-  const [editingProdName, setEditingProdName] = useState('');
-  const [editingProdCat, setEditingProdCat] = useState('');
-
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regeneratingKey, setRegeneratingKey] = useState(false);
-
-  // iFrame Embed Snippet Customizer & Editing State
-  const [embedWidth, setEmbedWidth] = useState('100%');
-  const [embedHeight, setEmbedHeight] = useState('700px');
-  const [embedRadius, setEmbedRadius] = useState('16px');
-  const [embedShadow, setEmbedShadow] = useState('medium'); // 'none' | 'soft' | 'medium' | 'deep'
-  const [embedBorder, setEmbedBorder] = useState('none'); // 'none' | 'subtle' | 'dark'
-  const [embedTitle, setEmbedTitle] = useState('Website Inquiry Form');
-  const [includeAutoResizeScript, setIncludeAutoResizeScript] = useState(false);
-  const [isManualEditMode, setIsManualEditMode] = useState(false);
-  const [manualEmbedCode, setManualEmbedCode] = useState('');
+  const [look, setLook] = useState({ height: '700px', width: '100%', radius: '16px', shadow: 'medium', border: 'none', grow: false }); // how the form sits in their page
 
   const applyStats = (d: any) => {
     setPublicBaseUrl(d.publicBaseUrl || '');
@@ -166,39 +150,18 @@ export default function WebsiteLeadsTab() {
   }, []);
 
   const publicBase = getPublicWebhookBaseUrl();
-  const webhookUrl = `${publicBase}/api/v1/webhooks/website/${tenantKey || '{YOUR_TENANT_KEY}'}`;
   const hostedFormUrl = `${window.location.origin}/inquiry?key=${tenantKey || ''}`;
 
-  // Generate dynamic embed iframe styles
-  const getShadowCss = () => {
-    switch (embedShadow) {
-      case 'none': return 'box-shadow:none;';
-      case 'soft': return 'box-shadow:0 4px 15px rgba(0,0,0,0.04);';
-      case 'medium': return 'box-shadow:0 8px 30px rgba(0,0,0,0.06);';
-      case 'deep': return 'box-shadow:0 15px 40px rgba(0,0,0,0.12);';
-      default: return 'box-shadow:0 8px 30px rgba(0,0,0,0.06);';
-    }
-  };
-
-  const getBorderCss = () => {
-    switch (embedBorder) {
-      case 'none': return 'border:none;';
-      case 'subtle': return 'border:1px solid #e2e8f0;';
-      case 'dark': return 'border:1px solid #334155;';
-      default: return 'border:none;';
-    }
-  };
-
-  const defaultEmbedCode = `<iframe
+  const embedCode = `<iframe
   id="crm-inquiry-iframe"
   src="${hostedFormUrl}"
-  width="${embedWidth}"
-  height="${embedHeight}"
+  width="${look.width}"
+  height="${look.height}"
   frameborder="0"
-  style="${getBorderCss()}border-radius:${embedRadius};${getShadowCss()}max-width:100%;transition:height 0.25s ease;"
-  title="${embedTitle || 'Website Inquiry Form'}"
+  style="border:${BORDERS[look.border]};border-radius:${look.radius};box-shadow:${SHADOWS[look.shadow]};max-width:100%;transition:height 0.25s ease;"
+  title="Website Inquiry Form"
   loading="lazy"
-></iframe>${includeAutoResizeScript ? `\n\n<script>
+></iframe>${look.grow ? `\n\n<script>
 window.addEventListener('message', function(e) {
   if (e.data && e.data.type === 'CRM_FORM_RESIZE' && e.data.height) {
     var iframe = document.getElementById('crm-inquiry-iframe');
@@ -206,35 +169,6 @@ window.addEventListener('message', function(e) {
   }
 });
 </script>` : ''}`;
-
-  const currentEmbedCode = isManualEditMode ? manualEmbedCode : defaultEmbedCode;
-
-  const handleToggleManualEdit = () => {
-    if (!isManualEditMode) {
-      setManualEmbedCode(defaultEmbedCode);
-      setIsManualEditMode(true);
-    } else {
-      setIsManualEditMode(false);
-    }
-  };
-
-  const handleResetEmbedCode = () => {
-    setEmbedWidth('100%');
-    setEmbedHeight('700px');
-    setEmbedRadius('16px');
-    setEmbedShadow('medium');
-    setEmbedBorder('none');
-    setEmbedTitle('Website Inquiry Form');
-    setIncludeAutoResizeScript(false);
-    setIsManualEditMode(false);
-    setManualEmbedCode('');
-  };
-
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2500);
-  };
 
   const buildPayload = (st: WebFormSettingsState) => ({
     isEnabled: st.isEnabled,
@@ -245,7 +179,7 @@ window.addEventListener('message', function(e) {
     thankYouTitle: st.thankYouTitle,
     thankYouMessage: st.thankYouMessage,
     redirectUrl: st.redirectUrl.trim() ? st.redirectUrl.trim() : null,
-    products: st.products,
+    products: st.products.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), category: p.category?.trim() || 'General' })),
     fields: st.fields,
     allowedOrigins: st.allowedOrigins,
   });
@@ -285,15 +219,14 @@ window.addEventListener('message', function(e) {
         setTimeout(() => setSaveSuccess(false), 3500);
       }
     } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Failed to save settings.';
-      setSaveError(msg);
+      setSaveError(serverMessage(err, 'The form could not be saved.'));
     } finally {
       setSaving(false);
     }
   };
 
   const handleRegenerateKey = async () => {
-    if (!(await askConfirm({ title: 'Make a new webhook key?', text: 'Forms and integrations that use the old key stop working.', yes: 'Make new key', danger: true }))) {
+    if (!(await askConfirm({ title: 'Make a new key?', text: 'All links with the old key stop working at once: the website code and form, IndiaMART, and Facebook and WhatsApp. You must paste each of them again.', yes: 'Make new key', danger: true }))) {
       return;
     }
     setRegeneratingKey(true);
@@ -304,59 +237,14 @@ window.addEventListener('message', function(e) {
         localStorage.setItem('crm_tenant_webhook_key', res.data.webhookKey);
       }
     } catch (err: any) {
-      alert('Failed to regenerate key: ' + (err?.response?.data?.message || err.message));
+      setSaveError(serverMessage(err, 'A new key could not be made.'));
     } finally {
       setRegeneratingKey(false);
     }
   };
 
-  // Product Add & Edit Handlers
-  const handleAddProduct = () => {
-    if (!newProdName.trim()) return;
-    setSettings((prev) => ({
-      ...prev,
-      products: [...prev.products, { name: newProdName.trim(), category: newProdCat.trim() || 'General' }],
-    }));
-    setNewProdName('');
-    setNewProdCat('');
-  };
-
-  const handleStartEditProduct = (index: number) => {
-    setEditingProdIndex(index);
-    setEditingProdName(settings.products[index].name);
-    setEditingProdCat(settings.products[index].category || 'General');
-  };
-
-  const handleSaveEditProduct = () => {
-    if (editingProdIndex === null || !editingProdName.trim()) return;
-    setSettings((prev) => {
-      const updated = [...prev.products];
-      updated[editingProdIndex] = {
-        name: editingProdName.trim(),
-        category: editingProdCat.trim() || 'General',
-      };
-      return { ...prev, products: updated };
-    });
-    setEditingProdIndex(null);
-    setEditingProdName('');
-    setEditingProdCat('');
-  };
-
-  const handleCancelEditProduct = () => {
-    setEditingProdIndex(null);
-    setEditingProdName('');
-    setEditingProdCat('');
-  };
-
-  const handleRemoveProduct = (index: number) => {
-    setSettings((prev) => ({
-      ...prev,
-      products: prev.products.filter((_, i) => i !== index),
-    }));
-    if (editingProdIndex === index) {
-      setEditingProdIndex(null);
-    }
-  };
+  const setProducts = (products: ProductItem[]) => setSettings((prev) => ({ ...prev, products }));
+  const set = (patch: Partial<WebFormSettingsState>) => setSettings((prev) => ({ ...prev, ...patch }));
 
   const handleFieldToggle = (fieldName: string, key: 'show' | 'required') => {
     setSettings((prev) => {
@@ -375,787 +263,129 @@ window.addEventListener('message', function(e) {
     });
   };
 
-  if (loading) {
-    return (
-      <div className="p-12 text-center text-xs text-slate-500">
-        <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-crm-blue" />
-        Loading website lead integration settings...
-      </div>
-    );
-  }
+  if (loading) return <Loading label="Loading..." />;
 
+  const receiving = settings.isEnabled && webStats.count > 0;
+  const full = `${control} w-full`;
+  const title = 'text-sm font-bold text-slate-900 dark:text-white';
   return (
-    <div className="space-y-6">
-      {/* ─── HEADER ─── */}
-      <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-slate-200 dark:border-[#22293A]">
-        <span />
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.isEnabled}
-            onClick={toggleEnabled}
-            disabled={switchSaving}
-            data-testid="web-enabled-switch"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#121622] cursor-pointer disabled:opacity-60"
-            title={settings.isEnabled ? 'Click to stop accepting website leads' : 'Click to start accepting website leads'}
-          >
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Accept website leads</span>
-            <span className={`relative w-9 h-5 rounded-full transition-colors ${settings.isEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}>
-              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${settings.isEnabled ? 'left-[18px]' : 'left-0.5'}`} />
-            </span>
-            <span className={`text-xs font-bold w-6 ${settings.isEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>{settings.isEnabled ? 'On' : 'Off'}</span>
-          </button>
-          {activeTab !== 'connect' && (
-            <button
-              type="button"
-              onClick={handleSaveSettings}
-              disabled={saving}
-              className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2.5 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
-            >
-              <Check size={13} className={saving ? 'animate-spin' : ''} />
-              <span>{saving ? 'Saving...' : 'Save changes'}</span>
-            </button>
-          )}
-        </div>
+    <div className="space-y-4">
+      <section className={`${card} p-4 sm:p-5`}>
+        <StatusBar
+          good={receiving}
+          title={!settings.isEnabled ? 'Website leads are off' : receiving ? 'Your website is connected' : settings.allowedOrigins.length ? 'Waiting for the first lead' : 'Your website is not connected yet'}
+          text={webStats.count ? `${countOf(webStats.count, 'lead')}${webStats.lastAt ? ` · last one ${timeOf(webStats.lastAt)}` : ''}` : 'No lead has arrived.'}
+        >
+          <Switch on={settings.isEnabled} label="Accept website leads" disabled={switchSaving} onClick={() => void toggleEnabled()} testId="web-enabled-switch" />
+        </StatusBar>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segments label="Website" now={activeTab} items={[['connect', 'Connect'], ['form', 'Form'], ['share', 'Share']]} onChange={setActiveTab} />
+        {activeTab !== 'connect' && (
+          <div className="flex gap-2">
+            <a href={hostedFormUrl} target="_blank" rel="noopener noreferrer" className={plainBtn}>See the form <ExternalLink size={14} aria-hidden="true" /></a>
+            {activeTab === 'form' && <button type="button" onClick={() => void handleSaveSettings()} disabled={saving} className={mainBtn}>{saving ? 'Saving' : 'Save'}</button>}
+          </div>
+        )}
       </div>
-
-      {!settings.isEnabled && (
-        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-sm flex items-center gap-2">
-          <AlertCircle size={15} className="text-amber-500 shrink-0" />
-          <span>Website leads are turned <strong>off</strong>, so enquiries are not accepted. Turn on "Accept website leads" above.</span>
-        </div>
-      )}
-
-      {/* Feedback Notifications */}
-      {saveSuccess && (
-        <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
-          <span>Form settings saved and active.</span>
-        </div>
-      )}
-
-      {saveError && (
-        <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-500/30 text-red-800 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
-          <AlertCircle size={15} className="text-red-500 shrink-0" />
-          <span>{saveError}</span>
-        </div>
-      )}
-
-      {/* ─── SUB-NAVIGATION TABS ─── */}
-      <div className="flex items-center gap-1 border-b border-slate-200 dark:border-[#22293A] overflow-x-auto pb-px">
-        {[
-          { id: 'connect', label: 'Connect your website', icon: Globe },
-          { id: 'embed', label: 'Ready-made form', icon: Code2 },
-          { id: 'settings', label: 'Branding & Copy', icon: Palette },
-          { id: 'products', label: `Products (${settings.products.length})`, icon: Package },
-          { id: 'fields', label: 'Fields', icon: Sliders },
-          { id: 'preview', label: 'Live Preview', icon: Eye },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'border-crm-blue text-crm-blue dark:text-crm-blue-light'
-                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Icon size={14} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <ErrorNote>{saveError}</ErrorNote>
+      <GoodNote>{saveSuccess && 'The form is saved.'}</GoodNote>
 
       {activeTab === 'connect' && (
         <WebsiteConnectPanel
           tenantKey={tenantKey}
           baseUrl={publicBaseUrl || publicBase}
-          isEnabled={settings.isEnabled}
           allowedOrigins={settings.allowedOrigins}
-          stats={webStats}
-          statsLoading={statsLoading}
+          receiving={webStats.count > 0}
+          checking={statsLoading}
           onRefresh={refreshStats}
+          onNewKey={handleRegenerateKey}
+          makingKey={regeneratingKey}
           onSaveOrigins={(origins) => persist({ allowedOrigins: origins, isEnabled: origins.length > 0 ? true : settings.isEnabled })}
         />
       )}
 
-      {/* ─── TAB 1: EMBED & LINKS (WITH FULL EDITING CAPABILITIES) ─── */}
-      {activeTab === 'embed' && (
-        <div className="space-y-5">
-          {/* Direct Public Form URL */}
-          <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Direct Hosted Form Link
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Share this link directly in emails, WhatsApp chats, or social media bios.
-                </p>
-              </div>
-              <a
-                href={hostedFormUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 text-xs font-bold text-crm-blue hover:underline"
-              >
-                <span>Open in New Tab</span>
-                <ExternalLink size={12} />
-              </a>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={hostedFormUrl}
-                className="flex-1 text-xs font-mono bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none select-all"
-              />
-              <button
-                type="button"
-                onClick={() => handleCopy(hostedFormUrl, 'hostedUrl')}
-                className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#171D2B] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#202738] transition-all cursor-pointer shrink-0"
-              >
-                {copiedKey === 'hostedUrl' ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                <span>{copiedKey === 'hostedUrl' ? 'Copied' : 'Copy Link'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* iFrame Embed Code Card with Interactive Editing Options */}
-          <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-slate-100 dark:border-[#1E2536]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Website Embed Snippet (HTML iFrame)
-                  </h2>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                    Customizable &amp; Editable
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Customize the embed dimensions, styling, and attributes or edit the raw HTML code directly.
-                </p>
-              </div>
-
-              {/* Editing Mode Selector */}
-              <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#181D2B] rounded-xl border border-slate-200/80 dark:border-[#2A3042]">
-                <button
-                  type="button"
-                  onClick={() => setIsManualEditMode(false)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    !isManualEditMode
-                      ? 'bg-white dark:bg-[#202738] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <SlidersHorizontal size={12} />
-                  <span>Visual Customizer</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleManualEdit}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    isManualEditMode
-                      ? 'bg-white dark:bg-[#202738] text-crm-blue dark:text-crm-blue-light shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Pencil size={12} />
-                  <span>Edit Raw Code</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Visual Controls Panel (When in Visual Mode) */}
-            {!isManualEditMode ? (
-              <div className="p-4 bg-slate-50 dark:bg-[#0F121C] rounded-xl border border-slate-200/80 dark:border-[#22293A] space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <Sliders size={13} className="text-crm-blue" />
-                    <span>iFrame Embed Properties &amp; Dimensions</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={handleResetEmbedCode}
-                    className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw size={11} /> Reset Defaults
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                  {/* Height */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Height</label>
-                    <select
-                      value={embedHeight}
-                      onChange={(e) => setEmbedHeight(e.target.value)}
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    >
-                      <option value="600px">600px (Compact)</option>
-                      <option value="700px">700px (Standard Default)</option>
-                      <option value="800px">800px (Comfortable)</option>
-                      <option value="900px">900px (Tall)</option>
-                      <option value="1000px">1000px (Full Height)</option>
-                    </select>
-                  </div>
-
-                  {/* Width */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Width</label>
-                    <select
-                      value={embedWidth}
-                      onChange={(e) => setEmbedWidth(e.target.value)}
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    >
-                      <option value="100%">100% (Responsive Full Width)</option>
-                      <option value="800px">800px (Desktop Container)</option>
-                      <option value="640px">640px (Medium Column)</option>
-                      <option value="500px">500px (Sidebar Width)</option>
-                    </select>
-                  </div>
-
-                  {/* Corner Radius */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Corner Radius</label>
-                    <select
-                      value={embedRadius}
-                      onChange={(e) => setEmbedRadius(e.target.value)}
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    >
-                      <option value="0px">0px (Square)</option>
-                      <option value="8px">8px (Slight Rounded)</option>
-                      <option value="16px">16px (Modern Rounded)</option>
-                      <option value="24px">24px (Pill Soft)</option>
-                    </select>
-                  </div>
-
-                  {/* Box Shadow */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Drop Shadow</label>
-                    <select
-                      value={embedShadow}
-                      onChange={(e) => setEmbedShadow(e.target.value)}
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    >
-                      <option value="none">None (Flat)</option>
-                      <option value="soft">Soft Subtle Shadow</option>
-                      <option value="medium">Medium SaaS Depth</option>
-                      <option value="deep">Deep Floating Shadow</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {/* Border Style */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Frame Border</label>
-                    <select
-                      value={embedBorder}
-                      onChange={(e) => setEmbedBorder(e.target.value)}
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    >
-                      <option value="none">None (Seamless)</option>
-                      <option value="subtle">Subtle Light (1px #e2e8f0)</option>
-                      <option value="dark">Dark Slate (1px #334155)</option>
-                    </select>
-                  </div>
-
-                  {/* Title Attribute */}
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">iFrame Title / Accessibility Label</label>
-                    <input
-                      type="text"
-                      value={embedTitle}
-                      onChange={(e) => setEmbedTitle(e.target.value)}
-                      placeholder="Website Inquiry Form"
-                      className="w-full text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Auto-resize Script Toggle */}
-                <div className="pt-2 border-t border-slate-200/80 dark:border-[#22293A]">
-                  <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={includeAutoResizeScript}
-                      onChange={(e) => setIncludeAutoResizeScript(e.target.checked)}
-                      className="rounded border-slate-300 text-crm-blue focus:ring-crm-blue cursor-pointer"
-                    />
-                    <span className="font-semibold">Include Seamless Auto-Resize Script</span>
-                    <span className="text-[11px] text-slate-400 font-normal">
-                      (Automatically expands the iframe to fit the form content with zero double scrollbars)
-                    </span>
-                  </label>
-                </div>
-              </div>
-            ) : (
-              /* Raw Code Editor Notice */
-              <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300">
-                <span className="flex items-center gap-1.5 font-medium">
-                  <Pencil size={13} />
-                  <span>Manual Edit Mode Active: You can edit or paste any custom HTML, classes, attributes, or inline scripts below.</span>
+      {activeTab === 'form' && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <section className={`${card} space-y-4 p-4 sm:p-5`}>
+            <h2 className={title}>Text and colour</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Title"><input className={full} value={settings.headline} onChange={(e) => set({ headline: e.target.value })} /></Field>
+              <Field label="Colour">
+                <span className="flex gap-2">
+                  <input type="color" aria-label="Choose a colour" value={/^#[0-9a-f]{6}$/i.test(settings.brandColor) ? settings.brandColor : '#2563EB'} onChange={(e) => set({ brandColor: e.target.value })} className="h-[38px] w-11 shrink-0 cursor-pointer rounded-lg border border-slate-300 bg-white p-1 dark:border-[#2A3042] dark:bg-[#141722]" />
+                  <input aria-label="Colour code" className={full} value={settings.brandColor} onChange={(e) => set({ brandColor: e.target.value })} />
                 </span>
-                <button
-                  type="button"
-                  onClick={handleResetEmbedCode}
-                  className="font-bold underline hover:no-underline cursor-pointer ml-2 shrink-0"
-                >
-                  Reset Code
-                </button>
+              </Field>
+            </div>
+            <Field label="Text under the title"><textarea rows={2} className={full} value={settings.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+            <Field label="Button"><input className={full} value={settings.submitButtonText} onChange={(e) => set({ submitButtonText: e.target.value })} /></Field>
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-crm-blue">After the customer sends it</summary>
+              <div className="mt-3 space-y-4">
+                <Field label="Thank you title"><input className={full} value={settings.thankYouTitle} onChange={(e) => set({ thankYouTitle: e.target.value })} /></Field>
+                <Field label="Thank you message"><textarea rows={2} className={full} value={settings.thankYouMessage} onChange={(e) => set({ thankYouMessage: e.target.value })} /></Field>
+                <Field label="Then open this page (if you want)"><input type="url" className={full} placeholder="https://" value={settings.redirectUrl} onChange={(e) => set({ redirectUrl: e.target.value })} /></Field>
               </div>
-            )}
+            </details>
+          </section>
 
-            {/* Code Box: Editable textarea in manual mode, syntax pre in visual mode */}
-            <div className="relative">
-              {isManualEditMode ? (
-                <textarea
-                  rows={9}
-                  value={manualEmbedCode}
-                  onChange={(e) => setManualEmbedCode(e.target.value)}
-                  className="w-full text-xs font-mono bg-slate-950 text-emerald-400 p-4 rounded-xl border border-slate-800 outline-none focus:border-crm-blue resize-y selection:bg-crm-blue selection:text-white"
-                  spellCheck={false}
-                  placeholder="Paste or write your custom iframe HTML code here..."
-                />
-              ) : (
-                <pre className="text-xs font-mono bg-slate-900 text-slate-200 p-4 rounded-xl overflow-x-auto border border-slate-800 leading-relaxed">
-                  {currentEmbedCode}
-                </pre>
-              )}
+          <div className="space-y-4">
+            <section className={`${card} p-4 sm:p-5`}>
+              <table className="w-full text-sm text-slate-800 dark:text-slate-200">
+                <thead><tr><th className={`pb-2 text-left ${title}`}>Questions</th><th className="w-16 pb-2 text-xs font-semibold text-slate-600 dark:text-slate-400">Ask</th><th className="w-16 pb-2 text-xs font-semibold text-slate-600 dark:text-slate-400">Must</th></tr></thead>
+                <tbody>
+                  {Object.keys(DEFAULT_FIELDS).map((key) => {
+                    const f = settings.fields[key] || { show: true, required: false };
+                    return (
+                      <tr key={key}>
+                        <td className="py-1.5">{FIELD_LABELS[key]}</td>
+                        <td className="text-center"><input type="checkbox" aria-label={`Ask: ${FIELD_LABELS[key]}`} checked={f.show} onChange={() => handleFieldToggle(key, 'show')} className="h-4 w-4 align-middle accent-crm-blue" /></td>
+                        <td className="text-center"><input type="checkbox" aria-label={`Must be filled in: ${FIELD_LABELS[key]}`} checked={f.required} disabled={!f.show} onChange={() => handleFieldToggle(key, 'required')} className="h-4 w-4 align-middle accent-crm-blue disabled:opacity-40" /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
 
-              <div className="absolute top-3 right-3 flex items-center gap-2">
-                {!isManualEditMode && (
-                  <button
-                    type="button"
-                    onClick={handleToggleManualEdit}
-                    className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
-                    title="Click to edit HTML code directly"
-                  >
-                    <Pencil size={12} />
-                    <span>Edit Code</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleCopy(currentEmbedCode, 'embedCode')}
-                  className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-crm-blue hover:bg-crm-blue-hover text-white transition-all cursor-pointer shadow-xs"
-                >
-                  {copiedKey === 'embedCode' ? <Check size={13} className="text-white" /> : <Copy size={13} />}
-                  <span>{copiedKey === 'embedCode' ? 'Copied' : 'Copy HTML'}</span>
-                </button>
+            <section className={`${card} space-y-2 p-4 sm:p-5`}>
+              <div className="flex items-center justify-between">
+                <h2 className={title}>Products to choose from</h2>
+                <button type="button" onClick={() => setProducts([...settings.products, { name: '', category: '' }])} className={plainBtn}><Plus size={14} aria-hidden="true" /> Add</button>
               </div>
-            </div>
-          </div>
-
-          {/* Webhook REST URL & Key Regeneration */}
-          <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Custom Webhook REST Endpoint (POST)
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Send form submissions directly from custom backend scripts or Contact Form 7 webhooks.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleRegenerateKey}
-                disabled={regeneratingKey}
-                className="flex items-center gap-1 text-[11px] font-bold text-red-500 hover:text-red-600 transition-colors cursor-pointer"
-              >
-                <RefreshCw size={12} className={regeneratingKey ? 'animate-spin' : ''} />
-                <span>{regeneratingKey ? 'Regenerating...' : 'Regenerate Key'}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={webhookUrl}
-                className="flex-1 text-xs font-mono bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-indigo-600 dark:text-indigo-400 outline-none select-all"
-              />
-              <button
-                type="button"
-                onClick={() => handleCopy(webhookUrl, 'webhookUrl')}
-                className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#171D2B] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#202738] transition-all cursor-pointer shrink-0"
-              >
-                {copiedKey === 'webhookUrl' ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                <span>{copiedKey === 'webhookUrl' ? 'Copied' : 'Copy URL'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── TAB 2: BRANDING & COPY ─── */}
-      {activeTab === 'settings' && (
-        <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Primary Brand Color (Hex)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={settings.brandColor.startsWith('#') ? settings.brandColor : '#2563EB'}
-                  onChange={(e) => setSettings({ ...settings, brandColor: e.target.value })}
-                  className="w-10 h-10 p-1 rounded-xl border border-slate-200 dark:border-[#2A3042] cursor-pointer bg-white dark:bg-[#1A1E2B]"
-                />
-                <input
-                  type="text"
-                  value={settings.brandColor}
-                  onChange={(e) => setSettings({ ...settings, brandColor: e.target.value })}
-                  placeholder="#2563EB"
-                  className="flex-1 text-xs font-mono bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none"
-                />
-              </div>
-              <p className="text-[11px] text-slate-400">Controls headers, buttons, accents, and icons on the public form.</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Submit Button Text
-              </label>
-              <input
-                type="text"
-                value={settings.submitButtonText}
-                onChange={(e) => setSettings({ ...settings, submitButtonText: e.target.value })}
-                placeholder="e.g. Request Quotation Now"
-                className="w-full text-xs bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none"
-              />
-              <p className="text-[11px] text-slate-400">Action label displayed on the primary submit button.</p>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Form Headline Title
-            </label>
-            <input
-              type="text"
-              value={settings.headline}
-              onChange={(e) => setSettings({ ...settings, headline: e.target.value })}
-              placeholder="e.g. Request Product Pricing & Availability"
-              className="w-full text-xs bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Form Sub-headline / Instructions
-            </label>
-            <textarea
-              rows={2}
-              value={settings.description}
-              onChange={(e) => setSettings({ ...settings, description: e.target.value })}
-              placeholder="e.g. Tell us your requirements to receive a fast, customized quotation from our engineering team."
-              className="w-full text-xs bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none resize-none"
-            />
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 dark:border-[#1E2536] grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Thank-You Screen Title
-              </label>
-              <input
-                type="text"
-                value={settings.thankYouTitle}
-                onChange={(e) => setSettings({ ...settings, thankYouTitle: e.target.value })}
-                placeholder="Thank You!"
-                className="w-full text-xs bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Redirect URL After Submission (Optional)
-              </label>
-              <input
-                type="url"
-                value={settings.redirectUrl}
-                onChange={(e) => setSettings({ ...settings, redirectUrl: e.target.value })}
-                placeholder="https://yourwebsite.com/thank-you"
-                className="w-full text-xs font-mono bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none"
-              />
-              <p className="text-[11px] text-slate-400">Must begin with https://. If set, redirects visitor after 3 seconds.</p>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Thank-You Screen Message
-            </label>
-            <textarea
-              rows={2}
-              value={settings.thankYouMessage}
-              onChange={(e) => setSettings({ ...settings, thankYouMessage: e.target.value })}
-              placeholder="Your inquiry has been received. Our team will contact you soon."
-              className="w-full text-xs bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/90 dark:border-[#22293A] rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-200 outline-none resize-none"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ─── TAB 3: PRODUCTS CATALOG (WITH INLINE EDITING) ─── */}
-      {activeTab === 'products' && (
-        <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-5">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Company Product List
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Add your own company products or services for visitors to select. Starts empty by default.
-            </p>
-          </div>
-
-          {/* Add Product Form */}
-          <div className="p-4 bg-slate-50 dark:bg-[#0F121C] rounded-xl border border-slate-200/80 dark:border-[#22293A] space-y-3">
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Add New Product</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input
-                type="text"
-                value={newProdName}
-                onChange={(e) => setNewProdName(e.target.value)}
-                placeholder="Product Name (e.g. 5kVA Solar Inverter)"
-                className="sm:col-span-2 text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-3.5 py-2 text-slate-800 dark:text-slate-200 outline-none"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddProduct();
-                  }
-                }}
-              />
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newProdCat}
-                  onChange={(e) => setNewProdCat(e.target.value)}
-                  placeholder="Category (e.g. Power)"
-                  className="flex-1 text-xs bg-white dark:bg-[#171D2B] border border-slate-200 dark:border-[#2A3042] rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200 outline-none"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddProduct();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleAddProduct}
-                  className="px-3.5 py-2 rounded-xl bg-crm-blue hover:bg-crm-blue-hover text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus size={14} /> Add
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Product Items Table with Inline Editing */}
-          {settings.products.length === 0 ? (
-            <div className="p-8 text-center border border-dashed border-slate-200 dark:border-[#22293A] rounded-xl space-y-2">
-              <Package size={24} className="text-slate-400 mx-auto" />
-              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">No products added yet.</p>
-              <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
-                When this list is empty, the public inquiry form will automatically render a free-text requirement field instead of a fixed dropdown.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {settings.products.map((prod, idx) => {
-                const isEditing = editingProdIndex === idx;
-                return (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-3 bg-slate-50/70 dark:bg-[#171D2B] border border-slate-200/80 dark:border-[#22293A] rounded-xl text-xs gap-3"
-                  >
-                    {isEditing ? (
-                      /* Inline Edit Row */
-                      <div className="flex-1 flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-slate-400 text-[11px]">#{idx + 1}</span>
-                        <input
-                          type="text"
-                          value={editingProdName}
-                          onChange={(e) => setEditingProdName(e.target.value)}
-                          placeholder="Product Name"
-                          className="flex-1 min-w-[140px] text-xs bg-white dark:bg-[#202738] border border-crm-blue rounded-lg px-2.5 py-1 text-slate-800 dark:text-slate-100 outline-none"
-                          autoFocus
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleSaveEditProduct();
-                            if (e.key === 'Escape') handleCancelEditProduct();
-                          }}
-                        />
-                        <input
-                          type="text"
-                          value={editingProdCat}
-                          onChange={(e) => setEditingProdCat(e.target.value)}
-                          placeholder="Category"
-                          className="w-28 text-xs bg-white dark:bg-[#202738] border border-crm-blue rounded-lg px-2.5 py-1 text-slate-800 dark:text-slate-100 outline-none"
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleSaveEditProduct();
-                            if (e.key === 'Escape') handleCancelEditProduct();
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleSaveEditProduct}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check size={12} /> Save
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCancelEditProduct}
-                          className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs flex items-center gap-1 cursor-pointer"
-                        >
-                          <X size={12} /> Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      /* Normal Display Row with Edit & Delete */
-                      <>
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono text-slate-400 text-[11px]">#{idx + 1}</span>
-                          <span className="font-bold text-slate-800 dark:text-slate-100">{prod.name}</span>
-                          {prod.category && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                              {prod.category}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditProduct(idx)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-crm-blue hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors cursor-pointer"
-                            title="Edit this product"
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveProduct(idx)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
-                            title="Delete this product"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ─── TAB 4: FIELDS CONFIGURATION ─── */}
-      {activeTab === 'fields' && (
-        <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-5">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Form Field Visibility &amp; Requirements
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Choose which fields appear on your customer quote form, and designate required fields.
-            </p>
-          </div>
-
-          <div className="border border-slate-200/80 dark:border-[#22293A] rounded-xl overflow-hidden divide-y divide-slate-100 dark:divide-[#1E2536]">
-            {Object.keys(DEFAULT_FIELDS).map((fieldName) => {
-              const config = settings.fields[fieldName] || { show: true, required: false };
-              const label = FIELD_LABELS[fieldName] || fieldName;
-              return (
-                <div
-                  key={fieldName}
-                  className="p-3.5 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50/50 dark:hover:bg-[#171D2B]/50 transition-colors"
-                >
-                  <div>
-                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{label}</p>
-                    <p className="text-[11px] font-mono text-slate-400">{fieldName}</p>
-                  </div>
-
-                  <div className="flex items-center gap-6">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 dark:text-slate-400">
-                      <input
-                        type="checkbox"
-                        checked={config.show}
-                        onChange={() => handleFieldToggle(fieldName, 'show')}
-                        className="rounded border-slate-300 text-crm-blue focus:ring-crm-blue cursor-pointer"
-                      />
-                      <span>Show on Form</span>
-                    </label>
-
-                    <label
-                      className={`flex items-center gap-2 text-xs transition-opacity ${
-                        config.show ? 'cursor-pointer text-slate-600 dark:text-slate-400' : 'opacity-40 cursor-not-allowed'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={!config.show}
-                        checked={config.required}
-                        onChange={() => handleFieldToggle(fieldName, 'required')}
-                        className="rounded border-slate-300 text-crm-blue focus:ring-crm-blue cursor-pointer"
-                      />
-                      <span>Mandatory</span>
-                    </label>
-                  </div>
+              {!settings.products.length && <p className="text-sm text-slate-600 dark:text-slate-400">None. The customer types what they need.</p>}
+              {settings.products.map((p, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input aria-label={`Product ${i + 1}`} placeholder="Product" autoFocus={!p.name} className={`${control} min-w-0 flex-[2]`} value={p.name} onChange={(e) => setProducts(settings.products.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)))} />
+                  <input aria-label={`Category of product ${i + 1}`} placeholder="Category" className={`${control} min-w-0 flex-1`} value={p.category || ''} onChange={(e) => setProducts(settings.products.map((x, n) => (n === i ? { ...x, category: e.target.value } : x)))} />
+                  <button type="button" onClick={() => setProducts(settings.products.filter((_, n) => n !== i))} aria-label={`Remove product ${i + 1}`} title="Remove" className={iconBtn}><Trash2 size={15} aria-hidden="true" /></button>
                 </div>
-              );
-            })}
+              ))}
+            </section>
           </div>
         </div>
       )}
 
-      {/* ─── TAB 6: LIVE PREVIEW ─── */}
-      {activeTab === 'preview' && (
-        <div className="bg-white dark:bg-[#121622] border border-slate-200/80 dark:border-[#22293A] rounded-2xl p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#1E2536]">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Live Interactive Form Preview
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                This preview renders using your currently selected color ({settings.brandColor}), products ({settings.products.length}), and visible fields.
-              </p>
-            </div>
-            <a
-              href={hostedFormUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg text-white shadow-xs"
-              style={{ backgroundColor: settings.brandColor }}
-            >
-              <span>Test Live Page</span>
-              <ExternalLink size={12} />
-            </a>
+      {activeTab === 'share' && (
+        <section className={`${card} space-y-5 p-4 sm:p-5`}>
+          <CopyField label="Link to send to customers" value={hostedFormUrl} onError={setSaveError} />
+          <div className="space-y-3">
+            <CopyField label="Code to put the form on your website" value={embedCode} onError={setSaveError} />
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-crm-blue">Size and look</summary>
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {LOOK.map(([key, label, options]) => (
+                  <Field key={key} label={label}>
+                    <select className={full} value={look[key]} onChange={(e) => setLook({ ...look, [key]: e.target.value })}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                  </Field>
+                ))}
+              </div>
+              <label className="mt-3 flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200"><input type="checkbox" checked={look.grow} onChange={(e) => setLook({ ...look, grow: e.target.checked })} className="h-4 w-4 accent-crm-blue" /> Let the form grow to its full height</label>
+            </details>
           </div>
-
-          <div className="border border-slate-200 dark:border-[#22293A] rounded-2xl overflow-hidden bg-slate-50">
-            <iframe
-              src={hostedFormUrl}
-              width="100%"
-              height="600px"
-              className="w-full border-none"
-              title="Form Live Preview"
-            />
-          </div>
-        </div>
+        </section>
       )}
     </div>
   );

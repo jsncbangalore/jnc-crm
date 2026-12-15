@@ -18,8 +18,7 @@ import InvoiceSettingsModal from './InvoiceSettingsModal';
 import UnifiedRecordPaymentModal from '../common/UnifiedRecordPaymentModal';
 import RelatedDocumentsPanel from '../common/RelatedDocumentsPanel';
 import InvoiceDocumentTemplate, { numberToIndianWords } from './InvoiceDocumentTemplate';
-import { openDedicatedPrintTab, POPUP_BLOCKED_MESSAGE } from '../../utils/printHelper';
-import { executeDirectPrint } from '../../utils/directPrint';
+import { PrintWindow } from './PrintWindow';
 
 export { numberToIndianWords };
 
@@ -103,8 +102,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
 
   // PDF & Print State
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
-  const [popupBlockedMsg, setPopupBlockedMsg] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
   const printableRef = useRef<HTMLDivElement>(null);
 
   // More Menu Dropdown State
@@ -177,39 +175,6 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
       alert('Failed to generate PDF download.');
     } finally {
       setDownloadingPdf(false);
-    }
-  };
-
-  const handlePrint = async () => {
-    if (!invoice) return;
-    setPopupBlockedMsg(null);
-    setIsPrinting(true);
-    try {
-      const renderedHtml = printableRef.current?.innerHTML || '';
-      if (!renderedHtml) {
-        throw new Error('Printable invoice container not found.');
-      }
-      const cleanNum = invoice.invoiceNumber.replace(/[\/\\]/g, '_');
-      const docTitle = isDC
-        ? 'Delivery_Challan'
-        : isProforma
-        ? 'Proforma_Invoice'
-        : isCreditNote
-        ? 'Credit_Note'
-        : isPO
-        ? 'Purchase_Order'
-        : isSEZ
-        ? 'SEZ_Tax_Invoice'
-        : 'Tax_Invoice';
-
-      await executeDirectPrint(renderedHtml, {
-        title: `${docTitle}_${cleanNum}`,
-        paperSize: 'A4',
-      });
-    } catch (err: any) {
-      console.error('Invoice direct print failed:', err);
-    } finally {
-      setIsPrinting(false);
     }
   };
 
@@ -388,10 +353,9 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
               {/* Print */}
               <button type="button"
-                onClick={handlePrint}
-                disabled={isPrinting}
+                onClick={() => setPrinting(true)}
                 className="btn bg-white dark:bg-white/10 hover:bg-slate-100 dark:hover:bg-white/20 text-slate-800 dark:text-white border border-slate-300 dark:border-transparent text-xs gap-1.5 py-1.5 font-bold shadow-sm whitespace-nowrap"
-                title="Print Official Vector PDF"
+                title="Print, download or email"
               >
                 <Printer size={13} className="text-crm-blue" /> Print
               </button>
@@ -579,20 +543,6 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
             </div>
           )}
 
-          {popupBlockedMsg && (
-            <div data-testid="popup-blocked-alert" className="p-3 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-center justify-between gap-2 print:hidden font-medium">
-              <div className="flex items-center gap-2">
-                <AlertTriangle size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>{popupBlockedMsg}</span>
-              </div>
-              <button type="button"
-                onClick={handleDownloadPdf}
-                className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shrink-0"
-              >
-                Download PDF
-              </button>
-            </div>
-          )}
 
           {/* ════════════════════════════════════════════════════════════════════════════
               EXACT INVOICE A4 PAPER TEMPLATE (FULL SCREEN ON MONITOR & EXACT 1-PAGE PRINT A4)
@@ -839,6 +789,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
           }}
         />
       )}
+      {printing && <PrintWindow document={invoice} onClose={() => setPrinting(false)} />}
     </>
   );
 }

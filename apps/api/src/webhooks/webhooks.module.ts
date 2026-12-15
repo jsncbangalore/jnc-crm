@@ -11,10 +11,11 @@ import { WebhooksController } from './webhooks.controller';
 import { PublicInquiryController } from './public-inquiry.controller';
 import { DemoRequestController } from './demo-request.controller';
 import { LeadsModule } from '../leads/leads.module';
+import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { PrismaModule } from '../prisma/prisma.module';
 
 @Module({
-  imports: [LeadsModule, PrismaModule],
+  imports: [LeadsModule, PrismaModule, WhatsAppModule],
   controllers: [WebhooksController, PublicInquiryController, DemoRequestController],
   providers: [WebhooksService],
   exports: [WebhooksService],

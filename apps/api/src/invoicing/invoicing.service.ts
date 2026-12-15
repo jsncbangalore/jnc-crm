@@ -6,6 +6,8 @@
  * ----------------------------------------------------- */
 
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional, Logger } from '@nestjs/common';
+import { FlowEngineService } from '../flows/flow-engine.service';
+import { moveLeadToWon } from '../leads/lead-won.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 import { ScopingService, ScopedUser } from '../auth/scoping.service';
@@ -36,6 +38,12 @@ import * as crypto from 'crypto';
 import { checkProjectId } from '../projects/project-link.util';
 const ptp = require('pdf-to-printer');
 
+/** The name of each document, as it stands in emails and file names */
+const DOCUMENT_TITLES: Record<string, string> = {
+  tax_invoice: 'Tax Invoice', sez_invoice: 'Tax Invoice (SEZ / LUT)', proforma_invoice: 'Proforma Invoice', delivery_challan: 'Delivery Challan', credit_note: 'Credit Note', debit_note: 'Debit Note', purchase_order: 'Purchase Order', bill_of_supply: 'Bill of Supply',
+};
+const fileTitle = (docType: string) => (docType === 'sez_invoice' ? 'SEZ_Tax_Invoice' : (DOCUMENT_TITLES[docType] || 'Document').replace(/ /g, '_'));
+
 @Injectable()
 export class InvoicingService {
   private readonly logger = new Logger(InvoicingService.name);
@@ -49,6 +57,7 @@ export class InvoicingService {
     private documentSeriesService: DocumentSeriesService,
     @Optional() private postingService?: PostingService,
     @Optional() private stock?: StockService,
+    @Optional() private flows?: FlowEngineService,
   ) {}
 
   /**
@@ -505,7 +514,9 @@ export class InvoicingService {
     const fyCode = getIndianFinancialYear(invoiceDateObj);
     const fyBounds = getFinancialYearDateBounds(fyCode);
 
-    return this.prisma.$transaction(async (tx) => {
+    let boughtBy: string | null = null; // the lead of the quotation this invoice is made from
+    let boughtWith = '';
+    const saved = await this.prisma.$transaction(async (tx) => {
       // Number Order Invariant: Block documents dated before the latest issued date of the same series unless an admin confirms
       const latestDoc = await tx.invoice.findFirst({
         where: {
@@ -852,7 +863,7 @@ export class InvoicingService {
         await tx.$queryRaw`SELECT 1 FROM "Quotation" WHERE "id" = ${dto.quotationId} AND "tenantId" = ${tenantId} FOR UPDATE`; // two people at the same time
         const quote = await tx.quotation.findFirst({
           where: { id: dto.quotationId, tenantId, deletedAt: null },
-          select: { id: true, quoteNumber: true, status: true, projectId: true, order: { select: { orderNumber: true } } },
+          select: { id: true, quoteNumber: true, status: true, projectId: true, leadId: true, order: { select: { orderNumber: true } } },
         });
         if (!quote) throw new BadRequestException('The quotation this invoice is for was not found.');
         if (quote.order) throw new BadRequestException(`Quotation ${quote.quoteNumber} already became order ${quote.order.orderNumber}. Make the invoice from the order.`);
@@ -860,6 +871,8 @@ export class InvoicingService {
         const made = await tx.invoice.findFirst({ where: { tenantId, quotationId: quote.id, isVoided: false, docType: { in: ['tax_invoice', 'sez_invoice'] } }, select: { invoiceNumber: true } });
         if (made) throw new BadRequestException(`Quotation ${quote.quoteNumber} already has invoice ${made.invoiceNumber}.`);
         linkedQuotationId = quote.id;
+        boughtBy = quote.leadId;
+        boughtWith = quote.quoteNumber;
         if (projectId === undefined) projectId = quote.projectId;
       }
 
@@ -1139,8 +1152,11 @@ export class InvoicingService {
         },
       });
 
+      if (boughtBy && !(await moveLeadToWon(tx, tenantId, boughtBy, user.id, `Invoice ${invoiceNumber} made from quotation ${boughtWith}`))) boughtBy = null;
       return freshInvoice || invoice;
     });
+    if (boughtBy) void this.flows?.stageChanged(boughtBy, 'won');
+    return saved;
   }
 
   /**
@@ -2349,7 +2365,7 @@ export class InvoicingService {
     id: string,
     user: ScopedUser,
     templateType?: string,
-    options?: { copyLabel?: string; paperSize?: 'A4' | 'A5' },
+    options?: { copyLabel?: string; paperSize?: 'A4' | 'A5'; letterhead?: boolean; monochrome?: boolean },
   ) {
     const invoice = await this.findOne(id, user);
     // A document is always printed in its own format; a requested template only switches
@@ -2358,19 +2374,14 @@ export class InvoicingService {
     const activeDocType =
       ownType === 'tax_invoice' && templateType === 'sez_invoice' && (invoice as any).isSez ? 'sez_invoice' : ownType;
 
-    const documentTitle =
-      activeDocType === 'delivery_challan'
-        ? 'Delivery_Challan'
-        : activeDocType === 'proforma_invoice'
-        ? 'Proforma_Invoice'
-        : activeDocType === 'sez_invoice' || invoice.isSez
-        ? 'SEZ_Tax_Invoice'
-        : 'Tax_Invoice';
+    const documentTitle = fileTitle(activeDocType === 'tax_invoice' && invoice.isSez ? 'sez_invoice' : activeDocType);
 
     const buffer = await generateInvoicePdfBuffer(invoice, {
       templateType: activeDocType,
       copyLabel: options?.copyLabel,
       paperSize: options?.paperSize,
+      letterhead: options?.letterhead,
+      monochrome: options?.monochrome,
       companyProfile: invoice.companyProfile,
       signatorySettings: invoice.signatorySettings,
     });
@@ -2433,17 +2444,9 @@ export class InvoicingService {
     }
 
     const activeDocType = options?.templateType || invoice.docType || 'tax_invoice';
-    const isSez = activeDocType === 'sez_invoice' || invoice.isSez;
-    const isProforma = activeDocType === 'proforma_invoice';
     const isDC = activeDocType === 'delivery_challan';
-
-    const documentTitle = isDC
-      ? 'Delivery Challan'
-      : isProforma
-      ? 'Proforma Invoice'
-      : isSez
-      ? 'Tax Invoice (SEZ / LUT)'
-      : 'Tax Invoice';
+    const namedType = activeDocType === 'tax_invoice' && invoice.isSez ? 'sez_invoice' : activeDocType;
+    const documentTitle = DOCUMENT_TITLES[namedType] || 'Document';
 
     const effectiveTotal = isDC ? invoice.subtotal : invoice.totalAmount;
 
@@ -2463,13 +2466,7 @@ export class InvoicingService {
       signatorySettings: invoice.signatorySettings,
     });
 
-    const cleanDocTitle = isDC
-      ? 'Delivery_Challan'
-      : isProforma
-      ? 'Proforma_Invoice'
-      : isSez
-      ? 'SEZ_Tax_Invoice'
-      : 'Tax_Invoice';
+    const cleanDocTitle = fileTitle(namedType);
     const pdfFileName = `${cleanDocTitle}_${invoice.invoiceNumber.replace(/[\/\\]/g, '_')}.pdf`;
 
     // Dynamic Company Branding
@@ -2571,26 +2568,14 @@ export class InvoicingService {
         printers: printers || [],
         defaultPrinter: defaultPrinter || null,
       };
-    } catch (err: any) {
-      return {
-        printers: [
-          {
-            deviceId: 'Brother DCP-T520W Printer',
-            name: 'Brother DCP-T520W Printer',
-            paperSizes: ['A4', 'Letter'],
-          },
-        ],
-        defaultPrinter: {
-          deviceId: 'Brother DCP-T520W Printer',
-          name: 'Brother DCP-T520W Printer',
-        },
-        error: err?.message,
-      };
+    } catch {
+      // A server in a data centre has no printer, and cannot see the one in the office
+      return { printers: [], defaultPrinter: null };
     }
   }
 
   /**
-   * Direct Print straight to physical Windows printer (e.g. Brother DCP-T520W)
+   * Direct Print straight to physical Windows printer
    * Completely bypasses browser preview dialogs and sends job directly to Windows Print Spooler.
    */
   async directPrintInvoice(
@@ -2620,7 +2605,7 @@ export class InvoicingService {
       } catch (e) {}
     }
     if (!targetPrinter) {
-      targetPrinter = 'Brother DCP-T520W Printer';
+      throw new BadRequestException('No printer is connected to the server. Use Print in the CRM instead.');
     }
 
     const copyType = dto.copyType || 'original';

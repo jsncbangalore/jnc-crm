@@ -8,6 +8,7 @@ import ThemeChoice from '../settings/ThemeChoice';
 /**
  * Settings, as a page of its own: AppLayout hides the main menu here and the top bar shows "Back to CRM".
  * - Desktop: the menu on the left (Bright or Dark, search, groups that open one at a time), the page on the right.
+ * - A group with `onePage` is one button. It opens a page of its own, without this menu: its pages are buttons at the top.
  * - Phone and tablet: the menu at /settings; a page opens full width with a "Settings" link back.
  * The arrow at the top makes the menu small (icons only); the choice is remembered.
  */
@@ -47,6 +48,7 @@ export default function SettingsLayout() {
     );
   };
 
+  const inside = atIndex ? undefined : groups.find((g) => g.key === openGroup && g.onePage);
   const found = find.trim() ? findSettings(groups, find) : null;
   const menu = (
     <div className={`${card} p-2 shadow-sm`}>
@@ -71,6 +73,18 @@ export default function SettingsLayout() {
             <LayoutGrid size={16} aria-hidden="true" /> Overview
           </Link>
           {groups.map((g) => {
+            if (g.onePage) {
+              const on = !atIndex && openGroup === g.key;
+              return (
+                <div key={g.key} className="border-t border-slate-100 py-1 first:border-0 dark:border-[#2A3042]/70 lg:border-0 lg:py-0">
+                  <Link to={g.links[0].to} aria-current={on ? 'page' : undefined} className={`flex min-h-[48px] items-center gap-3 rounded-lg px-3 text-sm font-bold lg:min-h-[36px] ${on ? 'bg-crm-blue text-white' : 'text-slate-900 hover:bg-slate-100 dark:text-white dark:hover:bg-white/5'}`}>
+                    <g.icon size={17} className={`shrink-0 ${on ? '' : 'text-crm-blue'}`} aria-hidden="true" />
+                    <span className="flex-1">{g.title}</span>
+                    <ChevronRight size={15} className={on ? '' : 'text-slate-500'} aria-hidden="true" />
+                  </Link>
+                </div>
+              );
+            }
             const on = opened === g.key;
             return (
               <div key={g.key} className="border-t border-slate-100 py-1 first:border-0 dark:border-[#2A3042]/70 lg:border-0 lg:py-0">
@@ -94,10 +108,12 @@ export default function SettingsLayout() {
       <ThemeChoice small />
       {groups.map((g) => {
         const on = !atIndex && openGroup === g.key;
-        return (
-          <button key={g.key} type="button" onClick={() => { setOpened(g.key); toggleMini(); }} aria-label={g.title} title={g.title} className={`flex h-10 w-full items-center justify-center rounded-lg ${on ? 'bg-crm-blue text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'}`}>
-            <g.icon size={18} aria-hidden="true" />
-          </button>
+        const look = `flex h-10 w-full items-center justify-center rounded-lg ${on ? 'bg-crm-blue text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'}`;
+        const icon = <g.icon size={18} aria-hidden="true" />;
+        return g.onePage ? (
+          <Link key={g.key} to={g.links[0].to} aria-label={g.title} title={g.title} aria-current={on ? 'page' : undefined} className={look}>{icon}</Link>
+        ) : (
+          <button key={g.key} type="button" onClick={() => { setOpened(g.key); toggleMini(); }} aria-label={g.title} title={g.title} className={look}>{icon}</button>
         );
       })}
     </div>
@@ -105,18 +121,33 @@ export default function SettingsLayout() {
 
   return (
     <div className="lg:flex lg:items-start lg:gap-6" data-testid="settings-layout">
-      <aside className={`${atIndex ? 'block' : 'hidden'} shrink-0 lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'}`}>
+      {!inside && <aside className={`${atIndex ? 'block' : 'hidden'} shrink-0 lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'}`}>
         <h2 className="mb-3 text-xl font-black text-slate-950 dark:text-white lg:hidden">Settings</h2>
         {atIndex && <div className="lg:hidden"><Missing facts={facts} /></div>}
         {mini ? <><div className="lg:hidden">{menu}</div>{small}</> : menu}
-      </aside>
+      </aside>}
 
       <section className={`${atIndex ? 'hidden lg:block' : 'block'} min-w-0 flex-1`}>
         {atIndex ? (
           <Overview groups={groups} facts={facts} />
         ) : (
           <>
-            <Link to="/settings" className="mb-2 inline-flex h-10 items-center gap-1 pr-3 text-sm font-bold text-crm-blue lg:hidden"><ChevronLeft size={18} aria-hidden="true" /> Settings</Link>
+            <div className={inside ? 'mb-5 sm:flex sm:items-center sm:gap-2' : ''}>
+              <Link to="/settings" className={`inline-flex h-10 shrink-0 items-center gap-1 pr-3 text-sm font-bold text-crm-blue ${inside ? '' : 'mb-2 lg:hidden'}`}><ChevronLeft size={18} aria-hidden="true" /> Settings</Link>
+              {inside && (
+                <nav aria-label={inside.title} className="grid min-w-0 grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-[#2A3042] dark:bg-[#181B26] sm:flex sm:overflow-x-auto">
+                  {inside.links.map((l) => {
+                    const on = l === here;
+                    return (
+                      <Link key={l.key} to={l.to} title={l.label} aria-label={l.label} aria-current={on ? 'page' : undefined} className={`flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-1 text-xs font-semibold sm:h-9 sm:text-sm sm:px-3.5 ${on ? 'bg-crm-blue text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white'}`}>
+                        <l.icon size={15} className="hidden shrink-0 md:block" aria-hidden="true" /> {l.short || l.label}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+            {inside && <h1 className="sr-only">{here?.label}</h1>}
             <Outlet />
           </>
         )}

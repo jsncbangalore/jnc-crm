@@ -156,12 +156,16 @@ export class InvoicingController {
     @Query('copyLabel') copyLabel: string,
     @Query('paperSize') paperSize: string,
     @Query('disposition') disposition: string,
+    @Query('letterhead') letterhead: string,
+    @Query('mono') mono: string,
     @CurrentUser() user: ScopedUser,
     @Res() res: Response,
   ) {
     const { buffer, filename } = await this.invoicingService.getPdf(id, user, templateType, {
       copyLabel,
       paperSize: paperSize as 'A4' | 'A5',
+      letterhead: letterhead !== '0',
+      monochrome: mono === '1',
     });
     const isInline = disposition === 'inline';
     res.set({

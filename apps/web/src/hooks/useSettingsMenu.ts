@@ -2,13 +2,15 @@
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, Stamp, User, Users, UsersRound, Zap,
+  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap,
 } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 
 export interface SettingsLink {
   key: string;
   label: string;
+  /** shorter, for the tabs of a `onePage` group */
+  short?: string;
   to: string;
   icon: LucideIcon;
   /** other words people may type to find it */
@@ -20,6 +22,8 @@ export interface SettingsGroup {
   key: string;
   title: string;
   icon: LucideIcon;
+  /** One button in the menu; its pages are tabs at the top of the page itself */
+  onePage?: boolean;
   links: SettingsLink[];
 }
 
@@ -51,13 +55,15 @@ const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
     ],
   },
   {
-    key: 'leads', title: 'Leads and email', icon: Zap,
+    key: 'leads', title: 'Leads and email', icon: Zap, onePage: true,
     links: [
+      { key: 'analytics', label: 'Lead analytics', short: 'Analytics', to: '/start-setup?tab=analytics', icon: BarChart3, words: 'numbers report today month won not contacted source problems indiamart facebook whatsapp website', needs: ['lead_setup'] },
       { key: 'flows', label: 'Flows', to: '/start-setup', icon: Zap, words: 'automatic automation follow up reminder lead setup', needs: ['lead_setup'] },
       { key: 'indiamart', label: 'IndiaMART', to: '/start-setup?tab=indiamart', icon: Layers, words: 'lead source link push', needs: ['lead_setup'] },
-      { key: 'meta', label: 'Facebook and WhatsApp', to: '/start-setup?tab=meta', icon: Globe, words: 'meta instagram lead ads webhook token', needs: ['lead_setup'] },
-      { key: 'website', label: 'Website form', to: '/start-setup?tab=website', icon: LayoutTemplate, words: 'enquiry embed code web lead', needs: ['lead_setup'] },
-      { key: 'mail', label: 'Mail accounts', to: '/settings/mail', icon: Mail, words: 'email smtp gmail outlook send', needs: ['mail_settings'] },
+      { key: 'whatsapp', label: 'WhatsApp', to: '/start-setup?tab=whatsapp', icon: MessageCircle, words: 'whatsapp send message template meta token phone number automation', needs: ['lead_setup'] },
+      { key: 'meta', label: 'Facebook and Instagram', short: 'Facebook', to: '/start-setup?tab=meta', icon: Globe, words: 'meta instagram lead ads webhook token', needs: ['lead_setup'] },
+      { key: 'website', label: 'Website form', short: 'Website', to: '/start-setup?tab=website', icon: LayoutTemplate, words: 'enquiry embed code web lead', needs: ['lead_setup'] },
+      { key: 'mail', label: 'Mail accounts', short: 'Mail', to: '/settings/mail', icon: Mail, words: 'email smtp gmail outlook send', needs: ['mail_settings'] },
     ],
   },
   { key: 'safety', title: 'Safety', icon: History, links: [{ key: 'audit', label: 'Activity log', to: '/audit-logs', icon: History, words: 'audit security who did what history sign-in', needs: ['audit_logs'] }] },
@@ -79,7 +85,7 @@ export function useSettingsMenu() {
   const here = useMemo(() => {
     const links = groups.flatMap((g) => g.links).filter((l) => l.to.split('?')[0] === pathname);
     const tab = tabOf(search);
-    return links.find((l) => tabOf(l.to.split('?')[1] || '') === tab || l.tabs?.includes(tab)) || links[0];
+    return links.find((l) => tabOf(l.to.split('?')[1] || '') === tab || l.tabs?.includes(tab)) || links.find((l) => !l.to.includes('?')) || links[0];
   }, [groups, pathname, search]);
 
   return { groups, here, openGroup: groups.find((g) => here && g.links.includes(here))?.key };

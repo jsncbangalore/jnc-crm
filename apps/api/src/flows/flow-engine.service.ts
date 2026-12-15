@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { fillTemplate } from '../whatsapp/whatsapp.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { isTrialExpired } from '../common/tenant-provisioning';
 import { Details, Op, Step, checkPasses, fill, letter, plan, sourceOf, waitMinutes, whatsappLink } from './flow-steps';
 
@@ -32,6 +34,7 @@ export class FlowEngineService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: NotificationsService,
+    private readonly whatsapp: WhatsAppService,
   ) {}
 
   onModuleInit() {
@@ -141,8 +144,9 @@ export class FlowEngineService implements OnModuleInit, OnModuleDestroy {
         this.prisma.leadFlowLog.create({ data: { tenantId: run.tenantId, runId: id, stepId: op.step.id, type: op.step.type, result, detail: detail.slice(0, 500) } });
 
       if (op.op === 'check') {
-        const contacted = lead.status !== 'new' || (await this.prisma.leadActivity.count({ where: { leadId: lead.id, type: { in: ['call', 'email', 'meeting', 'note'] }, userId: { not: null } } })) > 0;
-        const yes = checkPasses(op.step, { ...lead, contacted });
+        const contacted = lead.status !== 'new' || (await this.prisma.leadActivity.count({ where: { leadId: lead.id, type: { in: ['call', 'email', 'meeting', 'note', 'whatsapp'] }, userId: { not: null } } })) > 0;
+        const answered = op.step.check === 'wa_answered' && (await this.prisma.whatsAppMessage.count({ where: { tenantId: run.tenantId, leadId: lead.id, direction: 'in', createdAt: { gt: run.startedAt } } })) > 0;
+        const yes = checkPasses(op.step, { ...lead, contacted, answered });
         if (!(await take(yes ? run.at + 1 : op.no))) return;
         await note('done', yes ? 'Yes' : 'No');
         continue;
@@ -164,6 +168,11 @@ export class FlowEngineService implements OnModuleInit, OnModuleDestroy {
           await this.prisma.leadFlowRun.updateMany({ where: { id }, data: { claimedAt: null, nextAt: new Date(this.now().getTime() + 3_600_000) } });
           return;
         }
+      }
+
+      if (step.type === 'whatsapp_send' && !(await this.whatsapp.hasRoom(run.tenantId))) {
+        await this.prisma.leadFlowRun.updateMany({ where: { id }, data: { claimedAt: null, nextAt: new Date(this.now().getTime() + 3_600_000) } });
+        return;
       }
 
       if (!(await take(run.at + 1))) return;
@@ -213,6 +222,14 @@ export class FlowEngineService implements OnModuleInit, OnModuleDestroy {
         if (!link) return { result: 'skipped', detail: 'The lead has no mobile number' };
         await this.task(lead, `Send WhatsApp to ${lead.customerName}`, `${message}\n\n${link}`);
         return { result: 'done', detail: message };
+      }
+      case 'whatsapp_send': {
+        const values = step.values.map(say);
+        const text = fillTemplate(step, values);
+        const res = await this.whatsapp.sendTemplate({ tenantId: lead.tenantId, leadId: lead.id, phone: lead.customerPhone, template: step, values });
+        if (!res.ok) return { result: res.skipped ? 'skipped' : 'failed', detail: res.error || 'The message was not sent' };
+        await history('whatsapp', `WhatsApp sent by the flow "${flowName}"`, text);
+        return { result: 'done', detail: text };
       }
       case 'task':
         await this.task(lead, say(step.title), say(step.note));

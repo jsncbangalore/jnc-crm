@@ -32,8 +32,9 @@ export class QuotationsController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('leadId') leadId?: string,
   ) {
-    return this.quotationsService.findAll(user, { status, search, page, limit });
+    return this.quotationsService.findAll(user, { status, search, page, limit, leadId: typeof leadId === 'string' ? leadId : undefined });
   }
 
   @Get(':id')

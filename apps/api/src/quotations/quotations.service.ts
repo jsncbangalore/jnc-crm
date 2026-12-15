@@ -52,6 +52,7 @@ import { roundCurrency, validateDocumentAmountLimits, isPlaceholderCustomerName 
 import { DocumentSeriesService } from '../common/document-series.service';
 import { calculateDocumentTotals } from '../common/pricing.calculator';
 import { checkProjectId } from '../projects/project-link.util';
+import { moveLeadToWon } from '../leads/lead-won.util';
 
 export class QuotationLineItemDto {
   @IsString()
@@ -535,7 +536,7 @@ export class QuotationsService {
     });
   }
 
-  async findAll(user: ScopedUser, query: { status?: string; search?: string; page?: number; limit?: number }) {
+  async findAll(user: ScopedUser, query: { status?: string; search?: string; page?: number; limit?: number; leadId?: string }) {
     const scope = this.scopingService.getQuotationScope(user);
     const where: any = { ...scope, deletedAt: null };
 
@@ -567,6 +568,8 @@ export class QuotationsService {
         where.OR = searchOR;
       }
     }
+
+    if (query.leadId) where.leadId = query.leadId;
 
     const { page, limit, skip, take } = parsePagination(query, 25, 100);
 
@@ -761,11 +764,8 @@ export class QuotationsService {
     });
 
     if (quote.leadId) {
-      await this.prisma.lead.updateMany({
-        where: { id: quote.leadId, tenantId },
-        data: { status: 'won' },
-      }).catch(() => {});
-      void this.flows.stageChanged(quote.leadId, 'won');
+      const moved = await moveLeadToWon(this.prisma, tenantId, quote.leadId, user.id, `Order ${order.orderNumber} made from quotation ${quote.quoteNumber}`).catch(() => false);
+      if (moved) void this.flows.stageChanged(quote.leadId, 'won');
     }
 
     return order;

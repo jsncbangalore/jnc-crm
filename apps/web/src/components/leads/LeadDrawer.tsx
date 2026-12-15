@@ -26,6 +26,7 @@ import { leadsApi } from '../../services/api';
 import { askConfirm } from '../common/ConfirmDialog';
 import { formatDistanceToNow, format } from 'date-fns';
 import { TypeSelect } from '../common/TypeSelect';
+import LeadWhatsApp from './LeadWhatsApp';
 import { formatIndianCurrency } from './CompactLeadCard';
 
 export interface LeadDrawerProps {
@@ -53,7 +54,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   onShareLead,
   canEditLead = true,
 }) => {
-  const [activeTab, setActiveTab] = useState<'details' | 'timeline' | 'quotes_orders' | 'notes'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'timeline' | 'whatsapp' | 'quotes_orders' | 'notes'>('details');
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -319,6 +320,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           {[
             { id: 'details', label: 'Details' },
             { id: 'timeline', label: 'Timeline' },
+            { id: 'whatsapp', label: 'WhatsApp' },
             { id: 'quotes_orders', label: hasOrderAccess ? 'Quotes & Orders' : 'Quotes' },
             { id: 'notes', label: 'Notes' },
           ].map((tab) => (
@@ -548,6 +550,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               )}
             </div>
           )}
+
+          {activeTab === 'whatsapp' && <LeadWhatsApp key={lead.id} leadId={lead.id} canWrite={canEditLead} />}
 
           {/* TAB 3: QUOTES & ORDERS */}
           {activeTab === 'quotes_orders' && (
