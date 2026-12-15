@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { PageTitle } from '../components/settings/PageTitle';
 import { useSearchParams, NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -538,11 +539,8 @@ export default function UsersPage() {
     if (action === 'create') {
       handleOpenCreateModal();
     }
-    if (searchParams.get('tab') === 'teams') {
-      setActiveTab('teams');
-    } else if (searchParams.get('tab') === 'signins' || searchParams.get('tab') === 'audit') {
-      setActiveTab('signins');
-    }
+    const tab = searchParams.get('tab');
+    setActiveTab(tab === 'teams' ? 'teams' : tab === 'signins' || tab === 'audit' ? 'signins' : 'users');
     if (action || searchParams.has('_t')) {
       const next = new URLSearchParams(searchParams);
       next.delete('action');
@@ -1082,17 +1080,10 @@ export default function UsersPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Users size={24} className="text-crm-blue" /> User Management
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
-            Configure system users, credentials, role assignments, and team module access permissions
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+      <PageTitle
+        title={activeTab === 'teams' ? 'Teams' : activeTab === 'signins' ? 'Sign-ins' : 'People'}
+        text={activeTab === 'teams' ? 'Give a group of people the same pages.' : activeTab === 'signins' ? 'Who signed in, and when.' : 'Everyone who can sign in, their role, and which pages they can open.'}
+      >
           {activeTab === 'users' && (isPlatform || isTenantAdmin) && (
             <button type="button"
               onClick={handleForceResetAll}
@@ -1100,7 +1091,7 @@ export default function UsersPage() {
               className="px-3 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-crm-amber text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
               title="Force all active users to change passwords on next login"
             >
-              <KeyRound size={13} className={actionLoadingId === 'all' ? 'animate-spin' : ''} /> Force Reset All Passwords
+              <KeyRound size={13} className={actionLoadingId === 'all' ? 'animate-spin' : ''} /> Reset all passwords
             </button>
           )}
 
@@ -1109,7 +1100,7 @@ export default function UsersPage() {
               onClick={handleOpenCreateModal}
               className="btn-primary text-xs gap-1.5 shadow-glow-blue"
             >
-              <UserPlus size={15} /> Create New User
+              <UserPlus size={15} /> Add a person
             </button>
           )}
           {isPlatform && (
@@ -1127,11 +1118,10 @@ export default function UsersPage() {
           <button type="button" onClick={fetchUsers} className="btn-ghost text-xs gap-1.5" title="Refresh user list">
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
-        </div>
-      </div>
+      </PageTitle>
 
-      {/* Navigation Sub-Tabs (Users vs Teams vs Recent Sign-ins) */}
-      <div className="flex border-b border-slate-200 dark:border-[#2A3042] gap-4">
+      {/* A company finds these in the Settings menu; the platform has no such menu */}
+      {isPlatform && <div className="flex border-b border-slate-200 dark:border-[#2A3042] gap-4">
         <button type="button"
           onClick={() => setActiveTab('users')}
           className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-colors ${
@@ -1164,7 +1154,7 @@ export default function UsersPage() {
             <Clock size={16} /> Recent Sign-ins
           </button>
         )}
-      </div>
+      </div>}
 
       {activeTab === 'teams' ? (
         <TeamsTab />
@@ -1328,10 +1318,10 @@ export default function UsersPage() {
                 }`}
                 title={showMyProfile ? 'Showing your own profile' : 'Hiding your own admin profile'}
               >
-                {showMyProfile ? 'Showing My Profile' : 'My Profile: Hidden'}
+                {showMyProfile ? 'Hide me' : 'Show me too'}
               </button>
               <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                Total Employees: <strong className="text-slate-900 dark:text-white">{visibleUsers.length}</strong>
+                People: <strong className="text-slate-900 dark:text-white">{visibleUsers.length}</strong>
               </div>
             </div>
           </div>

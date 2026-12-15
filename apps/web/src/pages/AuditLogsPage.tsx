@@ -192,19 +192,8 @@ export default function AuditLogsPage() {
           ═══════════════════════════════════════════════════════════════════════ */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-[#2A3042]">
         <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-crm-blue/15 border border-crm-blue/30 text-crm-blue flex items-center justify-center font-bold">
-              <ShieldCheck size={20} />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                Security & Audit Logs
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Security logs, login attempts, active sessions, and client IP addresses.
-              </p>
-            </div>
-          </div>
+          <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">Activity log</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Who did what, who signed in, and from which device.</p>
         </div>
 
         {/* Global Actions */}
@@ -254,67 +243,6 @@ export default function AuditLogsPage() {
           <button type="button" onClick={() => setSuccessMsg(null)} className="text-emerald-500 hover:text-emerald-700 font-bold ml-2 cursor-pointer">&times;</button>
         </div>
       )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════
-          OVERVIEW STATS CARDS
-          ═══════════════════════════════════════════════════════════════════════ */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Total Logins */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#181B26] border border-slate-200/80 dark:border-[#2A3042] shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Sign-ins</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-crm-blue flex items-center justify-center">
-              <Globe size={15} />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">{stats.total}</span>
-            <span className="text-[11px] text-slate-500">audited</span>
-          </div>
-        </div>
-
-        {/* Successful Logins */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#181B26] border border-slate-200/80 dark:border-[#2A3042] shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Successful</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 size={15} />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{stats.success}</span>
-            <span className="text-[11px] text-slate-500">authenticated</span>
-          </div>
-        </div>
-
-        {/* Failed Attempts */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#181B26] border border-slate-200/80 dark:border-[#2A3042] shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-red-600 dark:text-crm-coral uppercase tracking-wider">Failed Attempts</span>
-            <div className="w-7 h-7 rounded-lg bg-red-50 dark:bg-red-950/50 text-red-600 flex items-center justify-center">
-              <XCircle size={15} />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-red-600 dark:text-crm-coral">{stats.failed}</span>
-            <span className="text-[11px] text-slate-500">rejected</span>
-          </div>
-        </div>
-
-        {/* Active Sessions */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#181B26] border border-slate-200/80 dark:border-[#2A3042] shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">Active Sessions</span>
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center">
-              <Laptop size={15} />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400">{sessions.length}</span>
-            <span className="text-[11px] text-slate-500">devices active</span>
-          </div>
-        </div>
-      </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════
           NAVIGATION TABS

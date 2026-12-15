@@ -385,13 +385,10 @@ window.addEventListener('message', function(e) {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-12 antialiased">
+    <div className="space-y-6">
       {/* ─── HEADER ─── */}
       <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-slate-200 dark:border-[#22293A]">
-        <div className="min-w-0">
-          <h1 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">Website leads</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Enquiries from your website come straight into Leads.</p>
-        </div>
+        <span />
         <div className="flex items-center gap-2">
           <button
             type="button"

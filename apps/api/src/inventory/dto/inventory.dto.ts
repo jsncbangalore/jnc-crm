@@ -98,6 +98,13 @@ export class RecordMovementDto {
 }
 
 export class CreateSkuDto {
+  /** Where it is kept */
+  @SanitizeText()
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  location?: string;
+
   /** A file uploaded through purchase-documents/upload; empty removes it */
   @Matches(/^(\/api\/v1\/inventory\/purchase-documents\/[\w./-]+)?$/, { message: 'The datasheet file is not valid.' })
   @IsOptional()
@@ -110,10 +117,10 @@ export class CreateSkuDto {
   @CleanSku()
   @TrimString()
   @IsString()
-  @IsNotEmpty()
+  @IsOptional() // left out: the CRM makes one
   @MaxLength(50)
   @IsValidSku()
-  skuCode: string;
+  skuCode?: string;
 
   @CleanSku()
   @TrimString()
@@ -221,6 +228,13 @@ export class CreateSkuDto {
 }
 
 export class UpdateSkuDto {
+  /** Where it is kept */
+  @SanitizeText()
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  location?: string;
+
   /** A file uploaded through purchase-documents/upload; empty removes it */
   @Matches(/^(\/api\/v1\/inventory\/purchase-documents\/[\w./-]+)?$/, { message: 'The datasheet file is not valid.' })
   @IsOptional()

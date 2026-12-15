@@ -12,8 +12,11 @@ import { BulkItemsModal, StockCheckModal, WarehousesModal } from '../components/
 import { BuyLine, BuyListTab, MovementsTab, TransfersTab, moveOldBuyList } from '../components/inventory/InventoryTabs';
 import { ItemDetailPanel } from '../components/inventory/ItemDetailPanel';
 import { ItemFormModal } from '../components/inventory/ItemFormModal';
+import { ListUploadModal } from '../components/inventory/ListUploadModal';
+import { SimpleKind, SimpleList, SimpleStockModal } from '../components/inventory/SimpleStock';
 import { ItemImportModal } from '../components/inventory/ItemImportModal';
 import { AddToListModal } from '../components/inventory/AddToListModal';
+import { ProjectItemsTab } from '../components/inventory/ProjectItemsTab';
 import { ProductPartsModal, ProductsTab } from '../components/inventory/ProductsTab';
 import { ActionKind, StockActionModal } from '../components/inventory/StockActionModal';
 import {
@@ -26,11 +29,12 @@ interface ListData {
   page: number;
   pages: number;
   canSeeCost: boolean;
+  mode: 'full' | 'stock' | 'make';
   cards: { items: number; services: number; value: number | null; low: number; out: number; idle: number; idleValue: number | null; toCheck: number };
   filters: InventoryLists;
 }
 
-const TABS = [['items', 'Items'], ['low', 'Low stock'], ['products', 'Products'], ['movements', 'Movements'], ['transfers', 'Transfers'], ['buy', 'Buying list']] as const;
+const TABS = [['items', 'Items'], ['low', 'Low stock'], ['products', 'Products'], ['projects', 'Project items'], ['movements', 'Movements'], ['transfers', 'Transfers'], ['buy', 'Buying list']] as const;
 /** Links from older versions and other pages */
 const OLD_TABS: Record<string, string> = { buy_list: 'buy', shortages: 'low', stock: 'items', library: 'items', master_stock: 'items' };
 const FILTERS = ['search', 'category', 'warehouse', 'project', 'supplier', 'status', 'sort', 'dir'] as const;
@@ -58,7 +62,7 @@ export default function InventoryPage() {
   const [addTo, setAddTo] = useState<string[] | null>(null);
   const [action, setAction] = useState<{ item: StockRow; kind: ActionKind } | null>(null);
   const [bill, setBill] = useState<{ prefill: BillFormPrefill; buyId?: string } | null>(null);
-  const [dialog, setDialog] = useState<'import' | 'warehouses' | 'checks' | 'bulk' | null>(null);
+  const [dialog, setDialog] = useState<'list' | 'import' | 'warehouses' | 'checks' | 'bulk' | null>(null);
   const [menu, setMenu] = useState(false);
 
   // Filters live in the address, so a filtered list can be bookmarked, shared and survives a refresh
@@ -90,13 +94,18 @@ export default function InventoryPage() {
     if (params.has('action') || params.has('_t')) set({ action: '', _t: '' });
   }, [rawTab, params, navigate, set]);
 
+  // How much this company wants to see comes with the list itself
+  const simple = Boolean(data && data.mode !== 'full');
+  const makes = data?.mode !== 'stock';
+
   const query = useMemo(() => {
     const q: Record<string, string> = {};
     for (const k of [...FILTERS, 'page']) if (params.get(k)) q[k] = params.get(k)!;
     if (tab === 'low') q.status = q.status === 'out' ? 'out' : 'needs';
+    if (simple && makes) q.kind = 'materials'; // products have their own tab
     if (!isList) for (const k of FILTERS) delete q[k]; // the cards still need their numbers
     return q;
-  }, [params, tab, isList]);
+  }, [params, tab, isList, simple, makes]);
   const queryKey = JSON.stringify(query);
 
   const request = useRef(0);
@@ -186,7 +195,7 @@ export default function InventoryPage() {
         XLSX.utils.json_to_sheet(
           (all.items as StockRow[]).map((i) => ({
             'Item code': i.skuCode, Name: i.name, Category: i.category, Unit: i.unit, HSN: i.hsnCode || '', 'GST rate': i.taxRate,
-            ...(all.canSeeCost ? { 'Buying price': i.costPrice, 'Average cost': i.avgCost, Value: i.value } : {}),
+            ...(all.canSeeCost && !simple ? { 'Buying price': i.costPrice, 'Average cost': i.avgCost, Value: i.value } : {}),
             'Selling price': i.unitPrice, 'Low level': i.reorderPoint, 'Buy quantity': i.reorderQty, 'In stock': i.isService ? '' : i.onHand,
             Reserved: i.isService ? '' : i.reserved, Available: i.isService ? '' : i.available, Supplier: i.supplier?.name || '',
             Projects: i.projects.filter((p) => p.held > 0).map((p) => `${p.project}: ${p.held}`).join(', '),
@@ -229,12 +238,15 @@ export default function InventoryPage() {
 
   const cardList = cards
     ? [
-        ...(cards.value !== null ? [{ label: 'Stock value', value: inr(cards.value), hint: countOf(cards.items, 'item'), go: { tab: '', ...clear, sort: 'value', dir: 'desc' }, on: tab === 'items' && sort === 'value' && !filtersOn }] : [{ label: 'Items', value: num(cards.items), hint: countOf(cards.services, 'service'), go: { tab: '', ...clear }, on: false }]),
+        ...(cards.value !== null && !simple ? [{ label: 'Stock value', value: inr(cards.value), hint: countOf(cards.items, 'item'), go: { tab: '', ...clear, sort: 'value', dir: 'desc' }, on: tab === 'items' && sort === 'value' && !filtersOn }] : [{ label: 'Items', value: num(cards.items), hint: simple ? 'In your inventory' : countOf(cards.services, 'service'), go: { tab: '', ...clear }, on: false }]),
         { label: 'Low stock', value: num(cards.low), hint: 'At or below their low level', go: { tab: '', ...clear, status: 'low' }, on: tab === 'items' && status === 'low', tone: cards.low > 0 ? 'text-amber-700 dark:text-amber-300' : '' },
         { label: 'Out of stock', value: num(cards.out), hint: 'Nothing left', go: { tab: '', ...clear, status: 'out' }, on: tab === 'items' && status === 'out', tone: cards.out > 0 ? 'text-red-600 dark:text-red-400' : '' },
-        { label: 'Not moved in 90 days', value: num(cards.idle), hint: cards.idleValue !== null ? `${inr(cards.idleValue)} of stock` : 'Still in stock', go: { tab: '', ...clear, status: 'idle' }, on: tab === 'items' && status === 'idle' },
+        { label: 'Not moved in 90 days', value: num(cards.idle), hint: cards.idleValue !== null && !simple ? `${inr(cards.idleValue)} of stock` : 'Still in stock', go: { tab: '', ...clear, status: 'idle' }, on: tab === 'items' && status === 'idle' },
       ]
     : [];
+
+  const manyPlaces = lists.warehouses.length > 1;
+  const tabs = TABS.filter(([k]) => !simple || ((k !== 'transfers' || manyPlaces) && ((k !== 'products' && k !== 'projects') || makes))).map(([k, label]): [string, string] => [k, simple && k === 'items' ? 'Materials' : simple && k === 'movements' ? 'History' : label]);
 
   const qtyCell = (r: StockRow, n: number) => (r.isService ? '-' : num(n));
 
@@ -249,7 +261,7 @@ export default function InventoryPage() {
               <div role="menu" className="absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-[#2A3042] dark:bg-[#181B26]">
                 {[
                   { label: 'Download Excel', icon: Download, run: () => void exportExcel(), show: true },
-                  { label: 'Import items', icon: Upload, run: () => setDialog('import'), show: canManage },
+                  { label: 'Import full sheet', icon: Upload, run: () => setDialog('import'), show: canManage },
                   { label: 'Warehouses', icon: WarehouseIcon, run: () => setDialog('warehouses'), show: canManage },
                 ].filter((o) => o.show).map((o) => (
                   <button key={o.label} type="button" role="menuitem" onClick={() => { setMenu(false); o.run(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5">
@@ -259,7 +271,8 @@ export default function InventoryPage() {
               </div>
             )}
           </div>
-          {canManage && <button type="button" onClick={() => setForm({ item: null })} className={mainBtn}><Plus size={15} aria-hidden="true" /> New item</button>}
+          {canManage && <button type="button" onClick={() => setDialog('list')} className={plainBtn}><Upload size={15} aria-hidden="true" /> Upload a list</button>}
+          {canManage && <button type="button" onClick={() => setForm({ item: null })} className={mainBtn}><Plus size={15} aria-hidden="true" /> {simple ? 'New material' : 'New item'}</button>}
         </div>
       </div>
 
@@ -299,7 +312,7 @@ export default function InventoryPage() {
       )}
 
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-[#2A3042]" role="tablist" aria-label="Inventory">
-        {TABS.map(([key, label]) => {
+        {tabs.map(([key, label]) => {
           const n = key === 'low' ? (cards ? cards.low + cards.out : 0) : key === 'buy' ? buyLines?.length || 0 : 0;
           return (
             <button
@@ -307,7 +320,7 @@ export default function InventoryPage() {
               type="button"
               role="tab"
               aria-selected={tab === key}
-              onClick={() => { setSelected([]); set({ tab: key === 'items' ? '' : key, ...clear, kind: '', from: '', to: '', sort: '', dir: '' }); }}
+              onClick={() => { setSelected([]); set({ tab: key === 'items' ? '' : key, ...clear, kind: '', from: '', to: '', sort: '', dir: '', open: '' }); }}
               className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${tab === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
             >
               {label} {n > 0 && <span className="text-xs font-normal">{n}</span>}
@@ -316,12 +329,18 @@ export default function InventoryPage() {
         })}
       </div>
 
-      {tab === 'products' && <ProductsTab canManage={canManage} warehouses={lists.warehouses} version={version} onOpen={setOpenId} onChanged={done} onEdit={setPartsOf} />}
+      {tab === 'products' && <ProductsTab canManage={canManage} warehouses={lists.warehouses} version={version} onOpen={setOpenId} onChanged={done} onEdit={setPartsOf} simple={simple} onUpload={() => setDialog('list')} />}
+      {tab === 'projects' && (
+        <ProjectItemsTab
+          canManage={canManage} projectId={get('open')} onProject={(id) => set({ open: id })}
+          onChanged={(message) => { done(message); void loadBuyList(); }} onBuyList={() => set({ tab: 'buy', open: '' })}
+        />
+      )}
       {tab === 'movements' && <MovementsTab get={get} set={set} warehouses={lists.warehouses} version={version} onOpen={setOpenId} />}
       {tab === 'transfers' && <TransfersTab warehouses={lists.warehouses} canManage={canManage} version={version} onChanged={done} onOpen={setOpenId} onAddWarehouse={() => setDialog('warehouses')} />}
       {tab === 'buy' && (
         <BuyListTab
-          lines={buyLines} error={buyError} canManage={canManage} canSeeCost={Boolean(data?.canSeeCost)} onReload={loadBuyList} onOpen={setOpenId}
+          lines={buyLines} error={buyError} canManage={canManage} canSeeCost={Boolean(data?.canSeeCost) && !simple} onReload={loadBuyList} onOpen={setOpenId}
           onBill={(l) => newBill({ ...l, id: l.skuId }, l.id)} onAddLow={() => void addAllLow()} lowCount={cards ? cards.low + cards.out : 0}
         />
       )}
@@ -331,7 +350,7 @@ export default function InventoryPage() {
           <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
             <div className="relative col-span-2 min-w-[220px] flex-1">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input aria-label="Search items" placeholder="Name, code, HSN, supplier or project" value={get('search')} onChange={(e) => set({ search: e.target.value })} className={`${control} w-full pl-9`} />
+              <input aria-label="Search items" placeholder={simple ? 'Name or place' : 'Name, code, HSN, supplier or project'} value={get('search')} onChange={(e) => set({ search: e.target.value })} className={`${control} w-full pl-9`} />
             </div>
             {(
               [
@@ -341,7 +360,7 @@ export default function InventoryPage() {
                 ['warehouse', 'All warehouses', lists.warehouses.map((w) => [w.id, w.name])],
               ] as [string, string, string[][]][]
             )
-              .filter(([k, , options]) => options.length > 1 || get(k))
+              .filter(([k, , options]) => (options.length > 1 && !(simple && (k === 'supplier' || k === 'project'))) || get(k))
               .map(([k, label, options]) => (
                 <select key={k} aria-label={label.replace('All ', '')} value={get(k)} onChange={(e) => set({ [k]: e.target.value })} className={`${control} w-full sm:w-auto sm:max-w-[170px]`}>
                   <option value="">{label}</option>
@@ -384,11 +403,12 @@ export default function InventoryPage() {
               <Empty title="Nothing is low" text="Items appear here when they reach their low stock level." />
             ) : (
               <Empty title="No items yet" text="Add your first item, or bring your list from Excel.">
-                {canManage && <><button type="button" onClick={() => setForm({ item: null })} className={mainBtn}>New item</button><button type="button" onClick={() => setDialog('import')} className={plainBtn}>Import items</button></>}
+                {canManage && <><button type="button" onClick={() => setForm({ item: null })} className={mainBtn}>{simple ? 'New material' : 'New item'}</button><button type="button" onClick={() => setDialog('list')} className={plainBtn}>Upload a list</button></>}
               </Empty>
             )
           ) : (
             <div className={loading ? 'opacity-60 transition-opacity' : ''}>
+              {simple ? <SimpleList rows={rows} canManage={canManage} onOpen={setOpenId} onAction={(item, kind) => setAction({ item, kind })} /> : <>
               {/* Phone: cards */}
               <ul className="space-y-2 md:hidden">
                 {rows.map((r) => (
@@ -476,6 +496,7 @@ export default function InventoryPage() {
                   </tbody>
                 </table>
               </div>
+              </>}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-400">
                 <span className="flex items-center gap-2">{countOf(data.total, 'item')} {loading && <RefreshCw size={13} className="animate-spin" aria-label="Loading" />}</span>
                 <Pager page={data.page} pages={data.pages} onPage={(p) => set({ page: p > 1 ? String(p) : '' })} />
@@ -486,6 +507,7 @@ export default function InventoryPage() {
       )}
 
       <ItemDetailPanel
+        simple={simple}
         itemId={openId}
         version={version}
         canManage={canManage}
@@ -498,14 +520,15 @@ export default function InventoryPage() {
         onAddTo={(item) => setAddTo([item.id])}
         onDeleted={(message) => { setOpenId(null); done(message); void loadBuyList(); }}
       />
-      <ItemFormModal isOpen={Boolean(form)} item={form?.item} lists={lists} canSeeCost={Boolean(data?.canSeeCost)} onClose={() => setForm(null)} onSaved={(message, id) => {
+      <ItemFormModal simple={simple} isOpen={Boolean(form)} item={form?.item} lists={lists} canSeeCost={Boolean(data?.canSeeCost)} onClose={() => setForm(null)} onSaved={(message, id) => {
         done(message);
         if (form?.product && id) setPartsOf(id);
       }} />
       <ProductPartsModal itemId={partsOf} onClose={() => setPartsOf(null)} onSaved={done} onNewItem={() => { setPartsOf(null); setForm({ item: null, product: true }); }} />
       <AddToListModal start={addTo} onClose={() => setAddTo(null)} onSaved={(message) => { setSelected([]); done(message); }} />
+      <SimpleStockModal item={simple ? action?.item || null : null} kind={(action?.kind || 'in') as SimpleKind} warehouses={lists.warehouses} onClose={() => setAction(null)} onDone={(message) => { setAction(null); done(message); }} />
       <StockActionModal
-        item={action?.item || null}
+        item={simple ? null : action?.item || null}
         start={action?.kind}
         warehouses={lists.warehouses}
         canSeeCost={Boolean(data?.canSeeCost)}
@@ -523,7 +546,11 @@ export default function InventoryPage() {
           if (buyId && saved.status !== 'draft') void inventoryApi.removeFromBuyList(buyId).catch(() => undefined).then(loadBuyList);
         }}
       />
-      <ItemImportModal isOpen={dialog === 'import'} onClose={() => setDialog(null)} onDone={done} />
+      <ListUploadModal
+        isOpen={dialog === 'list'} canMake={makes} start={tab === 'products' ? 'product' : undefined} onClose={() => setDialog(null)} onFullSheet={() => setDialog('import')}
+        onDone={(message, kind) => { done(message); if (kind === 'product' && tab !== 'products') set({ tab: 'products', ...clear }); }}
+      />
+      <ItemImportModal onSimple={() => setDialog('list')} isOpen={dialog === 'import'} onClose={() => setDialog(null)} onDone={done} onProject={() => { setDialog(null); set({ tab: 'projects', open: '' }); }} />
       <WarehousesModal isOpen={dialog === 'warehouses'} warehouses={lists.warehouses} onClose={() => setDialog(null)} onSaved={done} />
       <StockCheckModal isOpen={dialog === 'checks'} onClose={() => setDialog(null)} onChanged={() => setVersion((v) => v + 1)} />
       <BulkItemsModal isOpen={dialog === 'bulk'} ids={selected} lists={lists} onClose={() => setDialog(null)} onSaved={(m) => { setSelected([]); done(m); }} />

@@ -67,6 +67,7 @@ model Tenant {
   termsAcceptedAt DateTime?
 
   businessTypes String[] @default([]) // "products" | "it" | "marketing"; empty = not asked yet
+  inventoryMode String   @default("full") // "full" | "stock" (names and numbers only) | "make" (the same, and products made from them)
   hiddenPages   String[] @default([]) // pages left out of the menu; they still open
 
   createdAt             DateTime  @default(now())
@@ -98,6 +99,7 @@ model Tenant {
   teams                Team[]
   projects             Project[]
   automationRules      AutomationRule[]
+  leadFlows            LeadFlow[]
   messageLogs          MessageLog[]
   auditLogs            AuditLog[]
   paymentRecords       PaymentRecord[]
@@ -494,6 +496,7 @@ model Lead {
   activities LeadActivity[]
   quotations Quotation[]
   shares     LeadShare[]
+  flowRuns   LeadFlowRun[]
 
   @@unique([tenantId, leadNumber])
   @@index([tenantId])
@@ -696,6 +699,7 @@ model Sku {
   isService           Boolean   @default(false) // work, not goods: never counted as stock
   avgCost             Float? // weighted average buying cost; null = use costPrice
   datasheetUrl        String?
+  location            String? // where it is kept: "Shelf 3", "Box A"
   preferredSupplierId String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -1059,6 +1063,7 @@ model Invoice {
   notes              String?
   deliverySchedule   String? // purchase orders only: delivery terms printed on the PO
   stockApplied       Json? // stock moved by an invoice made without an order
+  convertedFromId    String? // the document this one was made from
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -1074,6 +1079,10 @@ model Invoice {
 
   charges ChargeInvoice[]
 
+  convertedFrom Invoice?  @relation("ConvertedDocument", fields: [convertedFromId], references: [id], onDelete: SetNull)
+  convertedTo   Invoice[] @relation("ConvertedDocument")
+
+  @@index([convertedFromId])
   @@unique([tenantId, invoiceNumber])
   @@index([tenantId])
   @@index([projectId])
@@ -1096,6 +1105,7 @@ model InvoiceLine {
   igstRate    Float   @default(0)
   igstAmount  Float   @default(0)
   lineTotal   Float
+  sourceKey   String? // which item of the converted document this line takes from
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   sku     Sku?    @relation(fields: [skuId], references: [id], onDelete: SetNull)
@@ -1268,6 +1278,7 @@ model Project {
   workEntries DailyWorkEntry[]
   tasks       ProjectTask[]
   parts       ProjectPart[]
+  products    ProjectProduct[]
   charges     ProjectCharge[]
   renewals    ProjectRenewal[]
   requests    SupportRequest[]
@@ -1307,6 +1318,7 @@ model ProjectPart {
   skuId     String
   groupName String   @default("") // "Ground floor"; the same item can be in several groups
   quantity  Float
+  note      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1315,6 +1327,20 @@ model ProjectPart {
 
   @@unique([projectId, skuId, groupName])
   @@index([skuId])
+}
+
+/// How many of a product a project builds. Its items are the ProjectParts whose groupName is this name.
+model ProjectProduct {
+  id        String   @id @default(uuid())
+  projectId String
+  name      String
+  quantity  Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
 }
 
 /// A company's own project templates. The ready-made ones are in project-templates.ts.
@@ -1461,6 +1487,69 @@ model DelayedAutomationJob {
   completedAt DateTime?
 
   @@index([status, executeAt])
+}
+
+/// What the CRM does by itself with a lead. Off until someone turns it on.
+model LeadFlow {
+  id             String    @id @default(uuid())
+  tenantId       String
+  name           String
+  isOn           Boolean   @default(false)
+  event          String // new_lead | status_change
+  sources        String[]  @default([]) // new_lead: empty = every source
+  status         String    @default("") // status_change: the stage the lead moves to
+  steps          Json // see flows/flow-steps.ts
+  stopWhenClosed Boolean   @default(true) // stop for a lead that is won or lost
+  turnedOnAt     DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  runs   LeadFlowRun[]
+
+  @@index([tenantId, isOn])
+}
+
+/// One lead going through one flow. A lead goes through the same flow only once.
+model LeadFlowRun {
+  id         String    @id @default(uuid())
+  tenantId   String
+  flowId     String
+  leadId     String
+  steps      Json // the steps as they were when the lead came in: later changes are for new leads
+  at         Int       @default(0) // the next step
+  state      String    @default("running") // running | done | stopped
+  nextAt     DateTime  @default(now())
+  claimedAt  DateTime? // a server is working on it now
+  reason     String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  flow LeadFlow      @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  lead Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  logs LeadFlowLog[]
+
+  @@unique([flowId, leadId])
+  @@index([state, nextAt])
+  @@index([leadId])
+}
+
+model LeadFlowLog {
+  id        String   @id @default(uuid())
+  tenantId  String
+  runId     String
+  stepId    String
+  type      String
+  result    String // doing | done | skipped | failed
+  detail    String   @default("")
+  createdAt DateTime @default(now())
+
+  run LeadFlowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([tenantId, type, createdAt])
 }
 
 model MessageLog {

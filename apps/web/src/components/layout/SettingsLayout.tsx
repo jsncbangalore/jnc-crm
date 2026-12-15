@@ -1,22 +1,29 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Cookie, ExternalLink, Settings } from 'lucide-react';
-import { useNavModel, SettingsSection } from '../../hooks/useNavModel';
-import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
+import React, { useEffect, useState } from 'react';
+import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, LayoutGrid, Search, X } from 'lucide-react';
+import { SettingsGroup, SettingsLink, findSettings, useSettingsMenu } from '../../hooks/useSettingsMenu';
+import { Facts, useSettingsFacts } from '../../hooks/useSettingsFacts';
+import ThemeChoice from '../settings/ThemeChoice';
 
 /**
- * One Settings place, as a page of its own: AppLayout hides the main menu here and the top bar shows "Back to CRM".
- * - Desktop: list of sections on the left, the chosen section on the right.
- * - Phone and tablet: the list (at /settings) → tap a section → it opens full width with a "← Settings" back link.
- * Desktop: the arrow at the top of the list hides it to icons only (and shows it again); the choice is remembered.
- * Each person only sees the sections their role allows. Old addresses (/users, /account …) still work.
+ * Settings, as a page of its own: AppLayout hides the main menu here and the top bar shows "Back to CRM".
+ * - Desktop: the menu on the left (Bright or Dark, search, groups that open one at a time), the page on the right.
+ * - Phone and tablet: the menu at /settings; a page opens full width with a "Settings" link back.
+ * The arrow at the top makes the menu small (icons only); the choice is remembered.
  */
-const MINI_KEY = 'crm_settings_list_small'; // new name: the list starts open now that the main menu is hidden here
+const MINI_KEY = 'crm_settings_list_small';
+const card = 'rounded-2xl border border-slate-200 bg-white dark:border-[#2A3042] dark:bg-[#181B26]';
 
 export default function SettingsLayout() {
-  const { settingsSections, isActive } = useNavModel();
+  const { groups, here, openGroup } = useSettingsMenu();
   const { pathname } = useLocation();
-  const atIndex = pathname === '/settings' || pathname === '/settings/';
+  const atIndex = pathname.replace(/\/$/, '') === '/settings';
+  const facts = useSettingsFacts(groups, atIndex);
+  const [find, setFind] = useState('');
+  const start = openGroup || (groups.length === 1 ? groups[0].key : undefined);
+  const [opened, setOpened] = useState<string | undefined>(start);
+  useEffect(() => setOpened(start), [start]);
+  useEffect(() => setFind(''), [here]);
   const [mini, setMini] = useState<boolean>(() => {
     try { return localStorage.getItem(MINI_KEY) === '1'; } catch { return false; }
   });
@@ -26,122 +33,138 @@ export default function SettingsLayout() {
       return !m;
     });
 
-  const sectionLink = (s: SettingsSection, compact: boolean, iconOnly = false) => {
-    const active = isActive(s);
-    const Icon = s.icon;
+  const item = (l: SettingsLink, indent = false) => {
+    const on = !atIndex && l === here;
+    const Icon = l.icon;
     return (
-      <NavLink
-        key={s.key}
-        to={s.to}
-        aria-current={active ? 'page' : undefined}
-        title={iconOnly ? s.label : undefined}
-        aria-label={iconOnly ? s.label : undefined}
-        className={`flex items-center gap-3 rounded-xl transition-colors ${iconOnly ? 'justify-center p-1.5' : compact ? 'px-3 py-2.5' : 'px-4 py-3.5'} ${
-          active
-            ? 'bg-crm-blue/10 dark:bg-crm-blue/20 text-crm-blue dark:text-white'
-            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
-        }`}
+      <Link
+        key={l.key} to={l.to} aria-current={on ? 'page' : undefined}
+        className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-semibold lg:min-h-[34px] ${indent ? 'lg:pl-5' : ''} ${on ? 'bg-crm-blue text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'}`}
       >
-        <span className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${active ? 'bg-crm-blue text-white' : 'bg-slate-100 dark:bg-white/5 text-crm-blue'}`}>
-          <Icon size={17} />
-        </span>
-        {!iconOnly && (
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold truncate">{s.label}</span>
-            {!compact && s.description && <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">{s.description}</span>}
-          </span>
-        )}
-        {iconOnly ? null : s.fullScreen ? <ExternalLink size={14} className="shrink-0 text-slate-400" /> : !compact && <ChevronRight size={16} className="shrink-0 text-slate-400" />}
-      </NavLink>
+        <Icon size={16} className={`shrink-0 ${on ? '' : 'text-slate-500 dark:text-slate-400'}`} aria-hidden="true" />
+        <span className="min-w-0 truncate">{l.label}</span>
+      </Link>
     );
   };
 
-  const cookieButton = (compact: boolean, iconOnly = false) => (
-    <button
-      type="button"
-      onClick={() => openCookiePreferencesPanel()}
-      title={iconOnly ? 'Privacy and cookies' : undefined}
-      aria-label={iconOnly ? 'Privacy and cookies' : undefined}
-      className={`w-full flex items-center gap-3 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 ${iconOnly ? 'justify-center p-1.5' : compact ? 'px-3 py-2.5' : 'px-4 py-3.5'}`}
-    >
-      <span className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-white/5 text-amber-500">
-        <Cookie size={17} />
-      </span>
-      {!iconOnly && (
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-bold">Privacy and cookies</span>
-          {!compact && <span className="block text-xs text-slate-500 dark:text-slate-400">Choose which cookies are allowed</span>}
-        </span>
+  const found = find.trim() ? findSettings(groups, find) : null;
+  const menu = (
+    <div className={`${card} p-2 shadow-sm`}>
+      <div className="hidden items-center justify-between pb-1 pl-3 lg:flex">
+        <span className="text-sm font-bold text-slate-900 dark:text-white">Settings</span>
+        <button type="button" onClick={toggleMini} aria-label="Make the menu small" title="Make the menu small" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5"><ChevronsLeft size={16} /></button>
+      </div>
+      <ThemeChoice />
+      <div className="relative m-1 mb-2">
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+        <input
+          type="text" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting" aria-label="Find a setting"
+          className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-500 focus:border-crm-blue focus:outline-none focus:ring-2 focus:ring-crm-blue/30 dark:border-[#2A3042] dark:bg-[#12151F] dark:text-white dark:placeholder:text-slate-400"
+        />
+        {find && <button type="button" onClick={() => setFind('')} aria-label="Clear" className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-500"><X size={14} /></button>}
+      </div>
+      {found ? (
+        <div role="status">{found.length ? found.map((l) => item(l)) : <p className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">Nothing found for "{find.trim()}".</p>}</div>
+      ) : (
+        <nav aria-label="Settings">
+          <Link to="/settings" aria-current={atIndex ? 'page' : undefined} className={`hidden min-h-[36px] items-center gap-3 rounded-lg px-3 text-sm font-semibold lg:flex ${atIndex ? 'bg-crm-blue text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'}`}>
+            <LayoutGrid size={16} aria-hidden="true" /> Overview
+          </Link>
+          {groups.map((g) => {
+            const on = opened === g.key;
+            return (
+              <div key={g.key} className="border-t border-slate-100 py-1 first:border-0 dark:border-[#2A3042]/70 lg:border-0 lg:py-0">
+                <button type="button" aria-expanded={on} onClick={() => setOpened(on ? undefined : g.key)} className="flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-bold text-slate-900 hover:bg-slate-100 dark:text-white dark:hover:bg-white/5 lg:min-h-[36px]">
+                  <g.icon size={17} className="shrink-0 text-crm-blue" aria-hidden="true" />
+                  <span className="flex-1">{g.title}</span>
+                  <ChevronDown size={15} className={`text-slate-500 transition-transform ${on ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+                {on && <div className="pb-1">{g.links.map((l) => item(l, true))}</div>}
+              </div>
+            );
+          })}
+        </nav>
       )}
-    </button>
+    </div>
+  );
+
+  const small = (
+    <div className={`${card} hidden space-y-0.5 p-1.5 shadow-sm lg:block`}>
+      <button type="button" onClick={toggleMini} aria-label="Show the menu" title="Show the menu" className="flex h-9 w-full items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5"><ChevronsRight size={16} /></button>
+      <ThemeChoice small />
+      {groups.map((g) => {
+        const on = !atIndex && openGroup === g.key;
+        return (
+          <button key={g.key} type="button" onClick={() => { setOpened(g.key); toggleMini(); }} aria-label={g.title} title={g.title} className={`flex h-10 w-full items-center justify-center rounded-lg ${on ? 'bg-crm-blue text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'}`}>
+            <g.icon size={18} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </div>
   );
 
   return (
-    <div className="lg:flex lg:gap-6 lg:items-start" data-testid="settings-layout">
-      {/* Section list: always on desktop; on phone/tablet only at /settings */}
-      <aside className={`${atIndex ? 'block' : 'hidden'} lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'} lg:transition-[width] shrink-0 lg:sticky lg:top-0`}>
-        <h2 className="lg:hidden flex items-center gap-2 text-xl font-black text-slate-950 dark:text-white mb-3">
-          <Settings size={20} className="text-crm-blue" /> Settings
-        </h2>
-        <div className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl p-2 space-y-1 shadow-sm">
-          {/* phone/tablet: roomy rows with a description; desktop: compact list */}
-          <div className="lg:hidden space-y-1">
-            {settingsSections.map((s) => sectionLink(s, false))}
-            {cookieButton(false)}
-          </div>
-          <div className="hidden lg:block space-y-1">
-            {/* hide / show arrow */}
-            <div className={`flex items-center ${mini ? 'justify-center' : 'justify-between pl-3'} pb-1 mb-1 border-b border-slate-100 dark:border-[#2A3042]`}>
-              {!mini && <span className="text-[11px] font-black uppercase tracking-wider text-slate-400">Settings</span>}
-              <button
-                type="button"
-                onClick={toggleMini}
-                aria-label={mini ? 'Show settings list' : 'Hide settings list'}
-                title={mini ? 'Show list' : 'Hide list'}
-                aria-expanded={!mini}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5"
-              >
-                {mini ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
-              </button>
-            </div>
-            {settingsSections.map((s) => sectionLink(s, true, mini))}
-            {cookieButton(true, mini)}
-          </div>
-        </div>
+    <div className="lg:flex lg:items-start lg:gap-6" data-testid="settings-layout">
+      <aside className={`${atIndex ? 'block' : 'hidden'} shrink-0 lg:block ${mini ? 'lg:w-[60px]' : 'lg:w-64'}`}>
+        <h2 className="mb-3 text-xl font-black text-slate-950 dark:text-white lg:hidden">Settings</h2>
+        {atIndex && <div className="lg:hidden"><Missing facts={facts} /></div>}
+        {mini ? <><div className="lg:hidden">{menu}</div>{small}</> : menu}
       </aside>
 
-      {/* Chosen section */}
-      <section className={`${atIndex ? 'hidden lg:block' : 'block'} flex-1 min-w-0`}>
-        {!atIndex && (
-          <NavLink to="/settings" className="lg:hidden inline-flex items-center gap-1 mb-3 h-10 pr-3 text-sm font-bold text-crm-blue">
-            <ChevronLeft size={18} /> Settings
-          </NavLink>
-        )}
+      <section className={`${atIndex ? 'hidden lg:block' : 'block'} min-w-0 flex-1`}>
         {atIndex ? (
-          <div className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl p-6 shadow-sm">
-            <h2 className="text-lg font-black text-slate-950 dark:text-white flex items-center gap-2">
-              <Settings size={20} className="text-crm-blue" /> Settings
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Choose what you want to change.</p>
-            <div className="grid sm:grid-cols-2 gap-3 mt-5">
-              {settingsSections.map((s) => {
-                const Icon = s.icon;
-                return (
-                  <NavLink key={s.key} to={s.to} className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 dark:border-[#2A3042] hover:border-crm-blue/50 hover:bg-crm-blue/5 transition-colors">
-                    <span className="w-10 h-10 shrink-0 rounded-lg bg-crm-blue/10 text-crm-blue flex items-center justify-center"><Icon size={18} /></span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold text-slate-900 dark:text-white">{s.label}</span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{s.description}</span>
-                    </span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          </div>
+          <Overview groups={groups} facts={facts} />
         ) : (
-          <Outlet />
+          <>
+            <Link to="/settings" className="mb-2 inline-flex h-10 items-center gap-1 pr-3 text-sm font-bold text-crm-blue lg:hidden"><ChevronLeft size={18} aria-hidden="true" /> Settings</Link>
+            <Outlet />
+          </>
         )}
       </section>
+    </div>
+  );
+}
+
+/** What is still to fill in, with a button for each */
+function Missing({ facts }: { facts: Facts | null }) {
+  const left = facts?.todo.filter((t) => !t.done) || [];
+  if (!facts?.todo.length) return null;
+  if (!left.length)
+    return <p className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200"><Check size={17} aria-hidden="true" /> Everything important is filled in.</p>;
+  return (
+    <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
+      <p className="flex flex-wrap justify-between gap-2 text-sm font-bold text-amber-900 dark:text-amber-200">
+        <span>{left.length === 1 ? '1 thing' : `${left.length} things`} still to fill in</span>
+        <span>{facts.todo.length - left.length} of {facts.todo.length} done</span>
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {left.map((t) => (
+          <Link key={t.text} to={t.to} className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-sm font-semibold text-slate-900 hover:border-crm-blue hover:text-crm-blue dark:border-amber-500/40 dark:bg-[#181B26] dark:text-white">{t.text}</Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Overview({ groups, facts }: { groups: SettingsGroup[]; facts: Facts | null }) {
+  return (
+    <div>
+      <h1 className="mb-4 text-2xl font-black tracking-tight text-slate-900 dark:text-white">Overview</h1>
+      <Missing facts={facts} />
+      <div className="grid gap-4 xl:grid-cols-2">
+        {groups.map((g) => (
+          <div key={g.key} className={`${card} p-4`}>
+            <h2 className="mb-1 flex items-center gap-2 px-2 text-base font-bold text-slate-900 dark:text-white"><g.icon size={18} className="text-crm-blue" aria-hidden="true" /> {g.title}</h2>
+            {g.links.map((l) => (
+              <Link key={l.key} to={l.to} className="group flex min-h-[40px] items-center gap-3 rounded-lg px-2 text-sm hover:bg-slate-100 dark:hover:bg-white/5">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{l.label}</span>
+                <span className="ml-auto min-w-0 truncate text-right text-slate-600 dark:text-slate-400">{facts?.text[l.key] || ''}</span>
+                <ChevronRight size={15} className="shrink-0 text-slate-400 group-hover:text-crm-blue" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

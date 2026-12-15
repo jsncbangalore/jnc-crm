@@ -767,6 +767,20 @@ export class SettingsService {
     });
   }
 
+  async inventoryMode(user: ScopedUser, mode?: string) {
+    const tenantId = requireTenantId(user);
+    const old = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { inventoryMode: true } });
+    if (!mode || mode === old?.inventoryMode) return { mode: old?.inventoryMode || 'full' };
+    await this.prisma.tenant.update({ where: { id: tenantId }, data: { inventoryMode: mode } });
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId, actorId: user.id, actorName: user.employeeCode, action: 'INVENTORY_MODE_UPDATED', entityName: 'Tenant', entityId: tenantId,
+        beforeState: JSON.stringify({ mode: old?.inventoryMode }), afterState: JSON.stringify({ mode }),
+      },
+    });
+    return { mode };
+  }
+
   async saveBusiness(dto: BusinessSettingsDto, user: ScopedUser) {
     const tenantId = requireTenantId(user);
     const old = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { businessTypes: true, hiddenPages: true } });

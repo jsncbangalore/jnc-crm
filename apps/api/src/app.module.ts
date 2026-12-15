@@ -29,6 +29,9 @@ import { BackupModule } from './backup/backup.module';
 import { SettingsModule } from './settings/settings.module';
 import { ActivitiesModule } from './activities/activities.module';
 import { ProjectsModule } from './projects/projects.module';
+import { FlowsModule } from './flows/flows.module';
+import { LeadSourcesModule } from './lead-sources/lead-sources.module';
+import { RememberModule } from './remember/remember.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAuditModule } from './platform/platform-audit.module';
 import { LedgerModule } from './ledger/ledger.module';
@@ -64,6 +67,9 @@ import { ClientErrorsController } from './common/client-errors.controller';
     SettingsModule,
     ActivitiesModule,
     ProjectsModule,
+    FlowsModule,
+    LeadSourcesModule,
+    RememberModule,
     PlatformModule,
     PlatformAuditModule,
     LedgerModule,

@@ -42,10 +42,10 @@ export default function StampSignatorySection({
       <div className="border-b border-slate-200 dark:border-[#2A3042] pb-3">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Stamp size={16} className="text-purple-600" />
-          Company Stamp & Signatory Details
+          Stamp and who signs
         </h2>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          Official stamp and representative details placed in the document footer.
+          Printed at the bottom of your documents.
         </p>
       </div>
 

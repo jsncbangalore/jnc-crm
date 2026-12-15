@@ -35,6 +35,7 @@ import {
   RecordComponentPurchaseDto,
   ClearAllInventoryDto,
 } from './dto/inventory.dto';
+import { SavePartsListDto } from './dto/parts-list.dto';
 import { SaveBillDto, CancelBillDto, CheckBillPaymentDto } from './dto/bill.dto';
 import { BillsService } from './bills.service';
 import { ItemsService } from './items.service';
@@ -101,6 +102,12 @@ export class InventoryController {
   @Post('assemblies/:id/make')
   makeAssembly(@Param('id') id: string, @Body() body: MakeProductDto, @CurrentUser() user: ScopedUser) {
     return this.productsService.make(id, body, user);
+  }
+
+  /** A list of names, with or without quantities */
+  @Post('parts-list')
+  savePartsList(@Body() body: SavePartsListDto, @CurrentUser() user: ScopedUser) {
+    return this.productsService.saveList(body, user);
   }
 
   @Post('stock-actions')

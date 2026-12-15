@@ -11,6 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { invoicesApi, companiesApi } from '../../services/api';
+import { TypeSelect } from '../common/TypeSelect';
 import { formatIndianCurrency, isPlaceholderCustomerName, validateCustomerName } from '@crm/shared-validation';
 
 export interface UnlinkedInvoice {
@@ -220,18 +221,7 @@ export default function UnlinkedInvoicesModal({
               </button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <select
-                value={bulkTargetCustomerId}
-                onChange={(e) => setBulkTargetCustomerId(e.target.value)}
-                className="px-2.5 py-1 text-xs bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 rounded-lg text-slate-900 dark:text-white focus:outline-none max-w-xs"
-              >
-                <option value="">Select target customer for bulk link...</option>
-                {registeredCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.gstin ? `(${c.gstin})` : ''}
-                  </option>
-                ))}
-              </select>
+              <TypeSelect label="Customer for all" placeholder="Type to find a customer" boxClassName="w-64" value={bulkTargetCustomerId} onChange={setBulkTargetCustomerId} options={registeredCustomers.map((c) => ({ value: c.id, label: c.name, hint: c.gstin || undefined }))} />
               <button type="button"
                 onClick={handleBulkLink}
                 disabled={!bulkTargetCustomerId || bulkLinking}
@@ -325,18 +315,7 @@ export default function UnlinkedInvoicesModal({
                             <td className="py-2.5 px-3 text-right whitespace-nowrap">
                               {isLinkingThis ? (
                                 <div className="flex items-center justify-end gap-1.5">
-                                  <select
-                                    value={selectedTargetCustomerId}
-                                    onChange={(e) => setSelectedTargetCustomerId(e.target.value)}
-                                    className="px-2 py-1 text-xs bg-white dark:bg-slate-800 border border-indigo-400 rounded-lg text-slate-900 dark:text-white focus:outline-none max-w-[140px]"
-                                  >
-                                    <option value="">Select customer...</option>
-                                    {registeredCustomers.map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {c.name} {c.gstin ? `(${c.gstin})` : ''}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <TypeSelect label="Customer" placeholder="Find a customer" boxClassName="w-48" value={selectedTargetCustomerId} onChange={setSelectedTargetCustomerId} options={registeredCustomers.map((c) => ({ value: c.id, label: c.name, hint: c.gstin || undefined }))} />
                                   <button type="button"
                                     onClick={() => handleSingleLink(inv.id)}
                                     disabled={!selectedTargetCustomerId || singleLinkingLoading}
@@ -543,18 +522,7 @@ export default function UnlinkedInvoicesModal({
                       {/* Action Controls */}
                       {isLinkingThis ? (
                         <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-                          <select
-                            value={selectedTargetCustomerId}
-                            onChange={(e) => setSelectedTargetCustomerId(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-indigo-400 rounded-lg text-slate-900 dark:text-white focus:outline-none"
-                          >
-                            <option value="">Select customer to link...</option>
-                            {registeredCustomers.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name} {c.gstin ? `(${c.gstin})` : ''}
-                              </option>
-                            ))}
-                          </select>
+                          <TypeSelect label="Customer" placeholder="Type to find a customer" value={selectedTargetCustomerId} onChange={setSelectedTargetCustomerId} options={registeredCustomers.map((c) => ({ value: c.id, label: c.name, hint: c.gstin || undefined }))} />
                           <div className="flex justify-end gap-2">
                             <button type="button"
                               onClick={() => {

@@ -15,6 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
 import { StockService, isGeneralProject, looksLikeService, markFields, roundQty } from './stock.service';
+import { codeMaker } from './new-items.util';
 import { listsUsing } from './items.service';
 import * as Papa from 'papaparse';
 import * as path from 'path';
@@ -307,7 +308,7 @@ export class InventoryService {
 
   async createSku(
     data: {
-      skuCode: string;
+      skuCode?: string;
       name: string;
       category?: string;
       hsnCode?: string;
@@ -324,7 +325,7 @@ export class InventoryService {
     user: ScopedUser,
   ) {
     const tenantId = requireTenantId(user);
-    const skuCode = data.skuCode?.trim() || `SKU-${Date.now()}`;
+    const skuCode = data.skuCode?.trim() || (await (await codeMaker(this.prisma, tenantId))());
     const taken = await this.prisma.sku.findFirst({ where: { tenantId, skuCode: { equals: skuCode, mode: 'insensitive' } } });
     if (taken) {
       throw new BadRequestException(
@@ -346,6 +347,7 @@ export class InventoryService {
         isService: (data as any).isService ?? looksLikeService(data.name || '', data.hsnCode),
         unit: (data as any).unit?.trim() || undefined,
         description: (data as any).description || undefined,
+        location: (data as any).location?.trim() || undefined,
         reorderPoint: Math.round(Number(data.reorderPoint ?? (data as any).reorderLevel ?? 10)) || 0,
         reorderQty: Math.round(Number(data.reorderQty ?? 50)) || 0,
         preferredSupplierId: data.preferredSupplierId || undefined,
@@ -393,6 +395,7 @@ export class InventoryService {
     if (skuData.packageType !== undefined) skuUpdatePayload.packageType = String(skuData.packageType).trim();
     if (skuData.unit !== undefined) skuUpdatePayload.unit = String(skuData.unit).trim();
     if (skuData.description !== undefined) skuUpdatePayload.description = String(skuData.description).trim() || null;
+    if (skuData.location !== undefined) skuUpdatePayload.location = String(skuData.location).trim() || null;
     if (skuData.isService !== undefined) skuUpdatePayload.isService = Boolean(skuData.isService);
     if (skuData.unitPrice !== undefined || skuData.price !== undefined) {
       skuUpdatePayload.unitPrice = Number(skuData.unitPrice ?? skuData.price);

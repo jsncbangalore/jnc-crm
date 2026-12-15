@@ -173,6 +173,7 @@ export class WebhooksController {
     const providedToken = tokenHeader || queryToken;
     if (!acceptable.some((t) => timingSafeTokenMatch(providedToken, t))) {
       this.logger.warn(`Unauthorized IndiaMART push attempt for tenant ${tenant.code}: invalid or missing token.`);
+      await this.webhooksService.logWebhookDelivery(tenant.id, 'indiamart', 'ERROR', { error: 'An enquiry came with an old or wrong link. Copy the link again and paste it into IndiaMART.', statusCode: 401 });
       throw new UnauthorizedException('Invalid or missing IndiaMART webhook secret token.');
     }
 
@@ -180,11 +181,15 @@ export class WebhooksController {
     if (ts) {
       const parsed = new Date(ts).getTime();
       if (!isNaN(parsed) && (Date.now() - parsed > 24 * 3600 * 1000 || parsed - Date.now() > 5 * 60 * 1000)) {
+        await this.webhooksService.logWebhookDelivery(tenant.id, 'indiamart', 'ERROR', { error: 'An enquiry was older than one day and was not added.' });
         throw new BadRequestException('Webhook payload timestamp expired or invalid.');
       }
     }
 
-    const result = await this.webhooksService.processIndiaMartLead(payload, tenant.id);
+    const result = await this.webhooksService.processIndiaMartLead(payload, tenant.id).catch(async (err) => {
+      await this.webhooksService.logWebhookDelivery(tenant.id, 'indiamart', 'ERROR', { error: 'An enquiry could not be added to Leads.' });
+      throw err;
+    });
     return {
       status: result.isDuplicate ? 'DUPLICATE_IGNORED' : 'SUCCESS',
       message: result.isDuplicate ? 'Lead already recorded (idempotent ignore)' : 'Lead captured successfully',

@@ -5,6 +5,7 @@ import { cleanSku } from '@crm/shared-validation';
 import { AccessibleModal } from '../common/AccessibleModal';
 import { inventoryApi } from '../../services/api';
 import { ErrorNote, Field, InventoryLists, Photo, StockRow, control, mainBtn, photoData, plainBtn, serverMessage } from './inventoryUi';
+import { TypeSelect } from '../common/TypeSelect';
 
 interface Props {
   isOpen: boolean;
@@ -12,6 +13,8 @@ interface Props {
   item?: StockRow | null;
   lists: InventoryLists;
   canSeeCost: boolean;
+  /** Only name and numbers; the rest is under "More details" */
+  simple?: boolean;
   onClose: () => void;
   onSaved: (message: string, id: string) => void;
 }
@@ -21,10 +24,10 @@ const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28, 40];
 
 const blank = {
   isService: false, name: '', skuCode: '', category: '', unit: 'Nos', hsnCode: '', taxRate: '18', costPrice: '', unitPrice: '',
-  supplierId: '', reorderPoint: '', reorderQty: '', initialStock: '', warehouseId: '', description: '',
+  supplierId: '', reorderPoint: '', reorderQty: '', initialStock: '', warehouseId: '', description: '', location: '',
 };
 
-export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSaved }: Props) {
+export function ItemFormModal({ isOpen, item, lists, canSeeCost, simple, onClose, onSaved }: Props) {
   const [f, setF] = useState(blank);
   const [photo, setPhoto] = useState<string | null>(null);
   const [datasheet, setDatasheet] = useState('');
@@ -33,12 +36,14 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setSaving(false);
     setDirty(false);
+    setMore(false);
     setPhoto(item?.photo || null);
     setDatasheet(item?.datasheetUrl || '');
     setUploading(false);
@@ -49,7 +54,7 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
             ...blank,
             isService: item.isService, name: item.name, skuCode: item.skuCode, category: item.category, unit: item.unit, hsnCode: s(item.hsnCode),
             taxRate: s(item.taxRate), costPrice: s(item.costPrice), unitPrice: s(item.unitPrice), supplierId: s(item.supplier?.id),
-            reorderPoint: s(item.reorderPoint), reorderQty: s(item.reorderQty), description: s(item.description),
+            reorderPoint: s(item.reorderPoint), reorderQty: s(item.reorderQty), description: s(item.description), location: s(item.location),
           }
         : blank,
     );
@@ -97,13 +102,14 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.name.trim()) return setError('Enter the item name.');
-    if (!f.skuCode.trim()) return setError('Enter an item code.');
+    if (item && !f.skuCode.trim()) return setError('Enter an item code.');
     setSaving(true);
     setError(null);
     const common = {
       isService: f.isService,
       name: f.name.trim(),
-      skuCode: f.skuCode.trim(),
+      ...(f.skuCode.trim() ? { skuCode: f.skuCode.trim() } : {}), // empty: the server makes one
+      location: f.location.trim(),
       category: f.category.trim() || 'General',
       unit: f.unit,
       hsnCode: f.hsnCode.trim(),
@@ -142,11 +148,28 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
     }
   };
 
+  const short = simple && !more;
   return (
-    <AccessibleModal isOpen={isOpen} onClose={onClose} title={item ? 'Edit item' : 'New item'} icon={<Package size={20} className="text-crm-blue" />} isDirty={dirty} maxWidth="max-w-2xl">
+    <AccessibleModal isOpen={isOpen} onClose={onClose} title={item ? 'Edit item' : simple ? 'New material' : 'New item'} icon={<Package size={20} className="text-crm-blue" />} isDirty={dirty} maxWidth="max-w-2xl">
       <form onSubmit={save} noValidate autoComplete="off" className="space-y-4 p-4 sm:p-5">
         <ErrorNote>{error}</ErrorNote>
 
+        {short && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name" wide>{text('name', { maxLength: 150, required: true, autoFocus: true })}</Field>
+            {!item && <Field label="How many are there now">{number('initialStock')}</Field>}
+            <Field label="Unit">
+              <select value={f.unit} onChange={(e) => set({ unit: e.target.value })} className={`${control} w-full`}>
+                {(UNITS.includes(f.unit) ? UNITS : [f.unit, ...UNITS]).map((u) => <option key={u}>{u}</option>)}
+              </select>
+            </Field>
+            <Field label="Warn me at this number" hint="Empty or 0: no warning before it is finished.">{number('reorderPoint', '1')}</Field>
+            <Field label="Where it is kept (optional)">{text('location', { maxLength: 100, placeholder: 'Shelf 3' })}</Field>
+          </div>
+        )}
+        {simple && <button type="button" aria-expanded={more} onClick={() => setMore((m) => !m)} className="text-sm font-semibold text-crm-blue hover:underline">{more ? 'Fewer details' : 'More details: price, GST, code, photo'}</button>}
+
+        {!short && <>
         <div className="flex gap-2" role="radiogroup" aria-label="Type of item">
           {([['Goods', false], ['Service', true]] as const).map(([label, service]) => (
             <button
@@ -165,7 +188,7 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" wide>{text('name', { maxLength: 150, required: true })}</Field>
-          <Field label="Item code">
+          <Field label="Item code" hint={item ? undefined : 'Leave empty and the CRM makes one.'}>
             <input
               value={f.skuCode}
               maxLength={50}
@@ -192,10 +215,7 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
             </select>
           </Field>
           <Field label="Usual supplier">
-            <select value={f.supplierId} onChange={(e) => set({ supplierId: e.target.value })} className={`${control} w-full`}>
-              {!item?.supplier && <option value="">Not set</option>}
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <TypeSelect label="Usual supplier" className={`${control} w-full`} value={f.supplierId} onChange={(supplierId) => set({ supplierId })} empty={item?.supplier ? undefined : 'Not set'} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
           </Field>
           {canSeeCost && <Field label="Buying price, before GST">{number('costPrice')}</Field>}
           <Field label="Selling price, before GST">{number('unitPrice')}</Field>
@@ -217,6 +237,7 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
               )}
             </>
           )}
+          <Field label="Where it is kept">{text('location', { maxLength: 100, placeholder: 'Shelf 3' })}</Field>
           <Field label="Description" wide>
             <textarea rows={2} maxLength={1000} value={f.description} onChange={(e) => set({ description: e.target.value })} className={`${control} w-full`} />
           </Field>
@@ -235,10 +256,11 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, onClose, onSave
           </label>
           {datasheet && <button type="button" onClick={() => { setDatasheet(''); setDirty(true); }} className="text-sm font-semibold text-red-600 hover:underline dark:text-red-400">Remove datasheet</button>}
         </div>
+        </>}
 
         <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-[#2A3042]">
           <button type="button" onClick={onClose} className={plainBtn}>Cancel</button>
-          <button type="submit" disabled={saving || uploading} className={mainBtn}>{saving ? 'Saving...' : item ? 'Save' : 'Add item'}</button>
+          <button type="submit" disabled={saving || uploading} className={mainBtn}>{saving ? 'Saving...' : item ? 'Save' : simple ? 'Add' : 'Add item'}</button>
         </div>
       </form>
     </AccessibleModal>

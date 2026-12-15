@@ -300,6 +300,33 @@ export function IsValidProductName(validationOptions?: ValidationOptions) {
   };
 }
 
+/** Tidies text that may have several lines: one kind of line break, no tabs, at most one empty line in a row. */
+export function CleanItemText() {
+  return Transform(({ value }) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/ +\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : value));
+}
+
+/** What is wrong with the text of an item on a document, or null. The first line is its name; more lines may follow. */
+export const itemTextProblem = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !value.trim()) return 'Enter the item description.';
+  const lines = value.split('\n');
+  if (/[\x00-\x09\x0B-\x1F\x7F]/.test(value)) return 'The item description has signs that cannot be used.';
+  if (value.length > 1000) return 'The item description can have 1000 letters at most.';
+  if (lines.length > 25) return 'The item description can have 25 lines at most.';
+  const name = validateProductName(lines[0].slice(0, 150));
+  return name.valid ? null : name.error || 'Enter the item description.';
+};
+
+export function IsItemText() {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isItemText',
+      target: object.constructor,
+      propertyName,
+      validator: { validate: (value: unknown) => !itemTextProblem(value), defaultMessage: (args: ValidationArguments) => itemTextProblem(args.value) || '' },
+    });
+  };
+}
+
 /**
  * Validates SKU (letters, digits, - _ . /).
  */

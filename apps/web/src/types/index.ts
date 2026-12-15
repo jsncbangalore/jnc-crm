@@ -387,6 +387,8 @@ export interface Invoice {
   roundOff?: number;
   paymentTerms?: string;
   paymentStatus: 'unpaid' | 'partial' | 'paid';
+  convertedFrom?: { id: string; invoiceNumber: string; docType: string } | null;
+  convertedTo?: { id: string; invoiceNumber: string; docType: string }[];
   pdfUrl?: string;
   isVoided: boolean;
   voidedAt?: string;

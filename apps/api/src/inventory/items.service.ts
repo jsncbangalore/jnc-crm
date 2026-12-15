@@ -120,6 +120,7 @@ export class ItemsService {
         taxRate: s.taxRate,
         unitPrice: s.unitPrice,
         datasheetUrl: s.datasheetUrl,
+        location: s.location,
         costPrice: cost ? s.costPrice : null,
         avgCost: cost ? money(unitCost) : null,
         value: cost && !s.isService ? money(Math.max(0, onHand) * unitCost) : null,
@@ -143,8 +144,13 @@ export class ItemsService {
 
   async list(user: ScopedUser, q: Query = {}) {
     const tenantId = requireTenantId(user);
+    const [tenant, made] = await Promise.all([
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { inventoryMode: true } }),
+      q.kind === 'materials' ? this.prisma.sku.findMany({ where: { tenantId, deletedAt: null, parts: { some: {} } }, select: { id: true } }) : [],
+    ]);
+    const products = new Set(made.map((m) => m.id));
     const [all, warehouses] = await Promise.all([
-      this.rows(tenantId, user, q.warehouse),
+      this.rows(tenantId, user, q.warehouse).then((rows) => (products.size ? rows.filter((x) => !products.has(x.id)) : rows)),
       this.prisma.warehouse.findMany({
         where: { tenantId, deletedAt: null },
         select: { id: true, name: true, code: true, city: true, address: true },
@@ -178,7 +184,7 @@ export class ItemsService {
       if (q.category && r.category !== q.category) return false;
       if (q.supplier && r.supplier?.id !== q.supplier) return false;
       if (q.project && !r.projects.some((p) => p.project === q.project)) return false;
-      const text = [r.name, r.skuCode, r.category, r.hsnCode, r.supplier?.name, ...r.projects.map((p) => p.project)].join(' ').toLowerCase();
+      const text = [r.name, r.skuCode, r.category, r.hsnCode, r.location, r.supplier?.name, ...r.projects.map((p) => p.project)].join(' ').toLowerCase();
       return words.every((w) => text.includes(w));
     });
 
@@ -215,6 +221,8 @@ export class ItemsService {
       page,
       pages,
       canSeeCost: seesCost(user),
+      /** full | stock | make: how much of the page this company wants to see */
+      mode: tenant?.inventoryMode || 'full',
       cards: {
         items: goods.length,
         services: all.length - goods.length,

@@ -8,6 +8,7 @@ import { PROJECTS_ON } from '../../utils/business';
 import { ErrorNote, Field, control, countOf, mainBtn, plainBtn, serverMessage } from './inventoryUi';
 import { Line, PartLines, readLines, useItemChoices } from './PartLines';
 import { Product } from './ProductsTab';
+import { TypeSelect } from '../common/TypeSelect';
 
 /** `start`: the items already chosen, or null when closed */
 export function AddToListModal({ start, onClose, onSaved }: { start: string[] | null; onClose: () => void; onSaved: (message: string) => void }) {
@@ -83,10 +84,7 @@ export function AddToListModal({ start, onClose, onSaved }: { start: string[] | 
           </div>
         ) : products.length ? (
           <Field label="Product">
-            <select value={target} onChange={(e) => setTarget(e.target.value)} className={`${control} w-full`}>
-              <option value="">Choose</option>
-              {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <TypeSelect label="Product" className={`${control} w-full`} placeholder="Type to find a product" value={target} onChange={setTarget} options={products.map((p) => ({ value: p.id, label: p.name }))} />
           </Field>
         ) : (
           <p className="text-sm text-slate-700 dark:text-slate-300">There are no products yet. Add one on the Products tab first.</p>

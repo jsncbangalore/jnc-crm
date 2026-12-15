@@ -924,6 +924,7 @@ export class WebhooksService {
       if (err?.message?.includes('Duplicate lead detected') || err?.message?.includes('already exists') || err?.status === 409) {
         // Redelivery / duplicate phone fallback
         const existing = await this.leadsService.findDuplicateLead(tenantId, customerPhone);
+        await this.logWebhookDelivery(tenantId, 'indiamart', 'DUPLICATE', { summary: `${customerName} asked again${productName ? ` about ${productName}` : ''}. Already in Leads${existing ? ` as ${existing.leadNumber}` : ''}.` });
         return { isDuplicate: true, lead: existing };
       }
       throw err;
@@ -1073,7 +1074,7 @@ export class WebhooksService {
     } catch (err: any) {
       if (err?.message?.includes('Duplicate lead detected') || err?.message?.includes('already exists') || err?.status === 409) {
         const existing = await this.leadsService.findDuplicateLead(tenantId, customerPhone);
-        await this.logWebhookDelivery(tenantId, leadSource, 'DUPLICATE', { summary: `Duplicate phone lead match ${customerPhone}` });
+        await this.logWebhookDelivery(tenantId, leadSource, 'DUPLICATE', { summary: `${customerName} (${customerPhone}) wrote again and is already in Leads.` });
         return { isDuplicate: true, lead: existing };
       }
       await this.logWebhookDelivery(tenantId, leadSource, 'ERROR', { error: err?.message || 'Lead creation failed' });

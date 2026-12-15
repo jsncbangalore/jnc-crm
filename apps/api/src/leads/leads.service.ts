@@ -20,6 +20,7 @@ import { normalizeToE164, comparePhoneNumbers } from '../common/shared-validatio
 import { DocumentSeriesService, getIndianFinancialYearCode } from '../common/document-series.service';
 import { ROLE_CANONICAL_MAP } from '../auth/data-visibility';
 import { checkProjectId } from '../projects/project-link.util';
+import { FlowEngineService } from '../flows/flow-engine.service';
 
 @Injectable()
 export class LeadsService {
@@ -32,6 +33,7 @@ export class LeadsService {
     private notificationsService: NotificationsService,
     private auditService: AuditService,
     private documentSeriesService: DocumentSeriesService,
+    private flows: FlowEngineService,
   ) {}
 
   private normalizePhone(phone?: string): string {
@@ -306,6 +308,7 @@ export class LeadsService {
       afterState: lead,
     });
 
+    void this.flows.leadCreated(lead);
     return lead;
   }
 
@@ -674,6 +677,7 @@ export class LeadsService {
     if (dto.assignedToId && dto.assignedToId !== existing.assignedToId) {
       await this.notifyLeadAssignment(tenantId, updated, dto.assignedToId, true);
     }
+    if (dto.status !== undefined && dto.status !== existing.status) void this.flows.stageChanged(id, dto.status);
 
     return updated;
   }
@@ -761,6 +765,7 @@ export class LeadsService {
       beforeState: { status: oldStatus },
       afterState: { status: dto.status, note: dto.note },
     });
+    if (dto.status !== oldStatus) void this.flows.stageChanged(id, dto.status);
 
     return updated;
   }

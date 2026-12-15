@@ -20,6 +20,7 @@ import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
 import { calculateGst, numberToIndianWords, roundInvoiceTotal, deriveInvoiceRoundOff } from './invoice-config';
 import { generateInvoicePdfBuffer } from './pdf-generator';
+import { Group, TARGETS, Target, groupOf, keepSource, keyOf, leftOf, tooMuch, usedOf } from './convert.util';
 import { validateLutStatus } from './lut-validator';
 import { UpdateInvoiceDto } from './dto/invoicing.dto';
 import { sanitizeHtml } from '../common/html-sanitize.util';
@@ -149,7 +150,7 @@ export class InvoicingService {
 
         return {
           skuId: orderLine.skuId,
-          hsnCode: orderLine.sku?.hsnCode || '85184000', // Snapshot at generation time
+          hsnCode: orderLine.sku?.hsnCode || null, // Snapshot at generation time
           description: orderLine.sku?.name || 'Electronic Security / Communication System Item',
           quantity: orderLine.quantity,
           unitPrice: orderLine.unitPrice,
@@ -554,6 +555,8 @@ export class InvoicingService {
         }
       }
 
+      const convert = (dto as any).convertFromId ? await this.checkConvert(tx, tenantId, user, docType, dto as any) : null;
+
       let invoiceNumber = dto.invoiceNumber?.trim();
       const isManualNumber = Boolean((dto as any).isManualNumber);
 
@@ -579,13 +582,12 @@ export class InvoicingService {
           afterState: { manualInvoiceNumber: invoiceNumber, docType },
         }, tx);
       } else {
-        const seriesResult = await this.documentSeriesService.getNextDocumentNumber(
-          tenantId,
-          docType,
-          invoiceDateObj,
-          tx
-        );
-        invoiceNumber = seriesResult.formattedNumber;
+        // A number that was once typed by hand is already used: go on to the next one
+        for (let tries = 0; ; tries++) {
+          const seriesResult = await this.documentSeriesService.getNextDocumentNumber(tenantId, docType, invoiceDateObj, tx);
+          invoiceNumber = seriesResult.formattedNumber;
+          if (tries >= 500 || !(await tx.invoice.findFirst({ where: { tenantId, invoiceNumber }, select: { id: true } }))) break;
+        }
       }
 
       let subtotal = 0;
@@ -617,9 +619,10 @@ export class InvoicingService {
 
         return {
           skuId: (line.skuId && validSkuIds.has(line.skuId)) ? line.skuId : undefined,
-          hsnCode: line.hsnCode || (docType === 'delivery_challan' ? '-' : '85312000'),
+          hsnCode: line.hsnCode?.trim() || (docType === 'delivery_challan' ? '-' : null), // never invented: a wrong HSN on a tax invoice is worse than none
           description,
           unit: line.unit || "No's",
+          sourceKey: convert?.keyFor(line) ?? null,
           quantity: Math.max(1, Math.round(Number(line.quantity) || 1)),
           unitPrice: Number(line.unitPrice) || 0,
           taxRate,
@@ -793,6 +796,11 @@ export class InvoicingService {
         );
       }
 
+      // What was paid on the proforma belongs to the invoice made from it
+      const advanceFromPool = effectiveAdvanceAdjusted;
+      const carried = convert && isTaxInvoice ? Number(Math.min(convert.paid, Math.max(0, totalAmount - effectiveAdvanceAdjusted)).toFixed(2)) : 0;
+      effectiveAdvanceAdjusted = Number((effectiveAdvanceAdjusted + carried).toFixed(2));
+
       // Handle Record Payment Now: Single-transaction cash or electronic settlement
       const payNow = (dto as any).recordPaymentNow;
       let payNowAmount = 0;
@@ -862,6 +870,7 @@ export class InvoicingService {
             tenantId,
             orderId: linkedOrderId,
             quotationId: linkedQuotationId,
+            convertedFromId: convert?.source.id,
             projectId,
             companyId: resolvedCompanyId || undefined,
             customerId: resolvedCompanyId || undefined,
@@ -929,13 +938,14 @@ export class InvoicingService {
       }
 
       // Goods on an invoice made without an order leave stock here; with an order, dispatching the order does it
-      if ((dto as any).moveStock && !linkedOrderId) {
+      if ((dto as any).moveStock && !linkedOrderId && !convert?.stockDone) {
         await this.moveDocumentStock(tx, tenantId, invoice, user, Boolean((dto as any).allowNegativeStock));
       }
 
       // If advance was applied, create PaymentAllocation from existing advance payments (No double posting to ledger)
-      if (availableAdvancePayments.length > 0 && effectiveAdvanceAdjusted > 0) {
-        let remAdvance = effectiveAdvanceAdjusted;
+      if (carried > 0) await this.carryPayments(tx, tenantId, convert!.source, invoice.id, carried);
+      if (availableAdvancePayments.length > 0 && advanceFromPool > 0) {
+        let remAdvance = advanceFromPool;
         for (const adv of availableAdvancePayments) {
           if (remAdvance <= 0.01) break;
           const allocAmt = Math.min(remAdvance, adv.unallocated);
@@ -1136,10 +1146,9 @@ export class InvoicingService {
   /**
    * Update an existing Invoice / Document.
    *
-   * - Issued documents (posted to the ledger): items, amounts and payment figures never change here.
-   *   Only header details (dates, references, customer details, notes) can be corrected.
-   * - Drafts (proforma, delivery challan, purchase order): items can be replaced and totals are
-   *   recalculated, keeping whatever has already been paid.
+   * - Items can be replaced: totals are recalculated, what was already paid is kept, and the ledger
+   *   entry and stock follow. The new total can never be lower than what was paid.
+   * - Items stay locked on a credit note, and on an invoice that already has one.
    * - Payments are never taken here; they go through Record Payment so a receipt is always created.
    */
   async updateDocument(id: string, user: ScopedUser, dto: UpdateInvoiceDto) {
@@ -1260,19 +1269,25 @@ export class InvoicingService {
     const sentLines = dto.lines && dto.lines.length > 0 ? dto.lines : dto.items && dto.items.length > 0 ? dto.items : undefined;
     const customerState = dto.customerState || existing.customerState || 'Karnataka';
 
-    if (isIssued && sentLines) {
-      const key = (l: any) =>
-        JSON.stringify([(l.description || '').trim(), Number(l.quantity), Number(l.unitPrice), Number(l.taxRate ?? 18), (l.hsnCode || '').trim()]);
-      const stored = existing.lines.map(key).sort();
-      const sent = sentLines.map(key).sort();
-      if (stored.length !== sent.length || stored.some((k, i) => k !== sent[i])) {
-        throw new BadRequestException('The items and rates of an issued document are locked. Please use a credit note to change them.');
+    const lineKey = (l: any) =>
+      JSON.stringify([(l.description || '').trim(), Number(l.quantity), Number(l.unitPrice), Number(l.taxRate ?? 18), (l.hsnCode || '').trim(), l.unit || "No's", l.skuId || null]);
+    const itemsChanged = !!sentLines && JSON.stringify(existing.lines.map(lineKey).sort()) !== JSON.stringify(sentLines.map(lineKey).sort());
+    if (isIssued && itemsChanged) {
+      if (docType === 'credit_note') {
+        throw new BadRequestException('The items of a credit note cannot be changed. Void this credit note and make a new one.');
+      }
+      const credited = await this.prisma.invoice.findFirst({
+        where: { tenantId, docType: 'credit_note', isVoided: false, referenceNo: { in: [existing.invoiceNumber, existing.id] } },
+        select: { invoiceNumber: true },
+      });
+      if (credited) {
+        throw new BadRequestException(`The items cannot be changed because credit note ${credited.invoiceNumber} was made for this invoice. Void that credit note first.`);
       }
     }
 
-    const replaceLines = !isIssued && !!sentLines;
-    const splitChanged = isIssued && !isSez && customerState !== existing.customerState;
-    const recalc = !isIssued && (replaceLines || customerState !== existing.customerState);
+    const replaceLines = isIssued ? itemsChanged : !!sentLines;
+    const splitChanged = isIssued && !replaceLines && !isSez && customerState !== existing.customerState;
+    const recalc = replaceLines || (!isIssued && customerState !== existing.customerState);
 
     if (replaceLines) {
       const badQty = sentLines!.findIndex((l) => !Number.isInteger(Number(l.quantity)));
@@ -1373,7 +1388,10 @@ export class InvoicingService {
         igstAmount: Number(totalIgst.toFixed(2)),
         totalAmount: finalTotal,
         balanceDue,
-        paymentStatus: finalTotal <= 0 || settled <= 0.01 ? 'unpaid' : balanceDue <= 0.01 ? 'paid' : 'partial',
+        paymentStatus:
+          balanceDue > 0.01 && existing.paymentStatus === 'overdue'
+            ? 'overdue'
+            : finalTotal <= 0 || settled <= 0.01 ? 'unpaid' : balanceDue <= 0.01 ? 'paid' : 'partial',
       });
     }
     if (!isIssued) {
@@ -1394,13 +1412,24 @@ export class InvoicingService {
         }
       }
 
+      if (recalc) {
+        // A payment saved in this same moment must not be overwritten by the new balance
+        await tx.$queryRaw`SELECT 1 FROM "Invoice" WHERE "id" = ${id} FOR UPDATE`;
+        const now = await tx.invoice.findUnique({ where: { id }, select: { balanceDue: true, totalAmount: true, paymentStatus: true, isVoided: true } });
+        if (!now || now.isVoided || now.balanceDue !== existing.balanceDue || now.totalAmount !== existing.totalAmount || now.paymentStatus !== existing.paymentStatus) {
+          throw new BadRequestException('This document was changed by someone else just now. Open it again and repeat your change.');
+        }
+      }
+
       if (replaceLines) {
         await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
+        const linked = keepSource(existing.lines, sourceLines);
         await tx.invoiceLine.createMany({
-          data: taxedLines.map(({ line, taxRate, tax, lineTotal }) => ({
+          data: taxedLines.map(({ line, taxRate, tax, lineTotal }, n) => ({
+            sourceKey: linked[n].sourceKey,
             invoiceId: id,
             skuId: line.skuId && validSkuIds.has(line.skuId) ? line.skuId : null,
-            hsnCode: line.hsnCode || (isDC ? '-' : '85312000'),
+            hsnCode: line.hsnCode?.trim() || (isDC ? '-' : null),
             description: line.description,
             unit: line.unit || "No's",
             quantity: Number(line.quantity),
@@ -1463,7 +1492,7 @@ export class InvoicingService {
       // The document moved stock: take the old lines back and move the new ones
       if (replaceLines && existing.stockApplied) {
         await this.undoDocumentStock(tx, tenantId, existing, user, 'changed');
-        await this.moveDocumentStock(tx, tenantId, updated, user, false);
+        await this.moveDocumentStock(tx, tenantId, updated, user, Boolean(dto.allowNegativeStock));
       }
 
       // Record Audit Log within tx
@@ -1477,6 +1506,9 @@ export class InvoicingService {
         totalAmount: inv.totalAmount,
         balanceDue: inv.balanceDue,
         paymentStatus: inv.paymentStatus,
+        ...(replaceLines
+          ? { items: inv.lines.map((l: any) => ({ description: l.description, hsnCode: l.hsnCode, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, taxRate: l.taxRate })) }
+          : {}),
       });
       await this.auditService.log({
         tenantId,
@@ -1516,22 +1548,145 @@ export class InvoicingService {
         }
       }
 
-      // Ledger: make sure the entry exists, then keep its date, number and customer in step.
-      // The amount never changes for an issued document.
+      // Ledger: make sure the entry exists, then keep its date, number, customer and amount in step.
       const entry = await this.postingService?.postInvoice(updated, user, tx);
-      if (entry && (partyChanged || numberChanged || dateChanged)) {
+      if (entry && (partyChanged || numberChanged || dateChanged || replaceLines)) {
         await tx.ledgerEntry.update({
           where: { id: entry.id },
           data: {
             ...(partyChanged ? { partyId: requestedPartyId as string } : {}),
             voucherNo: updated.invoiceNumber,
             entryDate: updated.invoiceDate,
+            // credit notes never get here with changed items, so the amount is always a debit
+            ...(replaceLines ? { debit: new Prisma.Decimal(Number(updated.totalAmount).toFixed(2)) } : {}),
           },
         });
       }
 
       return updated;
     });
+  }
+
+  // ─── Convert: one saved document becomes another ─────────────────────────
+
+  private async convertFamily(db: any, tenantId: string, source: any) {
+    const papers = { id: true, invoiceNumber: true, docType: true, isVoided: true, stockApplied: true, totalAmount: true, subtotal: true, invoiceDate: true, lines: true, convertedFromId: true } as const;
+    const children: any[] = await db.invoice.findMany({ where: { tenantId, convertedFromId: source.id }, select: papers, orderBy: { createdAt: 'asc' } });
+    const grand: any[] = children.length ? await db.invoice.findMany({ where: { tenantId, convertedFromId: { in: children.map((c) => c.id) } }, select: papers, orderBy: { createdAt: 'asc' } }) : [];
+    const parent = source.convertedFromId ? await db.invoice.findFirst({ where: { id: source.convertedFromId, tenantId }, select: papers }) : null;
+    const siblings: any[] = parent ? await db.invoice.findMany({ where: { tenantId, convertedFromId: parent.id, id: { not: source.id } }, select: papers }) : [];
+    // Documents of the same order may have billed or sent the goods as well
+    const ofOrder: any[] = source.orderId
+      ? await db.invoice.findMany({ where: { tenantId, orderId: source.orderId, id: { not: source.id }, isVoided: false, docType: { in: ['tax_invoice', 'sez_invoice'] } }, select: papers })
+      : [];
+    const used = usedOf(source, children, grand.map((g) => ({ ...g, parentId: g.convertedFromId })));
+    return { children, grand, parent, siblings, ofOrder, used };
+  }
+
+  /** Receipts that still count on a document, oldest first */
+  private async receiptsOn(db: any, tenantId: string, invoiceId: string): Promise<any[]> {
+    return db.paymentAllocation.findMany({
+      where: { tenantId, invoiceId, amount: { gt: 0 }, paymentRecord: { reversalOfId: null, reversals: { none: {} } } },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /** Everything the Convert page shows */
+  async convertView(id: string, user: ScopedUser) {
+    const tenantId = requireTenantId(user);
+    const source: any = await this.prisma.invoice.findFirst({
+      where: { AND: [{ id }, this.scopingService.getInvoiceScope(user)] },
+      include: { lines: { include: { sku: { select: { hsnCode: true, taxRate: true, unitPrice: true, deletedAt: true } } } }, order: { select: { orderNumber: true } } },
+    });
+    if (!source) throw new NotFoundException('Document not found.');
+    const family = await this.convertFamily(this.prisma, tenantId, source);
+    const from = family.parent;
+    const billsAlready = source.docType === 'delivery_challan' && from && !from.isVoided && groupOf(from.docType) === 'billed';
+    const targets = source.isVoided || billsAlready ? [] : TARGETS[source.docType] || [];
+    const parentRate = new Map<string, any>(((from?.lines as any[]) || []).map((l) => [keyOf(l), l]));
+    const short = (d: any) => ({ id: d.id, number: d.invoiceNumber, docType: d.docType, isVoided: d.isVoided, total: d.docType === 'delivery_challan' ? d.subtotal : d.totalAmount, date: d.invoiceDate });
+    const live = [...family.children, ...family.grand].filter((d) => !d.isVoided);
+    const tookStock = [source, from, ...family.siblings, ...live].find((d) => d && !d.isVoided && d.stockApplied && d.docType !== 'credit_note');
+    const left = (g: Group) => leftOf(source.lines, family.used[g]);
+    const paid = source.docType === 'proforma_invoice' ? (await this.receiptsOn(this.prisma, tenantId, source.id)).reduce((s, a) => s + Number(a.amount), 0) : 0;
+    const [billed, sent, credited] = [left('billed'), left('sent'), left('credited')];
+    return {
+      source: {
+        ...short(source), customerId: source.customerId || source.companyId, customerName: source.customerName, customerPhone: source.customerPhone, customerEmail: source.customerEmail,
+        customerGstin: source.customerGstin, customerState: source.customerState, billingAddress: source.billingAddress, deliveryAddress: source.deliveryAddress,
+        buyerOrderNo: source.buyerOrderNo, poDate: source.poDate, paymentTerms: source.paymentTerms, notes: source.notes, projectId: source.projectId, orderId: source.orderId,
+        lutBondNo: source.lutBondNo, lutValidity: source.lutValidity, advancePercent: source.advancePercent, deliverySchedule: source.deliverySchedule,
+      },
+      targets,
+      why: source.isVoided ? 'This document is void, so only a copy can be made.' : billsAlready ? `This challan belongs to invoice ${from.invoiceNumber}, so its goods are billed already.` : null,
+      from: from ? short(from) : null,
+      made: [...family.children, ...family.grand].map(short),
+      // A proforma billed through its invoice and again through its challan would be a double bill
+      alsoBilledBy: [
+        ...(source.docType === 'delivery_challan' && from?.docType === 'proforma_invoice' ? family.siblings.filter((d) => !d.isVoided && groupOf(d.docType) === 'billed') : []),
+        ...(source.docType === 'delivery_challan' || source.docType === 'proforma_invoice' ? family.ofOrder : []),
+      ]
+        .filter((d, i, all) => all.findIndex((x) => x.id === d.id) === i && d.convertedFromId !== source.id)
+        .map(short),
+      paid: Number(paid.toFixed(2)),
+      stock: tookStock ? { by: tookStock.invoiceNumber, direct: tookStock.id === source.id } : null,
+      lines: source.lines.map((l: any, n: number) => {
+        // A challan is saved without GST and often without a price: take them from where the goods came from
+        const before = parentRate.get(l.sourceKey || '');
+        const challan = source.docType === 'delivery_challan';
+        const sku = l.sku?.deletedAt ? null : l.sku;
+        return {
+          key: keyOf(l), skuId: sku ? l.skuId : null, description: l.description, hsnCode: l.hsnCode && l.hsnCode !== '-' ? l.hsnCode : before?.hsnCode || sku?.hsnCode || '', unit: l.unit,
+          unitPrice: l.unitPrice || (challan ? before?.unitPrice || sku?.unitPrice || 0 : 0), taxRate: challan ? before?.taxRate ?? sku?.taxRate ?? 18 : l.taxRate,
+          quantity: l.quantity, left: { billed: billed[n], sent: sent[n], credited: credited[n] },
+        };
+      }),
+    };
+  }
+
+  /** Runs inside the transaction that makes the new document. The source is held, so two people cannot convert it at the same moment. */
+  private async checkConvert(tx: any, tenantId: string, user: ScopedUser, docType: string, dto: { convertFromId: string; convertAgain?: boolean; lines?: any[]; items?: any[] }) {
+    await tx.$queryRaw`SELECT 1 FROM "Invoice" WHERE "id" = ${dto.convertFromId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+    const source = await tx.invoice.findFirst({ where: { AND: [{ id: dto.convertFromId }, this.scopingService.getInvoiceScope(user)] }, include: { lines: true } });
+    if (!source) throw new BadRequestException('The document to convert was not found.');
+    if (source.isVoided) throw new BadRequestException(`${source.invoiceNumber} is void and cannot be converted.`);
+    const group = groupOf(docType);
+    if (!group || !TARGETS[source.docType]?.includes(docType as Target)) throw new BadRequestException(`${source.invoiceNumber} cannot be converted to this kind of document.`);
+    const family = await this.convertFamily(tx, tenantId, source);
+    if (source.docType === 'delivery_challan' && family.parent && !family.parent.isVoided && groupOf(family.parent.docType) === 'billed') {
+      throw new BadRequestException(`This challan belongs to invoice ${family.parent.invoiceNumber}, so its goods are billed already.`);
+    }
+    const keys = new Set<string>(source.lines.map(keyOf));
+    const keyFor = (l: any): string | null => (l.sourceKey && keys.has(l.sourceKey) ? l.sourceKey : keys.has(keyOf(l)) ? keyOf(l) : null);
+    const wanted = (dto.lines?.length ? dto.lines : dto.items || []).map((l: any) => ({ skuId: l.skuId, description: l.description || '', quantity: Number(l.quantity) || 0, sourceKey: keyFor(l) }));
+    const over = tooMuch(source.lines, family.used[group], wanted);
+    if (over.length && !dto.convertAgain) {
+      const made = [...family.children, ...family.grand].filter((d) => !d.isVoided && groupOf(d.docType) === group).map((d) => d.invoiceNumber);
+      throw new BadRequestException({
+        code: 'ALREADY_CONVERTED',
+        message: `More than is left on ${source.invoiceNumber}: ${over.slice(0, 5).join(', ')}${over.length > 5 ? ` and ${over.length - 5} more` : ''}.${made.length ? ` Already made: ${made.join(', ')}.` : ''}`,
+      });
+    }
+    const paid = source.docType === 'proforma_invoice' ? (await this.receiptsOn(tx, tenantId, source.id)).reduce((s, a) => s + Number(a.amount), 0) : 0;
+    // The goods left stock with the document this one is made from. A credit note is about goods coming back.
+    return { source, keyFor, paid, stockDone: group !== 'credited' && Boolean(source.stockApplied) };
+  }
+
+  /** The receipts stay as they are; they now count on the new invoice and no longer on the proforma. */
+  private async carryPayments(tx: any, tenantId: string, source: any, invoiceId: string, amount: number) {
+    let rest = amount;
+    for (const a of await this.receiptsOn(tx, tenantId, source.id)) {
+      if (rest <= 0.001) break;
+      const take = Number(Math.min(rest, Number(a.amount)).toFixed(2));
+      if (take >= Number(a.amount) - 0.001) await tx.paymentAllocation.update({ where: { id: a.id }, data: { invoiceId } });
+      else {
+        await tx.paymentAllocation.update({ where: { id: a.id }, data: { amount: new Prisma.Decimal((Number(a.amount) - take).toFixed(2)) } });
+        await tx.paymentAllocation.create({ data: { tenantId, paymentType: a.paymentType, paymentRecordId: a.paymentRecordId, invoiceId, amount: new Prisma.Decimal(take.toFixed(2)) } });
+      }
+      rest = Number((rest - take).toFixed(2));
+    }
+    const due = Math.min(Number(source.totalAmount), Number((Number(source.balanceDue || 0) + amount).toFixed(2)));
+    await tx.invoice.update({ where: { id: source.id }, data: { balanceDue: due, paymentStatus: due >= Number(source.totalAmount) - 0.01 ? 'unpaid' : 'partial' } });
   }
 
   /**
@@ -1580,6 +1735,8 @@ export class InvoicingService {
         include: {
           lines: true,
           order: true,
+          convertedFrom: { select: { id: true, invoiceNumber: true, docType: true } },
+          convertedTo: { where: { isVoided: false }, select: { id: true, invoiceNumber: true, docType: true }, orderBy: { createdAt: 'asc' } },
           payments: {
             include: { recordedBy: { select: { id: true, name: true, employeeCode: true } } },
             orderBy: { createdAt: 'desc' },
@@ -1800,13 +1957,8 @@ export class InvoicingService {
   async findOne(id: string, user: ScopedUser) {
     const scope = this.scopingService.getInvoiceScope(user);
     const invoice = await this.prisma.invoice.findFirst({
-      where: {
-        OR: [
-          { id },
-          { invoiceNumber: id },
-        ],
-        ...scope,
-      },
+      // AND: a scope can have its own OR, which must not replace the id that was asked for
+      where: { AND: [{ OR: [{ id }, { invoiceNumber: id }] }, scope] },
       include: {
         lines: { include: { sku: true } },
         // shipments this document went with (courier + AWB)

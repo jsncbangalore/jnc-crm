@@ -5,6 +5,7 @@ import { ArrowLeftRight, FolderPlus, Pencil, Plus, ShoppingCart, X } from 'lucid
 import { inventoryApi } from '../../services/api';
 import { inr } from '../../utils/billTotals';
 import { ErrorNote, Loading, Photo, StatusBadge, StockRow, dayOf, mainBtn, num, plainBtn, serverMessage, timeOf } from './inventoryUi';
+import { StockButtons } from './SimpleStock';
 import { BillFile } from './BillFile';
 import { PROJECTS_ON } from '../../utils/business';
 import { ActionKind } from './StockActionModal';
@@ -22,6 +23,8 @@ interface Props {
   onBuy: (item: StockRow) => void;
   onAddTo: (item: StockRow) => void;
   onDeleted: (message: string) => void;
+  /** Names and numbers only */
+  simple?: boolean;
 }
 
 export const documentLink = (d: { label: string; page: string }) => `/${d.page}?search=${encodeURIComponent(d.label)}`;
@@ -36,7 +39,7 @@ const none = 'text-sm text-slate-600 dark:text-slate-400';
 const list = 'divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm dark:divide-[#2A3042] dark:border-[#2A3042]';
 const linkCls = 'font-semibold text-crm-blue hover:underline';
 
-export function ItemDetailPanel({ itemId, version, canManage, canDelete, onClose, onAction, onNewBill, onEdit, onBuy, onAddTo, onDeleted }: Props) {
+export function ItemDetailPanel({ itemId, version, canManage, canDelete, onClose, onAction, onNewBill, onEdit, onBuy, onAddTo, onDeleted, simple }: Props) {
   const [item, setItem] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -98,12 +101,15 @@ export function ItemDetailPanel({ itemId, version, canManage, canDelete, onClose
               ...(item.inTransit ? [['On the way', num(item.inTransit)]] : []),
               ['Low stock level', num(item.reorderPoint)],
             ] as [string, string][])),
+        ...(item.location ? ([['Kept at', item.location]] as [string, string][]) : []),
+        ...(simple ? [] : ([
         ...(item.canSeeCost ? ([[item.isService ? 'Buying price' : 'Average cost', inr(item.avgCost)]] as [string, string][]) : []),
         ...(item.canSeeCost && !item.isService ? ([['Value', inr(item.value)]] as [string, string][]) : []),
         ['Selling price', inr(item.unitPrice)],
         ['GST', `${item.taxRate}%`],
         [item.isService ? 'SAC' : 'HSN', item.hsnCode || 'Not set'],
         ['Usual supplier', item.supplier?.name || 'Not set'],
+        ] as [string, React.ReactNode][])),
       ]
     : [];
 
@@ -132,8 +138,9 @@ export function ItemDetailPanel({ itemId, version, canManage, canDelete, onClose
             <>
               {canManage && (
                 <div className="flex flex-wrap gap-2">
-                  {!item.isService && <button type="button" onClick={() => onAction(item, 'in')} className={mainBtn}><ArrowLeftRight size={14} aria-hidden="true" /> Stock in / out</button>}
-                  <button type="button" onClick={() => onNewBill(item)} className={plainBtn}><Plus size={14} aria-hidden="true" /> New bill</button>
+                  {simple && !item.isService && <StockButtons item={item} onAction={onAction} />}
+                  {!simple && !item.isService && <button type="button" onClick={() => onAction(item, 'in')} className={mainBtn}><ArrowLeftRight size={14} aria-hidden="true" /> Stock in / out</button>}
+                  {!simple && <button type="button" onClick={() => onNewBill(item)} className={plainBtn}><Plus size={14} aria-hidden="true" /> New bill</button>}
                   {!item.isService && <button type="button" onClick={() => onBuy(item)} className={plainBtn}><ShoppingCart size={14} aria-hidden="true" /> Add to buying list</button>}
                   <button type="button" onClick={() => onAddTo(item)} className={plainBtn}><FolderPlus size={14} aria-hidden="true" /> {PROJECTS_ON ? 'Add to project or product' : 'Add to product'}</button>
                   <button type="button" onClick={() => onEdit(item)} className={plainBtn}><Pencil size={14} aria-hidden="true" /> Edit</button>
@@ -242,7 +249,7 @@ export function ItemDetailPanel({ itemId, version, canManage, canDelete, onClose
                 </Section>
               )}
 
-              {item.canSeeCost && (
+              {item.canSeeCost && !simple && (
                 <Section title="Bought from">
                   {item.purchases.length ? (
                     <ul className={list}>

@@ -33,10 +33,10 @@ export default function DocumentLogoSection({
       <div className="border-b border-slate-200 dark:border-[#2A3042] pb-3">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <ImageIcon size={16} className="text-crm-teal" />
-          Document Logo (Invoices, Quotations, PDFs)
+          Logo
         </h2>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          Rendered on all customer-facing invoices, quotations, delivery challans, and generated PDFs.
+          Printed at the top of invoices, quotations and delivery challans.
         </p>
       </div>
 

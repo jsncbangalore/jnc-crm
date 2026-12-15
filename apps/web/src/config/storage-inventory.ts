@@ -113,22 +113,6 @@ export const STORAGE_INVENTORY: StorageItemDefinition[] = [
     duration: 'Persistent until cleared',
     whenSet: 'When adding or updating procurement buylist items',
   },
-  {
-    name: 'crm_setup_sidebar_collapsed',
-    purpose: 'Remembers whether the onboarding setup assistant navigation sidebar is collapsed.',
-    category: 'preferences',
-    type: 'localStorage',
-    duration: 'Persistent until cleared',
-    whenSet: 'When collapsing or expanding the setup assistant sidebar',
-  },
-  {
-    name: 'crm_flow_sequence',
-    purpose: 'Remembers customized drag-and-drop workflow step ordering in Flow Studio.',
-    category: 'preferences',
-    type: 'localStorage',
-    duration: 'Persistent until cleared',
-    whenSet: 'When reorganizing business workflow stages',
-  },
 
   // ─── Strictly Necessary Local Storage ───────────────────────────────────
   {
@@ -170,22 +154,6 @@ export const STORAGE_INVENTORY: StorageItemDefinition[] = [
     type: 'localStorage',
     duration: 'Persistent until cleared',
     whenSet: 'When tenant administrator configures a custom webhook host',
-  },
-  {
-    name: 'crm_meta_phone_id',
-    purpose: 'Administrative phone number identifier for channel messaging integration.',
-    category: 'necessary',
-    type: 'localStorage',
-    duration: 'Persistent until cleared',
-    whenSet: 'When administrator configures channel messaging credentials',
-  },
-  {
-    name: 'crm_meta_waba_id',
-    purpose: 'Administrative account identifier for business messaging integration.',
-    category: 'necessary',
-    type: 'localStorage',
-    duration: 'Persistent until cleared',
-    whenSet: 'When administrator configures channel messaging credentials',
   },
 
   // ─── Strictly Necessary Session Storage ─────────────────────────────────

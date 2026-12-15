@@ -112,7 +112,7 @@ export function calculateLineGst(
 
   return {
     skuId: line.skuId || null,
-    hsnCode: (line.hsnCode || '85184000').trim(),
+    hsnCode: (line.hsnCode || '').trim(),
     description: (line.description || 'System Component / Service').trim(),
     unit: (line.unit || 'NOS').trim(),
     quantity: qty,

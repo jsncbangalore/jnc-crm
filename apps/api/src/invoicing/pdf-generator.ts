@@ -339,7 +339,7 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
         ? invoice.lines
         : [{
             description: 'Item Description',
-            hsnCode: '85312000',
+            hsnCode: '',
             unit: 'Nos',
             quantity: 1,
             unitPrice: invoice.subtotal || 0,
@@ -754,7 +754,7 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
           const textInnerW = descColWidth - 8;
 
           // Measure tallest cell height with font
-          const descH = doc.font(fontRegular).fontSize(7.5).heightOfString(descText, { width: textInnerW });
+          const descH = doc.font(fontBold).fontSize(7.5).heightOfString(descText, { width: textInnerW });
           const rowH = Math.max(18, Math.ceil(descH + 8));
 
           // Multi-page pagination check
@@ -822,7 +822,7 @@ export function generateInvoicePdfBuffer(invoice: any, options?: PdfDocumentOpti
               doc
                 .font(fontRegular)
                 .fontSize(7)
-                .text(line.hsnCode || '85312000', cellX, rowTopY + 4, {
+                .text(line.hsnCode || '', cellX, rowTopY + 4, {
                   width: cellW,
                   align: 'center',
                 });

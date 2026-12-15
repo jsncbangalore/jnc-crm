@@ -47,6 +47,7 @@ import {
   TestMailAccountDto,
   UpdateWebFormSettingsDto,
   BusinessSettingsDto,
+  InventoryModeDto,
 } from './dto/settings.dto';
 
 @Controller('settings')
@@ -129,6 +130,21 @@ export class SettingsController {
   @PageAccess('branding')
   async saveBusiness(@Body() body: BusinessSettingsDto, @CurrentUser() user: ScopedUser) {
     return this.settingsService.saveBusiness(body, user);
+  }
+
+  /** How much the Inventory page shows: everything, or only names and numbers */
+  @Get('inventory-mode')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('branding')
+  getInventoryMode(@CurrentUser() user: ScopedUser) {
+    return this.settingsService.inventoryMode(user);
+  }
+
+  @Put('inventory-mode')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @PageAccess('branding')
+  saveInventoryMode(@Body() body: InventoryModeDto, @CurrentUser() user: ScopedUser) {
+    return this.settingsService.inventoryMode(user, body.mode);
   }
 
   @Post('branding/favicon')

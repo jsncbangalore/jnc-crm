@@ -33,6 +33,7 @@ import MailAccountsPage from './pages/MailAccountsPage';
 import SharedCartPage from './pages/SharedCartPage';
 import DailyActivitiesPage from './pages/DailyActivitiesPage';
 import ProjectsPage from './pages/ProjectsPage';
+import ConvertDocumentPage from './pages/ConvertDocumentPage';
 import { PROJECTS_ON } from './utils/business';
 import { isInstalledApp } from './utils/installApp';
 import ApprovalPage from './pages/ApprovalPage';
@@ -270,18 +271,6 @@ function AppRoutes() {
       />
 
       {/* Standalone Protected Settings & Setup Routes */}
-      <Route
-        path="/start-setup"
-        element={
-          <ProtectedRoute>
-            <TeamPageGuard pageKey="lead_setup">
-              <CrmRouteGuard>
-                <StartSetupPage />
-              </CrmRouteGuard>
-            </TeamPageGuard>
-          </ProtectedRoute>
-        }
-      />
       <Route path="/teams" element={<Navigate to="/users?tab=teams" replace />} />
       <Route path="/security-logs" element={<Navigate to="/audit-logs" replace />} />
       <Route
@@ -325,6 +314,7 @@ function AppRoutes() {
         <Route path="/notifications" element={<TeamPageGuard pageKey="notifications"><CrmRouteGuard><NotificationsPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/orders" element={<TeamPageGuard pageKey="orders"><CrmRouteGuard><OrdersPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/invoices" element={<TeamPageGuard pageKey="invoices"><CrmRouteGuard><InvoicesPage /></CrmRouteGuard></TeamPageGuard>} />
+        <Route path="/invoices/:id/convert" element={<TeamPageGuard pageKey="invoices"><CrmRouteGuard><ConvertDocumentPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/ledger" element={<TeamPageGuard pageKey="ledger"><CrmRouteGuard><LedgerPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/customers" element={<TeamPageGuard pageKey={['ledger', 'leads', 'invoices', 'quotations', 'orders']}><CrmRouteGuard><CustomersPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/inventory" element={<TeamPageGuard pageKey="inventory"><CrmRouteGuard><InventoryPage /></CrmRouteGuard></TeamPageGuard>} />
@@ -348,6 +338,7 @@ function AppRoutes() {
           <Route path="/account" element={<MyAccountPage />} />
           <Route path="/users" element={<TeamPageGuard pageKey={["users", "teams"]}><CrmRouteGuard><UsersPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/settings/branding" element={<TeamPageGuard pageKey="branding"><CrmRouteGuard><BrandingSettingsPage /></CrmRouteGuard></TeamPageGuard>} />
+          <Route path="/start-setup" element={<TeamPageGuard pageKey="lead_setup"><CrmRouteGuard><StartSetupPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/settings/mail" element={<TeamPageGuard pageKey="mail_settings"><CrmRouteGuard><MailAccountsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/audit-logs" element={<TeamPageGuard pageKey="audit_logs"><CrmRouteGuard><AuditLogsPage /></CrmRouteGuard></TeamPageGuard>} />
         </Route>

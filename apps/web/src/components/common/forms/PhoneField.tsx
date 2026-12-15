@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React, { useId, useState, useEffect } from 'react';
+import React, { useRef, useId, useState, useEffect } from 'react';
 import { isValidPhoneNumber } from 'libphonenumber-js';
 import { checkPhonePaste, cleanPhonePaste, formatToE164, isIndianLandline, cleanPhoneInput } from '@crm/shared-validation';
 import { toPlainText } from '../../../utils/toPlainText';
@@ -101,8 +101,20 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
   );
   const [internalError, setInternalError] = useState<string | null>(null);
 
+  // What this box told the form last. An empty value it did not send itself means the form was emptied.
+  const sent = useRef(value);
+  const send: NonNullable<PhoneFieldProps['onChange']> = (e164, national, type) => {
+    sent.current = e164;
+    onChange?.(e164, national, type);
+  };
+
   // Sync state if external value changes significantly
   useEffect(() => {
+    if (!value && sent.current) {
+      setNationalNumber('');
+      setInternalError(null);
+    }
+    sent.current = value;
     const parsed = parseInitial(value);
     const currentCombined = formatToE164(nationalNumber, selectedCountry);
     if (value && value !== currentCombined && value !== nationalNumber) {
@@ -165,7 +177,7 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
     const newCountry = e.target.value;
     setSelectedCountry(newCountry);
     const e164 = nationalNumber ? formatToE164(nationalNumber, newCountry) : '';
-    onChange?.(e164, nationalNumber, currentPhoneType);
+    send(e164, nationalNumber, currentPhoneType);
 
     if (nationalNumber) {
       const err = validateNumber(nationalNumber, newCountry, currentPhoneType);
@@ -176,7 +188,7 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
   const handleTypeChange = (newType: 'mobile' | 'landline') => {
     setCurrentPhoneType(newType);
     const e164 = nationalNumber ? formatToE164(nationalNumber, selectedCountry) : '';
-    onChange?.(e164, nationalNumber, newType);
+    send(e164, nationalNumber, newType);
     if (nationalNumber) {
       const err = validateNumber(nationalNumber, selectedCountry, newType);
       setInternalError(err);
@@ -197,7 +209,7 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
 
     setNationalNumber(digits);
     const e164 = digits ? formatToE164(digits, selectedCountry) : '';
-    onChange?.(e164, digits, currentPhoneType);
+    send(e164, digits, currentPhoneType);
 
     if (isValueUnchanged(digits, selectedCountry)) {
       setInternalError(null);
@@ -254,7 +266,7 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
     setNationalNumber(finalDigits);
 
     const e164 = finalDigits ? formatToE164(finalDigits, targetCountry) : '';
-    onChange?.(e164, finalDigits, currentPhoneType);
+    send(e164, finalDigits, currentPhoneType);
 
     const err = validateNumber(finalDigits, targetCountry, currentPhoneType);
     setInternalError(err);

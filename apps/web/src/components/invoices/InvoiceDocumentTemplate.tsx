@@ -423,7 +423,7 @@ export default function InvoiceDocumentTemplate({
               {lines.map((line, idx) => (
                 <tr key={line.id || idx} className="border-b border-black/30 align-top">
                   <td className="py-1 px-1 text-center border-r border-black">{idx + 1}</td>
-                  <td className="py-1 px-2 border-r border-black font-medium">{line.description}</td>
+                  <td className="py-1 px-2 border-r border-black font-medium whitespace-pre-line">{line.description}</td>
                   <td className="py-1 px-2 text-center font-sans tabular-nums border-r border-black text-black">{line.hsnCode && line.hsnCode !== '-' ? line.hsnCode : '-'}</td>
                   <td className="py-1 px-2 text-center border-r border-black font-semibold whitespace-nowrap text-black">{line.quantity} {line.unit || 'Nos'}</td>
                   <td className="py-1 px-2 text-right font-sans tabular-nums border-r border-black text-black">
@@ -592,7 +592,7 @@ export default function InvoiceDocumentTemplate({
                 </td>
 
                 {/* Right Half (50%): Invoice / DC Metadata Table */}
-                <td className="w-1/2 p-0 align-top text-[10.5px]">
+                <td className="w-1/2 p-0 align-top text-[10.5px]" style={{ height: '1px', padding: 0 }}>
                   <table className="w-full h-full border-collapse">
                     <tbody>
                       <tr className="border-b border-black">
@@ -704,16 +704,17 @@ export default function InvoiceDocumentTemplate({
 
       {/* ── 5. ITEMS TABLE WITH SEAMLESS CONTINUOUS 50% VERTICAL LINE ─── */}
       <div className="flex-1 flex flex-col relative bg-white text-black">
-        <table className="w-full h-full flex-1 text-[11px] table-fixed border-collapse border-b border-black bg-white">
+        {/* Lines belong to the cells, not the rows: joined row lines show small breaks when the page is zoomed */}
+        <table className="w-full h-full flex-1 text-[11px] table-fixed border-separate border-spacing-0 border-b border-black bg-white">
           <thead>
-            <tr style={{ height: '1px' }} className="border-b border-black font-bold text-center bg-gray-100 print:bg-transparent">
-                <th className="py-2 px-2 w-[5.5%] border-r border-black font-bold text-black">Sl No</th>
-                <th className="py-2 px-3 text-left w-[44.5%] border-r border-black font-bold text-black">Description of Goods</th>
-                <th className="py-2 px-2 w-[11%] border-r border-black font-bold text-black">HSN/ SAC</th>
-                <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Unit</th>
-                <th className="py-2 px-2 w-[11%] text-right border-r border-black font-bold text-black">{isDC ? 'Rate' : 'Unit Rate'}</th>
-                <th className="py-2 px-2 w-[6.5%] border-r border-black font-bold text-black">Qty</th>
-                <th className="py-2 px-3 w-[15%] text-right font-bold text-black">{isDC ? 'Value' : 'Amount'}</th>
+            <tr style={{ height: '1px' }} className="font-bold text-center bg-gray-100 print:bg-transparent">
+                <th className="border-b border-r border-black py-2 px-0.5 w-[5.5%] font-bold text-black whitespace-nowrap">Sl No</th>
+                <th className="border-b border-r border-black py-2 px-3 text-left w-[44.5%] font-bold text-black">Description of Goods</th>
+                <th className="border-b border-r border-black py-2 px-2 w-[11%] font-bold text-black">HSN/ SAC</th>
+                <th className="border-b border-r border-black py-2 px-2 w-[6.5%] font-bold text-black">Unit</th>
+                <th className="border-b border-r border-black py-2 px-2 w-[11%] text-right font-bold text-black">{isDC ? 'Rate' : 'Unit Rate'}</th>
+                <th className="border-b border-r border-black py-2 px-2 w-[6.5%] font-bold text-black">Qty</th>
+                <th className="border-b border-black py-2 px-3 w-[15%] text-right font-bold text-black">{isDC ? 'Value' : 'Amount'}</th>
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -755,18 +756,18 @@ export default function InvoiceDocumentTemplate({
 
               {/* ── DELIVERY CHALLAN TOTAL QUANTITY ROW ─────────────────── */}
               {isDC ? (
-                <tr style={{ height: '1px' }} className="border-t border-black font-bold text-[11px] bg-gray-50 print:bg-transparent">
+                <tr style={{ height: '1px' }} className="font-bold text-[11px] bg-gray-50 print:bg-transparent">
                   {/* Exactly covers Sl No (5.5%) + Description (44.5%) = 50.0% */}
-                  <td colSpan={2} className="py-2 px-3 text-left font-semibold border-r border-black text-black text-[10px]">
+                  <td colSpan={2} className="py-2 px-3 text-left font-semibold border-t border-r border-black text-black text-[10px]">
                     Goods sent under delivery challan (not a sale invoice)
                   </td>
-                  <td colSpan={3} className="py-2 px-3 text-right font-bold border-r border-black text-black">
+                  <td colSpan={3} className="py-2 px-3 text-right font-bold border-t border-r border-black text-black">
                     Total
                   </td>
-                  <td className="py-2 px-2 text-center font-sans tabular-nums font-bold border-r border-black text-black">
+                  <td className="py-2 px-2 text-center font-sans tabular-nums font-bold border-t border-r border-black text-black">
                     {totalQty}
                   </td>
-                  <td className="py-2 px-3 text-right font-sans tabular-nums font-bold text-black">
+                  <td className="py-2 px-3 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                     {effectiveTotal ? fmtAmt(effectiveTotal) : '-'}
                   </td>
                 </tr>
@@ -774,16 +775,13 @@ export default function InvoiceDocumentTemplate({
                 /* ── TAX INVOICE / PROFORMA / SEZ FINANCIAL TOTALS ───────── */
                 <>
                   {/* Sub Total Taxable Row */}
-                  <tr style={{ height: '1px' }} className="border-t border-black bg-white">
+                  <tr style={{ height: '1px' }} className="bg-white">
                     {/* Left half (50%): Sl No (5.5%) + Description (44.5%) */}
-                    <td colSpan={2} rowSpan={totalsRowCount} className="border-r border-black bg-white align-top p-2" />
-                    <td colSpan={3} className="py-1 px-3 text-right font-bold border-r border-black text-black">
+                    <td colSpan={2} rowSpan={totalsRowCount} className="border-t border-r border-black bg-white align-top p-2" />
+                    <td colSpan={4} className="py-1 px-3 text-right font-bold border-t border-r border-black text-black">
                       Sub Total
                     </td>
-                    <td className="py-1 px-2 text-center font-sans tabular-nums font-semibold border-r border-black text-black">
-                      {totalQty}
-                    </td>
-                    <td className="py-1 px-2 text-right font-sans tabular-nums font-bold text-black">
+                    <td className="py-1 px-2 text-right font-sans tabular-nums font-bold border-t border-black text-black">
                       {(effectiveSubtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
@@ -874,11 +872,8 @@ export default function InvoiceDocumentTemplate({
 
                   {/* Grand Total Row */}
                   <tr style={{ height: '1px' }} className="font-bold text-xs bg-gray-100 print:bg-transparent">
-                    <td colSpan={3} className="py-1.5 px-3 text-right border-t border-r border-black font-bold text-black">
+                    <td colSpan={4} className="py-1.5 px-3 text-right border-t border-r border-black font-bold text-black">
                       Total
-                    </td>
-                    <td className="py-1.5 px-2 text-center font-sans tabular-nums font-bold border-t border-r border-black text-black">
-                      {totalQty}
                     </td>
                     <td className="py-1.5 px-2 text-right font-sans tabular-nums font-black text-xs text-black border-t border-black">
                       {fmtAmt(hasStoredRoundOff ? effectiveTotal : roundedTotal)}

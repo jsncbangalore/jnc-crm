@@ -12,6 +12,7 @@ import { inventoryApi } from '../../../services/api';
 import { Sku } from '../../../types';
 import { formatIndianCurrency } from '@crm/shared-validation';
 import { toPlainText } from '../../../utils/toPlainText';
+import { RememberedItem, useRemembered } from '../../../hooks/useRemembered';
 
 export interface SelectedProductPayload {
   name: string;
@@ -123,6 +124,17 @@ export const ProductField: React.FC<ProductFieldProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isOpen]);
+
+  // Items typed by hand on earlier invoices
+  const remembered = useRemembered().items;
+  const ownItems = remembered.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 50);
+  const handleSelectOwn = (item: RememberedItem) => {
+    setIsOther(true);
+    setCustomName(item.name);
+    setIsOpen(false);
+    setSearch('');
+    onChange?.({ name: item.name, unit: item.unit, unitPrice: item.unitPrice, hsnCode: item.hsnCode || undefined, taxRate: item.taxRate, isCustom: true });
+  };
 
   const filteredSkus = useMemo(() => {
     if (!search.trim()) return skus;
@@ -265,7 +277,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
           <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
             {loading ? (
               <div className="p-4 text-center text-xs text-slate-400">Loading catalog SKUs...</div>
-            ) : skus.length === 0 ? (
+            ) : skus.length === 0 && !ownItems.length ? (
               <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   No products yet.{' '}
@@ -285,7 +297,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
                   Type custom product name
                 </button>
               </div>
-            ) : filteredSkus.length === 0 ? (
+            ) : filteredSkus.length === 0 && !ownItems.length ? (
               <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-slate-400">No SKU found matching "{search}".</p>
                 <button
@@ -323,6 +335,18 @@ export const ProductField: React.FC<ProductFieldProps> = ({
                   </div>
                 </button>
               ))
+            )}
+
+            {!loading && ownItems.length > 0 && (
+              <div>
+                <p className="bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:bg-white/5 dark:text-slate-300">Used before</p>
+                {ownItems.map((i) => (
+                  <button key={i.name} type="button" onClick={() => handleSelectOwn(i)} className="flex w-full items-center justify-between gap-2 p-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/5">
+                    <span className="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white">{i.name}</span>
+                    <span className="shrink-0 font-mono text-xs font-bold text-crm-teal">{formatIndianCurrency(i.unitPrice)}</span>
+                  </button>
+                ))}
+              </div>
             )}
 
             {/* Always allow "Other (type a product)" */}

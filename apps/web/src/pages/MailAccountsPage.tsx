@@ -5,12 +5,17 @@ import {
   Trash2, Edit3, Lock, Eye, EyeOff, Server, Globe, ChevronDown,
   ChevronUp, Check, X, Info, Zap, ArrowRight, Activity, Send
 } from 'lucide-react';
-import { mailAccountsApi } from '../services/api';
+import { mailAccountsApi, leadSourcesApi } from '../services/api';
+import { MailLog, Numbers, SentMail, Views, usePaged, useView } from '../components/settings/DetailParts';
 import { askConfirm } from '../components/common/ConfirmDialog';
 import { MailAccount, DomainHealthResult } from '../types';
 
+const firstPage = (page: number) => leadSourcesApi.sentMail(page);
+
 export default function MailAccountsPage() {
   const [accounts, setAccounts] = useState<MailAccount[]>([]);
+  const { data: sent } = usePaged<SentMail>(firstPage, 'The emails could not be loaded.');
+  const view = useView(accounts.length ? 'sent' : 'accounts', ['sent', 'accounts', 'problems'] as const);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -284,18 +289,9 @@ export default function MailAccountsPage() {
     <div className="space-y-6">
       {/* ─── HEADER ──────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#2A3042]">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-crm-blue/10 dark:bg-crm-blue/20 text-crm-blue border border-crm-blue/30">
-            <Mail size={22} />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-              Company Mail Accounts & TLS Security
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Strict TLS email delivery for customer invoices, alerts, and system notifications.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">Mail accounts</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Invoices, quotations and flows are sent from your own email address.</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -346,8 +342,12 @@ export default function MailAccountsPage() {
         )}
       </AnimatePresence>
 
+      {sent && <Numbers items={[['Sent today', sent.counts.today], ['Sent this month', sent.counts.month], ['Not sent this month', sent.counts.failed, true], ['Accounts', accounts.length]]} />}
+      <Views now={view} items={[['sent', 'Sent emails'], ['accounts', 'Accounts'], ['problems', sent?.counts.failed ? `Problems (${sent.counts.failed})` : 'Problems']]} />
+      {view !== 'accounts' && <MailLog key={view} failed={view === 'problems'} />}
+
       {/* ─── ACCOUNTS LIST ───────────────────────────────────────────────── */}
-      <div className="space-y-4">
+      {view === 'accounts' && <div className="space-y-4">
         {loading ? (
           <div className="card text-center py-16 space-y-3">
             <RefreshCw size={24} className="animate-spin text-crm-blue mx-auto" />
@@ -359,16 +359,16 @@ export default function MailAccountsPage() {
               <Mail size={28} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">No Mail Accounts Configured</h2>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">No email connected yet</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                Connect your business email (Google Workspace, Microsoft 365, GoDaddy, or custom SMTP) to send invoices, quotes, and alerts directly from your company domain.
+                Connect your company email (Google, Microsoft, GoDaddy or another) to send invoices and quotations from the CRM.
               </p>
             </div>
             <button type="button"
               onClick={openAddModal}
               className="btn-primary text-xs inline-flex items-center gap-2 px-4 py-2"
             >
-              <Plus size={14} /> Set Up Company Mail Account
+              <Plus size={14} /> Connect your email
             </button>
           </div>
         ) : (
@@ -565,7 +565,7 @@ export default function MailAccountsPage() {
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* ─── ADD / EDIT MAIL ACCOUNT MODAL ───────────────────────────────── */}
       <AnimatePresence>

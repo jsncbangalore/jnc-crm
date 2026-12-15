@@ -8,6 +8,7 @@ import { AlertTriangle, Paperclip, Plus, Receipt, RefreshCw, Trash2, X } from 'l
 import { fetchPrivateFileBlobUrl, inventoryApi, suppliersApi } from '../../services/api';
 import { billTotals, inr, isInterState, lineAmounts, round2, serverMessage, todayLocal } from '../../utils/billTotals';
 import { GST_STATE_CODE_BY_NAME } from '../../utils/taxValidation';
+import { TypeSelect } from '../common/TypeSelect';
 
 interface Line {
   key: number;
@@ -428,24 +429,15 @@ export function BillFormModal({ isOpen, onClose, onSaved, bill, prefill }: Props
               <div className="sm:col-span-2">
                 <label className={labelCls} htmlFor="bill-supplier">Supplier *</label>
                 <div className="flex gap-2">
-                  <select
-                    id="bill-supplier"
-                    className={field}
-                    value={supplierId}
+                  <TypeSelect
+                    id="bill-supplier" className={field} boxClassName="flex-1" placeholder="Type to find a supplier" value={supplierId}
                     disabled={Boolean(bill && bill.paidAmount > 0 && !bill.needsPaymentCheck)}
-                    onChange={(e) => {
+                    options={data.suppliers.map((s) => ({ value: s.id, label: s.name, hint: s.gstin || undefined }))}
+                    onChange={(id) => {
                       touch();
-                      setSupplierId(e.target.value);
+                      setSupplierId(id);
                     }}
-                  >
-                    <option value="">Choose a supplier</option>
-                    {data.suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                        {s.gstin ? ` (${s.gstin})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   <button
                     type="button"
                     onClick={() => setNewSupplier(newSupplier ? null : { name: '', gstin: '', state: '', paymentTermsDays: '' })}

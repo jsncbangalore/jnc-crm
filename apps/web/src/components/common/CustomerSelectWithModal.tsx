@@ -14,6 +14,7 @@ import {
 } from '@crm/shared-validation';
 import { checkGstinMatchesState } from '../../utils/taxValidation';
 import { NameField, PhoneField, StateCityField } from './forms';
+import { RememberedCustomer, useRemembered } from '../../hooks/useRemembered';
 
 export interface CustomerData {
   id: string;
@@ -27,7 +28,19 @@ export interface CustomerData {
   contactPerson?: string;
   deliveryAddress?: string;
   paymentTerms?: string;
+  /** Terms of the last quotation */
+  terms?: string;
 }
+
+/** A customer, with the details of their last paper where the account has none */
+const withRemembered = (c: CustomerData, m?: RememberedCustomer): CustomerData =>
+  m
+    ? {
+        ...c,
+        phone: c.phone || m.phone, email: c.email || m.email, gstin: c.gstin || m.gstin, address: c.address || m.billingAddress, city: c.city || m.city,
+        deliveryAddress: m.deliveryAddress || c.deliveryAddress || m.billingAddress, paymentTerms: c.paymentTerms || m.paymentTerms, terms: m.terms,
+      }
+    : c;
 
 interface CustomerSelectProps {
   selectedCustomerId?: string | null;
@@ -82,6 +95,8 @@ export default function CustomerSelectWithModal({
   const [search, setSearch] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [unsaved, setUnsaved] = useState<RememberedCustomer | null>(null);
+  const remembered = useRemembered().customers;
 
   useEffect(() => {
     loadCustomers();
@@ -137,6 +152,10 @@ export default function CustomerSelectWithModal({
     return [...local, ...remoteMatches.filter((c) => !seen.has(c.id))];
   }, [customers, remoteMatches, search]);
 
+  // Names typed on earlier papers that were never saved as a customer
+  const q = search.trim().toLowerCase();
+  const notSaved = remembered.filter((m) => !m.id && (!q || `${m.name} ${m.phone || ''} ${m.gstin || ''}`.toLowerCase().includes(q))).slice(0, 30);
+
   return (
     <div className="relative">
       <div className="flex items-center justify-between mb-1">
@@ -145,7 +164,7 @@ export default function CustomerSelectWithModal({
         </label>
         <button
           type="button"
-          onClick={() => setShowModal(true)}
+          onClick={() => { setUnsaved(null); setShowModal(true); }}
           className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
         >
           <Plus className="w-3 h-3" />
@@ -221,7 +240,7 @@ export default function CustomerSelectWithModal({
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {loading ? (
               <div className="p-4 text-center text-xs text-slate-400">Loading customers...</div>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && !notSaved.length ? (
               <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-slate-400">No matching customer found.</p>
                 <button
@@ -243,7 +262,7 @@ export default function CustomerSelectWithModal({
                   onClick={() => {
                     // keep a customer found by the server search, so it still shows once the search is cleared
                     setCustomers((prev) => (prev.some((p) => p.id === c.id) ? prev : [c, ...prev]));
-                    onSelectCustomer(c);
+                    onSelectCustomer(withRemembered(c, remembered.find((m) => m.id === c.id)));
                     setIsOpen(false);
                   }}
                   className="w-full text-left p-2.5 hover:bg-indigo-50/50 dark:hover:bg-slate-800/60 transition flex items-center justify-between"
@@ -261,6 +280,26 @@ export default function CustomerSelectWithModal({
                 </button>
               ))
             )}
+            {!loading && notSaved.length > 0 && (
+              <div>
+                <p className="bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">Used before, not saved as a customer yet</p>
+                {notSaved.map((m) => (
+                  <button
+                    key={m.name}
+                    type="button"
+                    onClick={() => {
+                      setUnsaved(m);
+                      setIsOpen(false);
+                      setShowModal(true);
+                    }}
+                    className="w-full p-2.5 text-left hover:bg-indigo-50/50 dark:hover:bg-slate-800/60"
+                  >
+                    <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{m.name}</span>
+                    <span className="block text-[11px] text-slate-600 dark:text-slate-400">{[m.phone, m.gstin, 'press to save with these details'].filter(Boolean).join(' · ')}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -268,12 +307,14 @@ export default function CustomerSelectWithModal({
       {/* New Customer Modal */}
       {showModal && (
         <CreateCustomerModal
-          initialName={search}
+          key={unsaved?.name || 'new'}
+          initialName={unsaved?.name || search}
+          start={unsaved}
           existingCustomers={customers}
           onClose={() => setShowModal(false)}
           onCreated={(newCust) => {
             setCustomers((prev) => [newCust, ...prev]);
-            onSelectCustomer(newCust);
+            onSelectCustomer(withRemembered(newCust, unsaved || undefined));
             setShowModal(false);
           }}
         />
@@ -284,23 +325,26 @@ export default function CustomerSelectWithModal({
 
 function CreateCustomerModal({
   initialName,
+  start,
   existingCustomers,
   onClose,
   onCreated,
 }: {
   initialName: string;
+  /** Details of an earlier paper */
+  start: RememberedCustomer | null;
   existingCustomers: CustomerData[];
   onClose: () => void;
   onCreated: (customer: CustomerData) => void;
 }) {
   const [name, setName] = useState(initialName || '');
   const [contactPerson, setContactPerson] = useState('');
-  const [gstin, setGstin] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [state, setState] = useState('Karnataka');
-  const [city, setCity] = useState('Bengaluru');
+  const [gstin, setGstin] = useState(start?.gstin || '');
+  const [phone, setPhone] = useState(start?.phone || '');
+  const [email, setEmail] = useState(start?.email || '');
+  const [address, setAddress] = useState(start?.billingAddress || '');
+  const [state, setState] = useState(start?.state || 'Karnataka');
+  const [city, setCity] = useState(start ? start.city || '' : 'Bengaluru');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [bypassWarning, setBypassWarning] = useState(false);

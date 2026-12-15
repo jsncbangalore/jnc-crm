@@ -10,6 +10,8 @@ import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect } from 'react';
 import { FileText, Plus, Trash2, AlertCircle, AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 import { quotationsApi, inventoryApi, leadsApi } from '../../services/api';
+import { TypeSelect } from '../common/TypeSelect';
+import { useRemembered } from '../../hooks/useRemembered';
 import CustomerSelectWithModal, { CustomerData } from '../common/CustomerSelectWithModal';
 import { Sku, Quotation, Lead } from '../../types';
 import { AccessibleModal } from '../common/AccessibleModal';
@@ -93,6 +95,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
   const [deliveryCity, setDeliveryCity] = useState('Bengaluru');
   const [projectId, setProjectId] = useState('');
   const [taxRate, setTaxRate] = useState<number>(18);
+  const remembered = useRemembered(isOpen);
   const [terms, setTerms] = useState(
     'Payment: 50% advance along with Purchase Order, 50% against delivery.\nValidity: 30 days from quotation date.'
   );
@@ -470,6 +473,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
             if (c.state) setDeliveryState(c.state);
             if (c.city) setDeliveryCity(c.city);
             setCompanyName(c.name);
+            if (c.terms) setTerms(c.terms); // what was agreed in the last quotation
             setFormKey((k) => k + 1);
             setErrors((prev) => {
               const next = { ...prev };
@@ -719,6 +723,9 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
           rows={2}
           maxLength={500}
         />
+        {remembered.terms.length > 0 && (
+          <TypeSelect label="Terms used before" placeholder="Use terms from an earlier quotation..." className="input w-full text-xs" options={remembered.terms.map((t) => ({ value: t, label: t }))} value="" onChange={(t) => t && setTerms(t)} />
+        )}
 
         {/* Modal Actions */}
         <div className="sticky bottom-0 bg-white dark:bg-[#181B26] p-4 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 border-t border-slate-200 dark:border-[#2A3042] flex flex-col-reverse sm:flex-row items-center justify-between gap-3 z-10 shadow-xs">

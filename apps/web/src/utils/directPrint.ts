@@ -204,6 +204,13 @@ export function executeDirectPrint(htmlContent: string, options: DirectPrintOpti
       box-sizing: border-box !important;
     }
 
+    /* The invoice draws its own lines: no extra box around each cell, so print looks like the screen */
+    #printable-tax-invoice th, #printable-tax-invoice td { border-width: 0; }
+    #printable-tax-invoice td.p-0 { padding: 0 !important; }
+    /* the small base size of the print page must not shrink the title, names and total */
+    #printable-tax-invoice .text-xs { font-size: 12px; }
+    #printable-tax-invoice .text-sm { font-size: 14px; }
+
     /* Strict logo constraint to prevent wallpaper/image explosion */
     img, [alt*="logo" i], [alt*="Logo" i] {
       max-height: 40px !important;

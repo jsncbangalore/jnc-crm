@@ -61,17 +61,11 @@ export default function TeamsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Access Teams</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Organize users into department groups. Full module permissions are automatically granted by each user&apos;s assigned Role.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="flex justify-end">
+        <div className="flex flex-wrap items-center gap-2">
         {teams.length > 0 && <TableSearch value={search} onChange={setSearch} placeholder="Search teams…" />}
         <button type="button" onClick={openCreate} className="btn-primary">
-          <Plus size={16} className="mr-2" /> Create Team
+          <Plus size={16} className="mr-2" /> New team
         </button>
         </div>
       </div>

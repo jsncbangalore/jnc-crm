@@ -143,6 +143,12 @@ export class InvoicingController {
     return this.invoicingService.findOne(id, user);
   }
 
+  /** What this document can become, and what is left of it */
+  @Get(':id/convert')
+  convertView(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    return this.invoicingService.convertView(id, user);
+  }
+
   @Get(':id/pdf')
   async downloadPdf(
     @Param('id') id: string,

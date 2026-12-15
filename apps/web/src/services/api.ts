@@ -1631,6 +1631,37 @@ export const notificationsApi = {
 };
 
 // ─── Leads ───────────────────────────────────────────────────────────────────
+/** What the CRM does by itself with leads */
+export const flowsApi = {
+  list: () => api.get('/flows'),
+  create: (data: Record<string, any>) => api.post('/flows', data),
+  update: (id: string, data: Record<string, any>) => api.patch(`/flows/${id}`, data),
+  setOn: (id: string, on: boolean) => api.post(`/flows/${id}/switch`, { on }),
+  remove: (id: string) => api.delete(`/flows/${id}`),
+  runs: (id: string) => api.get(`/flows/${id}/runs`),
+  history: (page: number, problems?: boolean) => api.get('/flows/history', { params: { page, ...(problems ? { problems: 1 } : {}) } }),
+  tryOut: (data: { steps: any[]; leadId?: string }) => api.post('/flows/try', data),
+  testEmail: (data: { subject: string; body: string }) => api.post('/flows/test-email', data),
+};
+
+/** What was saved before, to fill the next form */
+export const rememberApi = { all: () => api.get('/remember') };
+
+/** Inventory > Project items */
+export const projectItemsApi = {
+  list: () => api.get('/project-items'),
+  get: (id: string) => api.get(`/project-items/${id}`),
+  save: (data: Record<string, any>) => api.post('/project-items', data),
+  remove: (id: string, product: string) => api.post(`/project-items/${id}/remove`, { product }),
+  buy: (id: string) => api.post(`/project-items/${id}/buy`),
+};
+
+/** Numbers and lists for the detail pages in Settings */
+export const leadSourcesApi = {
+  overview: (source: string, page: number) => api.get(`/lead-sources/${source}`, { params: { page } }),
+  sentMail: (page: number, failed?: boolean) => api.get('/sent-mail', { params: { page, ...(failed ? { failed: 1 } : {}) } }),
+};
+
 export const leadsApi = {
   getPipelineBoard: (params?: Record<string, any>) => api.get('/leads/pipeline-board', { params }),
   list: (params?: Record<string, any>) => api.get('/leads', { params }),
@@ -1701,6 +1732,8 @@ export const inventoryApi = {
   resolveStockCheck: (id: string, quantity: number) => api.post(`/inventory/stock-checks/${id}`, { quantity }),
   /** Products: items with a parts list */
   getProductLists: () => api.get('/inventory/assemblies'),
+  /** A list of names: new items are added, codes are made by the server */
+  savePartsList: (data: { kind: 'materials' | 'product'; productId?: string; productName?: string; rows: { skuId?: string; name?: string; category?: string; unit?: string; quantity?: number }[] }) => api.post('/inventory/parts-list', data),
   saveProductParts: (id: string, parts: { skuId: string; quantity: number }[]) => api.put(`/inventory/assemblies/${id}`, { parts }),
   makeProduct: (id: string, data: Record<string, any>) => api.post(`/inventory/assemblies/${id}/make`, data),
   getBuyList: () => api.get('/inventory/buy-list'),
@@ -1798,6 +1831,8 @@ export const invoicesApi = {
   getNextNumber: (docType?: string, prefix?: string) =>
     api.get('/invoices/generate-number', { params: { docType, prefix } }),
   createDirect: (data: any) => api.post('/invoices/create-direct', data),
+  /** What a document can become, and what is left of it */
+  convertView: (id: string) => api.get(`/invoices/${id}/convert`),
   update: (id: string, data: any) => api.patch(`/invoices/${id}`, data),
   generateFromOrder: (orderId: string, data?: any) =>
     api.post(`/invoices/order/${orderId}/generate`, data),
@@ -1864,6 +1899,8 @@ export const invoicesApi = {
 
 // ─── Company Branding & Settings ───────────────────────────────────────────────
 export const brandingApi = {
+  inventoryMode: () => api.get('/settings/inventory-mode'),
+  saveInventoryMode: (mode: string) => api.put('/settings/inventory-mode', { mode }),
   saveBusiness: (data: { businessTypes: string[]; hiddenPages: string[] }) => api.put('/settings/business', data),
   get: (tenantId?: string) => api.get('/settings/branding', { params: tenantId ? { tenantId } : undefined }),
   update: (data: {

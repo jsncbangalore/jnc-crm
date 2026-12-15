@@ -39,7 +39,7 @@ export class ProjectPartsService {
     return project;
   }
 
-  private async rows(project: { id: string; tenantId: string; name: string }) {
+  async rows(project: { id: string; tenantId: string; name: string }) {
     const parts = await this.prisma.projectPart.findMany({
       where: { projectId: project.id },
       include: { sku: item },
@@ -69,6 +69,7 @@ export class ProjectPartsService {
         isService: p.sku.isService,
         deleted: Boolean(p.sku.deletedAt),
         group: p.groupName,
+        note: p.note,
         needed: p.quantity,
         held: goods ? f.held : null,
         used: goods ? f.used : null,

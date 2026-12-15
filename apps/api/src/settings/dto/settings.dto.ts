@@ -401,6 +401,11 @@ export class UpdateWebFormSettingsDto {
   isEnabled?: boolean;
 }
 
+export class InventoryModeDto {
+  @IsIn(['full', 'stock', 'make'])
+  mode!: 'full' | 'stock' | 'make';
+}
+
 export class BusinessSettingsDto {
   @IsArray()
   @ArrayUnique()

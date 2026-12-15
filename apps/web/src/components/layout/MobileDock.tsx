@@ -9,10 +9,9 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../contexts/ThemeContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { useNavModel } from '../../hooks/useNavModel';
-import { Menu, X, LogOut, Sun, Moon, Settings, User, Cookie } from 'lucide-react';
+import { Menu, X, LogOut, Settings, User, Cookie } from 'lucide-react';
 import BrandLogo from '../common/BrandLogo';
 import InstallAppButton from '../common/InstallAppButton';
 import { PRODUCT_NAME, BRAND } from '../../config/brand';
@@ -20,13 +19,12 @@ import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
 
 /**
  * Phone only (below 768px): bottom bar with Home + the pages this role uses most, and More.
- * More opens a sheet with every other allowed page (grouped), Settings, My account, theme and sign out.
+ * More opens a sheet with every other allowed page (grouped), Settings, My account and sign out.
  */
 export default function MobileDock() {
   const { user, hasZeroPages } = useAllowedPages();
   const { groups, phoneBar, inSettings, isActive } = useNavModel();
   const { logout } = useAuth();
-  const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
   const [open, setOpen] = useState(false);
 
@@ -127,10 +125,6 @@ export default function MobileDock() {
                     <User size={17} className="text-crm-blue" /> My account
                   </NavLink>
                   <InstallAppButton className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left" />
-                  <button type="button" onClick={toggleTheme} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
-                    {isDark ? <Sun size={17} className="text-amber-400" /> : <Moon size={17} className="text-indigo-600" />}
-                    {isDark ? 'Light mode' : 'Dark mode'}
-                  </button>
                   <button type="button" onClick={() => { setOpen(false); openCookiePreferencesPanel(); }} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
                     <Cookie size={17} className="text-amber-500" /> Privacy and cookies
                   </button>

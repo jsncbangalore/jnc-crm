@@ -1,6 +1,9 @@
+import { canConvert } from '../../utils/documentNames';
+import { useAllowedPages } from '../../hooks/useAllowedPages';
+import { useNavigate } from 'react-router-dom';
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
+import { Repeat,
   X, Printer, Mail, Ban, CheckCircle2, AlertTriangle, FileText,
   ShieldCheck, Send, Check, Eye, Layers, Truck, FileSpreadsheet, Download,
   CreditCard, Edit3, ZoomIn, ZoomOut, Maximize2, ChevronDown
@@ -31,6 +34,8 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
   const { user } = useAuth();
   const { branding } = useBranding();
   const normRole = (user?.role || '').toLowerCase();
+  const navigate = useNavigate();
+  const { canCreateEdit } = useAllowedPages();
   const canAdmin = ['administrator', 'tenant_admin', 'admin', 'sub_administrator', 'sub_admin', 'platform_super_admin', 'platform_admin'].includes(normRole);
   const canVoid = canAdmin || ['finance_specialist', 'finance', 'accountant'].includes(normRole);
 
@@ -318,8 +323,8 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
 
   // Distinct HSN codes list for SEZ table
   const distinctHsns = lines
-    .map((l) => l.hsnCode || '85312000')
-    .filter((v, i, a) => a.indexOf(v) === i)
+    .map((l) => l.hsnCode)
+    .filter((v, i, a) => v && a.indexOf(v) === i)
     .join(', ');
 
   const theoreticalIgst = Number((((effectiveSubtotal || 0) * 18) / 100).toFixed(2));
@@ -400,6 +405,15 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               >
                 <Download size={13} /> {downloadingPdf ? 'Generating...' : 'Download PDF'}
               </button>
+
+              {canConvert(invoice.docType) && canCreateEdit('invoices') && (
+                <button type="button"
+                  onClick={() => { onClose(); navigate(`/invoices/${invoice.id}/convert`); }}
+                  className="btn bg-blue-50 hover:bg-blue-100 dark:bg-crm-blue/20 dark:hover:bg-crm-blue/30 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-crm-blue/40 text-xs gap-1.5 py-1.5 font-bold shadow-sm whitespace-nowrap"
+                >
+                  <Repeat size={13} /> Convert
+                </button>
+              )}
 
               {/* Mark as fully paid */}
               {!invoice.isVoided && !isCreditNote && !isNonReceivable && invoice.paymentStatus !== 'paid' && ((invoice.balanceDue ?? invoice.totalAmount) > 0.01) && (

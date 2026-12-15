@@ -598,7 +598,7 @@ export class OrdersService {
         category: isService ? 'Services' : 'Equipment',
         unitPrice: line.unitPrice || 0,
         costPrice: Math.round((line.unitPrice || 0) * 0.7),
-        hsnCode: line.hsnCode || '85312000',
+        hsnCode: line.hsnCode || null,
         packageType: isService ? 'Service' : 'Unit',
         reorderPoint: 0,
       },
@@ -618,7 +618,7 @@ export class OrdersService {
       const sku = await this.resolveSkuForLine(line, user);
       resolvedLines.push({
         skuId: sku.id,
-        hsnCode: (line as any).hsnCode || sku.hsnCode || '85184000',
+        hsnCode: (line as any).hsnCode || sku.hsnCode || null,
         description: (line as any).description || line.name || sku.name,
         quantity: line.quantity,
         unitPrice: line.unitPrice,

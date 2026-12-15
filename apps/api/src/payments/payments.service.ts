@@ -1427,15 +1427,26 @@ export class PaymentsService {
     let invoices: any[] = [];
     let creditNotes: any[] = [];
     if (canSeeInvoices) {
+      // Proforma -> challan -> invoice: all documents that were made from one another
+      const chain = new Set<string>(invoiceId ? [invoiceId] : []);
+      for (let found = [...chain], step = 0; found.length && step < 8; step++) {
+        const near = await this.prisma.invoice.findMany({
+          where: { tenantId, OR: [{ convertedFromId: { in: found } }, { convertedTo: { some: { id: { in: found } } } }] },
+          select: { id: true },
+        });
+        found = near.map((n) => n.id).filter((n) => !chain.has(n));
+        found.forEach((n) => chain.add(n));
+      }
       const invList = await this.prisma.invoice.findMany({
         where: {
           tenantId,
           OR: [
             orderId ? { orderId } : undefined,
             quoteId ? { quotationId: quoteId } : undefined,
-            invoiceId ? { id: invoiceId } : undefined,
+            invoiceId ? { id: { in: [...chain] } } : undefined,
           ].filter(Boolean) as any,
         },
+        orderBy: { createdAt: 'asc' },
         select: {
           id: true,
           invoiceNumber: true,

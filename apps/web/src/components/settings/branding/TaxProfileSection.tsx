@@ -68,10 +68,10 @@ export default function TaxProfileSection({
       <div className="border-b border-slate-200 dark:border-[#2A3042] pb-3">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Building2 size={16} className="text-indigo-600" />
-          Registered Business & Tax Invoicing Profile
+          Address and tax numbers
         </h2>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          These details automatically populate on all Tax Invoices, Quotations, Proforma, and Delivery Challans.
+          Printed on every invoice, quotation and delivery challan.
         </p>
       </div>
 

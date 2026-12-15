@@ -20,6 +20,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { format } from 'date-fns';
 import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCard';
 import { safeUpper } from '../utils/safeFormat';
+import { TypeSelect } from '../components/common/TypeSelect';
+import { useRemembered } from '../hooks/useRemembered';
 
 const SALES_DOC_TYPES = ['tax_invoice', 'sez_invoice', 'bill_of_supply', 'delivery_challan'];
 const DOC_LABEL: Record<string, string> = { tax_invoice: 'Tax Invoice', sez_invoice: 'SEZ Invoice', bill_of_supply: 'Bill of Supply', delivery_challan: 'Delivery Challan' };
@@ -61,10 +63,10 @@ function CourierChargeFields(props: {
         <>
           <div>
             <label className="label" htmlFor="courier-charge-account">Pay to (courier account)</label>
-            <select id="courier-charge-account" className="input text-xs" value={props.supplierId} onChange={(e) => props.setSupplierId(e.target.value)}>
-              <option value="">{matched ? `${matched.name} (matches courier name)` : `New account "${props.courierName.trim() || 'courier name'}"`}</option>
-              {props.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            <TypeSelect
+              id="courier-charge-account" value={props.supplierId} onChange={props.setSupplierId} options={props.suppliers.map((x) => ({ value: x.id, label: x.name }))}
+              empty={matched ? `${matched.name} (matches courier name)` : `New account "${props.courierName.trim() || 'courier name'}"`}
+            />
           </div>
           {props.setWhen && (
             <div className="space-y-2">
@@ -121,6 +123,14 @@ export default function ShipmentsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [courierName, setCourierName] = useState('DTDC Express');
+  useRemembered(); // the list is there when a shipment is changed
+  const { couriers } = useRemembered(showCreateModal);
+  const courierOptions = couriers.map((c) => ({ value: c.name, label: c.name, hint: c.link ? 'tracking link is filled in' : undefined }));
+  /** The tracking link of this courier from last time, with the new number in it */
+  const linkFor = (courier: string, awb: string) => {
+    const link = couriers.find((c) => c.name.toLowerCase() === courier.trim().toLowerCase())?.link;
+    return link && awb.trim() ? link.replace('{awb}', encodeURIComponent(awb.trim())) : '';
+  };
   const [trackingNumber, setTrackingNumber] = useState('');
   const [trackingUrl, setTrackingUrl] = useState('');
   const [notes, setNotes] = useState('');
@@ -1003,13 +1013,7 @@ export default function ShipmentsPage() {
               <form onSubmit={handleSaveTrackingLink} className="p-5 space-y-4 overflow-y-auto">
                 <div>
                   <label className="label">Courier Partner *</label>
-                  <input
-                    className="input text-xs"
-                    value={editCourierName}
-                    onChange={(e) => setEditCourierName(e.target.value)}
-                    placeholder="e.g. DTDC Express, Blue Dart, Delhivery"
-                    required
-                  />
+                  <TypeSelect label="Courier Partner" className="input w-full text-xs" options={courierOptions} value="" onChange={setEditCourierName} text={editCourierName} onText={setEditCourierName} placeholder="e.g. DTDC Express, Blue Dart, Delhivery" required maxLength={100} />
                 </div>
 
                 <div>
@@ -1103,26 +1107,16 @@ export default function ShipmentsPage() {
               <form onSubmit={handleCreateShipment} className="p-6 space-y-4 overflow-y-auto">
                 <div>
                   <label className="label">Select Confirmed Order *</label>
-                  <select
-                    className="input text-xs font-medium"
-                    value={selectedOrderId}
-                    onChange={(e) => {
-                      setSelectedOrderId(e.target.value);
+                  <TypeSelect
+                    label="Order" placeholder="Type an order number or a customer" required value={selectedOrderId}
+                    options={orders.map((o) => ({ value: o.id, label: `${o.orderNumber} - ${o.customerName}`, hint: o.destination || undefined }))}
+                    onChange={(id) => {
+                      setSelectedOrderId(id);
                       setSendWithoutDoc(false);
-                      loadOrderDetail(e.target.value);
-                      if (e.target.value && !trackingNumber) {
-                        setTrackingNumber(generateAwbNumber());
-                      }
+                      loadOrderDetail(id);
+                      if (id && !trackingNumber) setTrackingNumber(generateAwbNumber());
                     }}
-                    required
-                  >
-                    <option value="">-- Choose Order to Dispatch --</option>
-                    {orders.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.orderNumber} - {o.customerName}{o.destination ? ` (${o.destination})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {ordersError && (
                     <div className="mt-1.5 flex items-center justify-between text-xs text-rose-500 bg-rose-50 dark:bg-rose-950/30 px-2 py-1 rounded">
                       <span>{ordersError}</span>
@@ -1177,13 +1171,7 @@ export default function ShipmentsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="label">Courier Partner *</label>
-                    <input
-                      className="input text-xs"
-                      placeholder="Enter courier partner name"
-                      value={courierName}
-                      onChange={(e) => setCourierName(e.target.value)}
-                      required
-                    />
+                    <TypeSelect label="Courier Partner" className="input w-full text-xs" options={courierOptions} value="" onChange={setCourierName} text={courierName} onText={setCourierName} placeholder="Type or pick the courier" required maxLength={100} />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -1229,6 +1217,9 @@ export default function ShipmentsPage() {
                   <p className="text-[10.5px] text-slate-500 mt-1">
                     Paste another company's tracking link to view and read live delivery updates inside the CRM.
                   </p>
+                  {linkFor(courierName, trackingNumber) && trackingUrl !== linkFor(courierName, trackingNumber) && (
+                    <button type="button" onClick={() => setTrackingUrl(linkFor(courierName, trackingNumber))} className="mt-1 text-xs font-bold text-crm-blue hover:underline">Use the {courierName.trim()} link from last time with this number</button>
+                  )}
                 </div>
 
                 <CourierChargeFields

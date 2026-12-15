@@ -192,7 +192,7 @@ export default function RelatedDocumentsPanel({ type, id, className = '' }: Rela
             <React.Fragment key={inv.id}>
               <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
               <div
-                onClick={() => hasPage('invoices') && navigate('/invoices')}
+                onClick={() => hasPage('invoices') && inv.id !== id && navigate(`/invoices?invoiceId=${inv.id}`)}
                 className={`group inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all ${
                   type === 'invoice' && inv.id === id
                     ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold'

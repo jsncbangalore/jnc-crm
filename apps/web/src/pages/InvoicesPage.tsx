@@ -1,7 +1,9 @@
+import { canConvert } from '../utils/documentNames';
+import { useAllowedPages } from '../hooks/useAllowedPages';
 import React, { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
+import { Repeat,
   Search, Plus, FileText, Printer, Mail, Ban, RefreshCw, ShieldCheck,
   Truck, FileSpreadsheet, Layers, Filter, CheckCircle2,
   Calendar, Eye, ArrowUpRight, Check, Download, Edit3, ChevronLeft,
@@ -23,6 +25,18 @@ import { ErrorStateCard, parseApiError } from '../components/common/ErrorStateCa
 import { canStore } from '../utils/cookieConsent';
 import { openDedicatedPrintTab } from '../utils/printHelper';
 import DataTable, { ColumnDef } from '../components/common/DataTable';
+
+/** Where a document came from and what it became */
+const ConvertedMark = ({ inv }: { inv: Invoice }) => {
+  const made = inv.convertedTo || [];
+  if (!made.length && !inv.convertedFrom) return null;
+  return (
+    <span className="text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+      {made.length > 0 && <span className="block"><b className="text-emerald-700 dark:text-emerald-300">Converted</b> to {made.slice(0, 2).map((m) => m.invoiceNumber).join(', ')}{made.length > 2 && ` and ${made.length - 2} more`}</span>}
+      {inv.convertedFrom && <span className="block">From {inv.convertedFrom.invoiceNumber}</span>}
+    </span>
+  );
+};
 
 interface InvoiceRowActionsProps {
   inv: Invoice;
@@ -47,6 +61,8 @@ function InvoiceRowActions({
   onMarkAsPaid,
   isUnlinked,
 }: InvoiceRowActionsProps) {
+  const navigate = useNavigate();
+  const { canCreateEdit } = useAllowedPages();
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -111,6 +127,21 @@ function InvoiceRowActions({
           >
             <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Mark as fully paid</span>
+          </button>
+        )}
+
+        {canConvert(inv.docType) && canCreateEdit('invoices') && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+              navigate(`/invoices/${inv.id}/convert`);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors font-medium cursor-pointer"
+          >
+            <Repeat size={14} className="shrink-0" />
+            <span>Convert</span>
           </button>
         )}
 
@@ -692,6 +723,7 @@ export default function InvoicesPage() {
                   )}
                 </div>
                 <div>{getDocBadge(inv.docType, inv.isSez)}</div>
+                <ConvertedMark inv={inv} />
               </div>
             ),
           },
@@ -984,6 +1016,7 @@ export default function InvoicesPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white font-mono">{inv.invoiceNumber}</h3>
+                  <ConvertedMark inv={inv} />
                   <button
                     type="button"
                     onClick={(e) => {

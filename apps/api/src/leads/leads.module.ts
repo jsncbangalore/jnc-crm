@@ -9,10 +9,11 @@ import { Module } from '@nestjs/common';
 import { LeadsService } from './leads.service';
 import { LeadsController } from './leads.controller';
 import { AuthModule } from '../auth/auth.module';
+import { FlowsModule } from '../flows/flows.module';
 import { DocumentSeriesService } from '../common/document-series.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, FlowsModule],
   controllers: [LeadsController],
   providers: [LeadsService, DocumentSeriesService],
   exports: [LeadsService, DocumentSeriesService],

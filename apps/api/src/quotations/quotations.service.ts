@@ -9,6 +9,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopingService, ScopedUser } from '../auth/scoping.service';
 import { AuditService } from '../audit/audit.service';
+import { FlowEngineService } from '../flows/flow-engine.service';
 import { looksLikeService } from '../inventory/stock.service';
 import { OrdersService } from '../orders/orders.service';
 import { requireTenantId } from '../common/tenant.util';
@@ -253,6 +254,7 @@ export class QuotationsService {
     private auditService: AuditService,
     private ordersService: OrdersService,
     private documentSeriesService: DocumentSeriesService,
+    private flows: FlowEngineService,
   ) {}
 
   private async resolveSkuForLine(line: { skuId?: string; name?: string; unitPrice: number }, user: ScopedUser, warehouseId?: string) {
@@ -300,7 +302,7 @@ export class QuotationsService {
         name: text,
         isService,
         category: isService ? 'Services' : 'Uncategorized',
-        hsnCode: (line as any).hsnCode || (isService ? '995461' : '85184000'),
+        hsnCode: (line as any).hsnCode || null,
         taxRate: 18.0,
         packageType: isService ? 'Service' : 'Unit',
         unitPrice: line.unitPrice || 0,
@@ -349,7 +351,7 @@ export class QuotationsService {
 
       resolvedLines.push({
         skuId: sku.id,
-        hsnCode: l.hsnCode || sku.hsnCode || '85184000',
+        hsnCode: l.hsnCode || sku.hsnCode || null,
         description: l.name || sku.name,
         unit: l.unit || 'NOS',
         quantity: qty,
@@ -516,6 +518,7 @@ export class QuotationsService {
           where: { id: dto.leadId, tenantId },
           data: { status: 'quoted' },
         }).catch(() => {});
+        void this.flows.stageChanged(dto.leadId, 'quoted');
       }
 
       await this.auditService.log({
@@ -762,6 +765,7 @@ export class QuotationsService {
         where: { id: quote.leadId, tenantId },
         data: { status: 'won' },
       }).catch(() => {});
+      void this.flows.stageChanged(quote.leadId, 'won');
     }
 
     return order;

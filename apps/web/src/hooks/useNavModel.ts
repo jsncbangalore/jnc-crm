@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import {
   LayoutDashboard, Users, FileText, ShoppingCart, Truck, Package, Building2, Receipt, BookOpen,
-  ClipboardList, FolderKanban, User, Shield, Mail, Sliders, History, Contact,
+  ClipboardList, FolderKanban, Contact,
 } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 import { normalizeRole } from '../config/roles-permissions';
@@ -24,11 +24,6 @@ export interface NavLinkItem {
 export interface NavGroup {
   title: string | null; // null = no heading (Home)
   items: NavLinkItem[];
-}
-
-export interface SettingsSection extends NavLinkItem {
-  /** opens a full-screen tool instead of showing inside Settings */
-  fullScreen?: boolean;
 }
 
 // Company pages: one entry per page key, in menu order, with short labels
@@ -81,7 +76,7 @@ const PHONE_PRIORITY: Record<string, string[]> = {
 const DEFAULT_PHONE_PRIORITY = ['leads', 'quotations', 'orders', 'invoices', 'inventory', 'daily_activities'];
 
 /** Paths that are shown inside the Settings page */
-export const SETTINGS_PATHS = ['/settings', '/account', '/users', '/settings/branding', '/settings/mail', '/audit-logs'];
+export const SETTINGS_PATHS = ['/settings', '/account', '/users', '/settings/branding', '/settings/mail', '/start-setup', '/audit-logs'];
 
 /** The CRM page that was open before Settings: "Back to CRM" returns there */
 export const BEFORE_SETTINGS_KEY = 'crm_before_settings';
@@ -109,19 +104,6 @@ export function useNavModel() {
 
   const allItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
-  const settingsSections = useMemo<SettingsSection[]>(() => {
-    const list: Array<SettingsSection & { show: boolean }> = [
-      { key: 'account', label: 'My account', description: 'Your profile, password and 2-step sign-in', to: '/account', icon: User, show: true },
-      { key: 'users', label: 'Users & teams', description: 'People, roles and page access', to: '/users', icon: Shield, show: !isPlatform && hasAnyPage(['users', 'teams']) },
-      { key: 'branding', label: 'Company, GST & bank', description: 'Logo, address, GST and bank details on documents', to: '/settings/branding', icon: Building2, show: !isPlatform && hasPage('branding') },
-      { key: 'mail', label: 'Mail accounts', description: 'Email accounts used to send documents', to: '/settings/mail', icon: Mail, show: !isPlatform && hasPage('mail_settings') },
-      { key: 'lead_setup', label: 'Lead setup & forms', description: 'Lead stages, sources and web forms (opens full screen)', to: '/start-setup', icon: Sliders, show: !isPlatform && hasPage('lead_setup'), fullScreen: true },
-      { key: 'audit', label: 'Audit & security logs', description: 'Who did what, and sign-in history', to: '/audit-logs', icon: History, show: !isPlatform && hasPage('audit_logs') },
-    ];
-    return list.filter((s) => s.show).map(({ show: _show, ...rest }) => rest);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlatform, user]);
-
   /** Phone bottom bar: Home (if allowed) + the role's most used pages, 4 in total */
   const phoneBar = useMemo<NavLinkItem[]>(() => {
     const byKey = new Map(allItems.map((i) => [i.key, i]));
@@ -137,12 +119,10 @@ export function useNavModel() {
   }, [allItems, role]);
 
   const inSettings = SETTINGS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  const current =
-    allItems.find((i) => isActivePath(pathname, i)) ||
-    (inSettings ? settingsSections.find((s) => isActivePath(pathname, s)) : undefined);
+  const current = allItems.find((i) => isActivePath(pathname, i));
   const pageTitle = inSettings ? 'Settings' : current?.label || (pathname.startsWith('/notifications') ? 'Notifications' : '');
 
-  return { groups, allItems, settingsSections, phoneBar, inSettings, current, pageTitle, isActive: (i: NavLinkItem) => isActivePath(pathname, i) };
+  return { groups, allItems, phoneBar, inSettings, current, pageTitle, isActive: (i: NavLinkItem) => isActivePath(pathname, i) };
 }
 
 /** true when the screen is at least `minWidth` px wide (updates on resize) */

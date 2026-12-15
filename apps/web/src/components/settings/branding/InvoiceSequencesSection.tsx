@@ -36,24 +36,23 @@ export default function InvoiceSequencesSection({
       <div className="border-b border-slate-200 dark:border-[#2A3042] pb-3">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <FileText size={16} className="text-emerald-600" />
-          Invoice Sequences & Numbering
+          Invoice numbers
         </h2>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          Configure your company's invoice series prefix and tax compliance information.
+          New invoices get the next number by themselves.
         </p>
       </div>
 
       <div className="p-3.5 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/20 flex items-start gap-3">
         <Building2 size={16} className="text-crm-blue shrink-0 mt-0.5" />
         <div className="text-xs text-slate-600 dark:text-slate-300">
-          <span className="font-semibold text-slate-900 dark:text-white">Bank Settlement for Invoices & PDFs:</span>{' '}
-          Managed centrally below under <strong>Company Bank Accounts</strong>. The account marked as default for documents will automatically populate on all tax invoices, quotations, and generated PDFs.
+          The bank account printed on invoices is chosen in <strong>Bank accounts</strong>.
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-          <label className="label">Invoice Series Prefix</label>
+          <label className="label">Numbers start with</label>
           <input
             ref={invoicePrefixInputRef}
             type="text"
@@ -83,7 +82,7 @@ export default function InvoiceSequencesSection({
         </div>
 
         <div>
-          <label className="label">LUT / Bond Number (Zero-Rated Exports / SEZ)</label>
+          <label className="label">LUT or bond number (exports and SEZ)</label>
           <input
             type="text"
             name="crmLutBondNo"
@@ -98,7 +97,7 @@ export default function InvoiceSequencesSection({
         </div>
 
         <div>
-          <label className="label">LUT Validity Period</label>
+          <label className="label">LUT valid from and to</label>
           <input
             type="text"
             name="crmLutValidity"
@@ -132,10 +131,10 @@ export default function InvoiceSequencesSection({
           </div>
           <div>
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              Auto-allocate advance payments to new invoices
+              Use advance payments for new invoices
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              When enabled (default: ON), available unallocated advance payments for a customer are automatically applied against newly generated invoices. Turn off to manage invoice allocations manually.
+              When a customer has paid in advance, the money is used for their next invoice by itself. Turn it off to do this by hand.
             </p>
           </div>
         </label>

@@ -9,13 +9,12 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../contexts/ThemeContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import {
   ArrowLeft,
   LayoutDashboard, Users, ShoppingCart, Package, Truck, LogOut,
   FileText, Bell, ShieldCheck, X,
-  Receipt, Sun, Moon, ClipboardList, Search, Plus,
+  Receipt, ClipboardList, Search, Plus,
   Sparkles, UserPlus, Sliders, User, Mail, Database, BookOpen,
   ArrowRight, BarChart3,
 } from 'lucide-react';
@@ -34,7 +33,6 @@ import { leadsApi, quotationsApi, invoicesApi, ordersApi, companiesApi, activiti
 
 export default function Navbar() {
   const { logout } = useAuth();
-  const { isDark, toggleTheme } = useTheme();
   const { branding } = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
@@ -330,6 +328,12 @@ export default function Navbar() {
     }
   };
 
+  const backToCrm = () => {
+    let to = '';
+    try { to = sessionStorage.getItem(BEFORE_SETTINGS_KEY) || ''; } catch { /* ignore */ }
+    return to || (isPlatformOwner ? '/platform/companies' : hasPage('dashboard') ? '/dashboard' : homePageRoute);
+  };
+
   return (
     <header
       className="sticky top-0 w-full flex flex-col bg-white dark:bg-[#181B26] border-b border-slate-200 dark:border-[#2A3042] transition-colors duration-150"
@@ -350,17 +354,9 @@ export default function Navbar() {
             <BrandLogo size={30} variant="icon" />
           </NavLink>
           {inSettings && (
-            <button
-              type="button"
-              onClick={() => {
-                let to = '';
-                try { to = sessionStorage.getItem(BEFORE_SETTINGS_KEY) || ''; } catch { /* ignore */ }
-                navigate(to || (isPlatformOwner ? '/platform/companies' : hasPage('dashboard') ? '/dashboard' : homePageRoute));
-              }}
-              className="hidden md:inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-[#2A3042] dark:text-slate-200 dark:hover:bg-white/5"
-            >
+            <NavLink to={backToCrm()} className="hidden md:inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-[#2A3042] dark:text-slate-200 dark:hover:bg-white/5">
               <ArrowLeft size={16} aria-hidden="true" /> Back to CRM
-            </button>
+            </NavLink>
           )}
           <h1 className="text-[15px] md:text-base font-black text-slate-900 dark:text-white tracking-tight truncate" data-testid="page-title">
             {pageTitle || PRODUCT_NAME}
@@ -600,18 +596,7 @@ export default function Navbar() {
             </div>
           )}
 
-          {/* 3. Theme Switcher */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="hidden md:flex w-9 h-9 items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-white/5 transition-all cursor-pointer"
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            aria-label="Toggle theme"
-          >
-            {isDark ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-indigo-600" />}
-          </button>
-
-          {/* 4. User Profile Avatar with Portaled Dropdown (phones use the More sheet instead) */}
+          {/* 3. User Profile Avatar with Portaled Dropdown (phones use the More sheet instead) */}
           <div className="hidden md:block">
             <button
               ref={profileTriggerRef}

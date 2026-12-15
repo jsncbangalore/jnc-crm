@@ -29,10 +29,10 @@ export default function CompanyIdentitySection({
       <div className="border-b border-slate-200 dark:border-[#2A3042] pb-3">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Building2 size={16} className="text-crm-blue" />
-          Company Identity & Basic Details
+          Name and phone
         </h2>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          Core organization identity used across the platform and document headers.
+          Shown at the top of your documents.
         </p>
       </div>
 

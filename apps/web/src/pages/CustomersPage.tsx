@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { companiesApi } from '../services/api';
 import { UnifiedErrorComponent } from '../components/common/UnifiedErrorComponent';
+import { TypeSelect } from '../components/common/TypeSelect';
 
 interface UnifiedCustomer {
   id: string;
@@ -773,21 +774,10 @@ export default function CustomersPage() {
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   Select Target Customer (Will keep all documents) *
                 </label>
-                <select
-                  value={mergeTargetId}
-                  onChange={(e) => setMergeTargetId(e.target.value)}
-                  className="input text-xs w-full py-2 bg-white dark:bg-[#141722]"
-                  required
-                >
-                  <option value="">-- Choose target customer --</option>
-                  {customers
-                    .filter((c) => c.id !== mergeSource.id && c.isRegistered && !c.isArchived)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} {c.gstin ? `(${c.gstin})` : ''} - {c.documentCount} docs
-                      </option>
-                    ))}
-                </select>
+                <TypeSelect
+                  label="Customer to keep" placeholder="Type to find the customer" required value={mergeTargetId} onChange={setMergeTargetId}
+                  options={customers.filter((c) => c.id !== mergeSource.id && c.isRegistered && !c.isArchived).map((c) => ({ value: c.id, label: c.name, hint: `${c.gstin ? `${c.gstin}, ` : ''}${c.documentCount} docs` }))}
+                />
               </div>
 
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-300 dark:border-amber-700/40 text-[11px] text-amber-900 dark:text-amber-300 space-y-1">

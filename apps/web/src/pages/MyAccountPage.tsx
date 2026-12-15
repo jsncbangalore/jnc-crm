@@ -7,9 +7,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useBranding } from '../contexts/BrandingContext';
+import { PageTitle } from '../components/settings/PageTitle';
 import { PRODUCT_NAME } from '../config/brand';
 import { authApi, brandingApi } from '../services/api';
 import {
@@ -93,7 +94,9 @@ export default function MyAccountPage() {
   const { user, logout, updateUser } = useAuth();
   const { branding } = useBranding();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'devices' | 'activity' | 'privacy'>('profile');
+  const [params] = useSearchParams();
+  const tab = params.get('tab') || '';
+  const activeTab = ['security', 'devices', 'activity', 'privacy'].includes(tab) ? tab : 'profile'; // chosen in the Settings menu
 
   // Company Organization Profile state
   const [companyProfile, setCompanyProfile] = useState<any>(null);
@@ -841,85 +844,20 @@ export default function MyAccountPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">My Account</h1>
-            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-              Personal Profile
-            </span>
+      {activeTab === 'profile' ? (
+        <PageTitle title="Profile" text="Your name, photo, mobile number and email." />
+      ) : activeTab === 'privacy' ? (
+        <PageTitle title="Privacy and cookies" text="What this browser may remember for you." />
+      ) : (
+        <>
+          <PageTitle title="Password and devices" text="Keep your account safe." />
+          <div className="flex gap-1 overflow-x-auto scrollbar-none border-b border-slate-200 dark:border-[#2A3042]">
+            {[['security', 'Password'], ['devices', 'Devices'], ['activity', 'Sign-ins']].map(([key, label]) => (
+              <Link key={key} to={`/account?tab=${key}`} aria-current={activeTab === key ? 'page' : undefined} className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-bold ${activeTab === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>{label}</Link>
+            ))}
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage your personal profile, security credentials and active devices.
-          </p>
-        </div>
-
-      </div>
-
-      {/* Tabs Bar */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-2 overflow-x-auto">
-        <button type="button"
-          onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 py-3 px-4 border-b-2 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'profile'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <User size={16} />
-          <span>Profile</span>
-        </button>
-
-        <button type="button"
-          onClick={() => setActiveTab('security')}
-          className={`flex items-center gap-2 py-3 px-4 border-b-2 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'security'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Shield size={16} />
-          <span>Security</span>
-        </button>
-
-        <button type="button"
-          onClick={() => setActiveTab('devices')}
-          className={`flex items-center gap-2 py-3 px-4 border-b-2 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'devices'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Laptop size={16} />
-          <span>Devices & Sessions</span>
-        </button>
-
-        <button type="button"
-          onClick={() => setActiveTab('activity')}
-          className={`flex items-center gap-2 py-3 px-4 border-b-2 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'activity'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Activity size={16} />
-          <span>Sign-In Activity</span>
-        </button>
-
-        <button type="button"
-          onClick={() => setActiveTab('privacy')}
-          className={`flex items-center gap-2 py-3 px-4 border-b-2 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'privacy'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-          data-testid="account-tab-privacy-cookies"
-        >
-          <Cookie size={16} />
-          <span>Privacy and cookies</span>
-        </button>
-      </div>
+        </>
+      )}
 
       {/* ────────────────── TAB 1: PROFILE ────────────────── */}
       {activeTab === 'profile' && (
@@ -1018,7 +956,7 @@ export default function MyAccountPage() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Photo URL (Avatar Link)
+                      Link to your photo
                     </label>
                     <input
                       type="url"
@@ -1212,9 +1150,9 @@ export default function MyAccountPage() {
               <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center">
                 <KeyRound size={20} />
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Password Status</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Your password</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                We recommend changing your password every 90 days. Always use a distinct, randomly generated passphrase.
+                Use a password that you do not use anywhere else.
               </p>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
                 <span>Last Changed: </span>
@@ -1231,7 +1169,7 @@ export default function MyAccountPage() {
               onSubmit={handleChangePassword}
               className="md:col-span-2 p-6 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 space-y-4"
             >
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Change Account Password</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Change your password</h3>
 
               {/* Current Password */}
               <div>
@@ -1308,7 +1246,7 @@ export default function MyAccountPage() {
               {/* Live Policy Checklist */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-1.5">
                 <div className="text-[12px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Security Checklist:
+                  Your new password needs:
                 </div>
                 {policyRules.map((rule) => {
                   const passed = evaluateRule(rule.id, newPass);
@@ -1383,7 +1321,7 @@ export default function MyAccountPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">2-Step Verification</h3>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">Two-step sign-in</h3>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         twoFactorStatus?.enabled
@@ -1391,16 +1329,16 @@ export default function MyAccountPage() {
                           : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                       }`}
                     >
-                      {twoFactorStatus?.enabled ? 'Active' : 'Not Configured'}
+                      {twoFactorStatus?.enabled ? 'On' : 'Off'}
                     </span>
                     {twoFactorStatus?.policyRequired && (
                       <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
-                        Enforced by Policy
+                        Needed by your company
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Protect your account with a time-based one-time password (TOTP) from an authenticator app.
+                    After your password you also enter a code from an app on your phone. Nobody can sign in with only your password.
                   </p>
                 </div>
               </div>
@@ -1414,7 +1352,7 @@ export default function MyAccountPage() {
                     className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     <ShieldCheck size={15} />
-                    <span>Set Up 2-Step Verification</span>
+                    <span>Turn on</span>
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -1424,7 +1362,7 @@ export default function MyAccountPage() {
                       className="h-9 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-2 cursor-pointer"
                     >
                       <KeyRound size={14} />
-                      <span>Regenerate Backup Codes</span>
+                      <span>New backup codes</span>
                     </button>
                     {!twoFactorStatus?.policyRequired && (
                       <button
@@ -1464,7 +1402,7 @@ export default function MyAccountPage() {
               </div>
             ) : (
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/60 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                When 2-step verification is active, signing in requires your password plus a one-time verification code from Google Authenticator, Microsoft Authenticator, 1Password, or any standard RFC 6238 TOTP client.
+                You need an app such as Google Authenticator or Microsoft Authenticator on your phone.
               </div>
             )}
           </div>
@@ -1476,9 +1414,9 @@ export default function MyAccountPage() {
         <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800">
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Active Sessions</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Devices signed in</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                These devices are currently authenticated and holding active refresh tokens.
+                Where you are signed in now. Sign out any device you do not know.
               </p>
             </div>
             {sessions.filter((s) => !s.isCurrent).length > 0 && (
@@ -1633,9 +1571,9 @@ export default function MyAccountPage() {
         <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
           <div className="p-4 rounded-2xl bg-white dark:bg-[#121622] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Recent Sign-In Activity</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Last sign-ins</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Review recent authentications and security events on your account.
+                If you see a sign-in that was not you, press the red button.
               </p>
             </div>
             <button
@@ -1711,10 +1649,10 @@ export default function MyAccountPage() {
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Cookie size={18} className="text-amber-500" />
-                  <span>Privacy and Cookies Management</span>
+                  <span>Cookies</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                  Manage your browser cookie preferences, tracking choices, and data privacy settings across your CRM session.
+                  Choose what this browser may keep, such as Bright or Dark.
                 </p>
               </div>
               <button
@@ -1724,7 +1662,7 @@ export default function MyAccountPage() {
                 data-testid="account-manage-cookies-btn"
               >
                 <Sliders size={14} />
-                <span>Manage Cookie Preferences</span>
+                <span>Change cookies</span>
               </button>
             </div>
 

@@ -8,6 +8,8 @@ import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect, useRef } from 'react';
 import { ShoppingCart, Plus, Trash2, AlertCircle } from 'lucide-react';
 import { ordersApi, inventoryApi } from '../../services/api';
+import { CustomerNameBox } from '../common/CustomerNameBox';
+import { useRemembered } from '../../hooks/useRemembered';
 import CustomerSelectWithModal, { CustomerData } from '../common/CustomerSelectWithModal';
 import { Sku, Order } from '../../types';
 import { AccessibleModal } from '../common/AccessibleModal';
@@ -66,6 +68,7 @@ export default function CreateOrderModal({
 }: CreateOrderModalProps) {
   const [skus, setSkus] = useState<Sku[]>([]);
   const [customerId, setCustomerId] = useState<string | null>(null);
+  const remembered = useRemembered(isOpen);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
@@ -302,9 +305,9 @@ export default function CreateOrderModal({
             onSelectCustomer={(c: CustomerData) => {
               setCustomerId(c.id);
               setCustomerName(c.name);
-              if (c.phone) setCustomerPhone(c.phone);
-              if (c.email) setCustomerEmail(c.email);
-              if (c.address) setShippingAddress(c.address);
+              setCustomerPhone(c.phone || '');
+              setCustomerEmail(c.email || '');
+              setShippingAddress(c.deliveryAddress || c.address || '');
               setErrors((prev) => ({ ...prev, customerName: '', customerPhone: '', customerEmail: '' }));
             }}
             required={false}
@@ -314,15 +317,24 @@ export default function CreateOrderModal({
 
         {/* Customer Info */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField
+          <CustomerNameBox
             id="orderCustomerName"
             label="Customer / Company Name"
             required
             value={customerName}
-            onChange={(e) => {
-              setCustomerName(e.target.value);
+            people={remembered.customers}
+            onPick={(c) => {
+              setCustomerId(c.id);
+              setCustomerName(c.name);
+              setCustomerPhone(c.phone || '');
+              setCustomerEmail(c.email || '');
+              setShippingAddress(c.deliveryAddress || c.billingAddress || '');
+              setErrors((prev) => ({ ...prev, customerName: '', customerPhone: '', customerEmail: '' }));
+            }}
+            onText={(name) => {
+              setCustomerName(name);
               if (touched.customerName) {
-                const res = validatePersonOrCompanyName(e.target.value);
+                const res = validatePersonOrCompanyName(name);
                 setErrors((prev) => ({ ...prev, customerName: res.valid ? '' : res.error || '' }));
               }
             }}
@@ -334,7 +346,6 @@ export default function CreateOrderModal({
             error={touched.customerName ? errors.customerName : null}
             placeholder="e.g. 3M India, A&B Traders, or Sri Ganesh (P) Ltd."
             maxLength={100}
-            showCount
           />
 
           <PhoneField

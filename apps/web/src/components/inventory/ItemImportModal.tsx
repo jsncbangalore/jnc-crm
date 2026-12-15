@@ -9,11 +9,31 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
+  /** Opens the upload for lists without codes */
+  onSimple?: () => void;
+  /** Opens the short sheet for a project */
+  onProject?: () => void;
 }
 
 const COLUMNS = ['Item code', 'Name', 'Category', 'Unit', 'HSN', 'GST rate', 'Buying price', 'Selling price', 'Low level', 'Buy quantity', 'Quantity', 'Supplier'] as const;
 type Column = (typeof COLUMNS)[number];
 type Row = Partial<Record<Column, string>>;
+
+/** The second page of the empty sheet: what each column is for, with an example */
+const HELP: Record<Column, [string, string]> = {
+  'Item code': ['Must fill. Your own short code', 'SMK-01'],
+  Name: ['Must fill', 'Smoke detector'],
+  Category: ['Optional', 'Detectors'],
+  Unit: ['Optional', 'Nos'],
+  HSN: ['Optional', '8531'],
+  'GST rate': ['Optional', '18'],
+  'Buying price': ['Optional. What you pay for one', '450'],
+  'Selling price': ['Optional. What the customer pays for one', '700'],
+  'Low level': ['Optional. The CRM warns you at this number', '10'],
+  'Buy quantity': ['Optional. How many you usually buy', '50'],
+  Quantity: ['Optional. How many you have now', '25'],
+  Supplier: ['Optional. Who you usually buy from', 'ABC Traders'],
+};
 
 /** Other names people use for the same column */
 const NAMES: Record<string, Column> = {
@@ -47,7 +67,7 @@ function readSheet(cells: any[][]): Row[] {
     .filter((r) => r['Item code'] || r.Name);
 }
 
-export function ItemImportModal({ isOpen, onClose, onDone }: Props) {
+export function ItemImportModal({ isOpen, onClose, onDone, onProject, onSimple }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +115,12 @@ export function ItemImportModal({ isOpen, onClose, onDone }: Props) {
   const template = async () => {
     const XLSX = await import('xlsx');
     const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...COLUMNS]]), 'Items');
+    const sheet = XLSX.utils.aoa_to_sheet([COLUMNS.map((c) => (c === 'Item code' || c === 'Name' ? `${c} (must fill)` : c))]);
+    sheet['!cols'] = COLUMNS.map((c) => ({ wch: c === 'Name' ? 36 : 20 }));
+    XLSX.utils.book_append_sheet(book, sheet, 'Items');
+    const help = XLSX.utils.aoa_to_sheet([['Column', 'What to fill in', 'Example'], ...COLUMNS.map((c) => [c, ...HELP[c]])]);
+    help['!cols'] = [{ wch: 16 }, { wch: 46 }, { wch: 20 }];
+    XLSX.utils.book_append_sheet(book, help, 'How to fill');
     XLSX.writeFile(book, 'inventory-items.xlsx');
   };
 
@@ -137,11 +162,13 @@ export function ItemImportModal({ isOpen, onClose, onDone }: Props) {
   const shown = COLUMNS.filter((c) => rows.some((r) => r[c]));
 
   return (
-    <AccessibleModal isOpen={isOpen} onClose={onClose} title="Import items" icon={<FileSpreadsheet size={20} className="text-crm-blue" />} maxWidth="max-w-3xl">
+    <AccessibleModal isOpen={isOpen} onClose={onClose} title="Import full sheet" icon={<FileSpreadsheet size={20} className="text-crm-blue" />} maxWidth="max-w-3xl">
       <div className="space-y-4 p-4 sm:p-5">
         <p className="text-sm text-slate-700 dark:text-slate-300">
-          Items with a code you already use are updated. An empty cell changes nothing. Quantity is the total you have in the main warehouse.
+          Only Item code and Name must be filled. Items with a code you already use are updated. An empty cell changes nothing. Quantity is the total you have in the main warehouse.
         </p>
+        {onSimple && <p className="text-sm text-slate-700 dark:text-slate-300">No item codes in your sheet? <button type="button" onClick={onSimple} className="font-bold text-crm-blue hover:underline">Upload a list with only names</button></p>}
+        {onProject && <p className="text-sm text-slate-700 dark:text-slate-300">Buying for a project? <button type="button" onClick={onProject} className="font-bold text-crm-blue hover:underline">Use the short sheet with 3 columns</button></p>}
         <div className="flex flex-wrap gap-2">
           <label className={`${mainBtn} cursor-pointer focus-within:ring-2 focus-within:ring-crm-blue`}>
             Choose file

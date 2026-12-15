@@ -36,9 +36,12 @@ interface TabProps {
   onChanged: (message: string) => void;
   /** Opens the parts list form: an item id, or '' to choose the item there */
   onEdit: (id: string) => void;
+  /** No prices */
+  simple?: boolean;
+  onUpload?: () => void;
 }
 
-export function ProductsTab({ canManage, warehouses, version, onOpen, onChanged, onEdit }: TabProps) {
+export function ProductsTab({ canManage, warehouses, version, onOpen, onChanged, onEdit, simple, onUpload }: TabProps) {
   const [rows, setRows] = useState<Product[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -64,12 +67,14 @@ export function ProductsTab({ canManage, warehouses, version, onOpen, onChanged,
       {rows.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search products" placeholder="Product or part" value={search} onChange={(e) => setSearch(e.target.value)} className={`${control} min-w-52 flex-1`} />
+          {canManage && onUpload && <button type="button" onClick={onUpload} className={plainBtn}>Upload a parts list</button>}
           {canManage && <button type="button" onClick={() => onEdit('')} className={mainBtn}><Plus size={15} aria-hidden="true" /> New product</button>}
         </div>
       )}
       {!rows.length ? (
         <Empty title="No products yet" text="A product is an item you make from other items, such as an 8 camera kit. Add its parts list once, then make it with one click.">
           {canManage && <button type="button" onClick={() => onEdit('')} className={mainBtn}>New product</button>}
+          {canManage && onUpload && <button type="button" onClick={onUpload} className={plainBtn}>Upload a parts list</button>}
         </Empty>
       ) : !found.length ? (
         <Empty title="No products match" />
@@ -88,8 +93,8 @@ export function ProductsTab({ canManage, warehouses, version, onOpen, onChanged,
                 <dl className="flex flex-wrap items-end gap-x-6 gap-y-2">
                   <Figure label="Can make now" strong><span className={p.canMake === 0 ? 'text-red-700 dark:text-red-300' : ''}>{p.canMake === null ? 'No limit' : num(p.canMake)}</span></Figure>
                   <Figure label="In stock">{num(p.onHand)} {p.unit}</Figure>
-                  {p.cost !== null && <Figure label="Cost of parts">{inr(p.cost)}</Figure>}
-                  <Figure label="Selling price">{inr(p.unitPrice)}</Figure>
+                  {p.cost !== null && !simple && <Figure label="Cost of parts">{inr(p.cost)}</Figure>}
+                  {!simple && <Figure label="Selling price">{inr(p.unitPrice)}</Figure>}
                 </dl>
                 {canManage && (
                   <div className="flex gap-2">
@@ -105,7 +110,7 @@ export function ProductsTab({ canManage, warehouses, version, onOpen, onChanged,
                     <li key={x.skuId} className="flex flex-wrap justify-between gap-x-4 py-1.5">
                       <span className="min-w-0 break-words">{num(x.quantity)} {x.unit} · <button type="button" onClick={() => onOpen(x.skuId)} disabled={x.deleted} className="text-left enabled:hover:text-crm-blue enabled:hover:underline">{x.name}</button>{x.deleted && <span className="font-semibold text-red-700 dark:text-red-300"> (deleted)</span>}</span>
                       <span className={`tabular-nums ${x.free !== null && x.free < x.quantity ? 'font-semibold text-red-700 dark:text-red-300' : soft}`}>
-                        {x.free === null ? 'Service' : `${num(x.free)} free`}{x.cost !== null && ` · ${inr(x.cost)}`}
+                        {x.free === null ? 'Service' : `${num(x.free)} free`}{x.cost !== null && !simple && ` · ${inr(x.cost)}`}
                       </span>
                     </li>
                   ))}
@@ -146,6 +151,18 @@ function MakeModal({ product, warehouses, onClose, onDone }: { product: Product 
   if (!product) return null;
   const n = Number(quantity) || 0;
   const goods = product.parts.filter((p) => !p.isService);
+  const missing = goods.filter((p) => !p.deleted && p.quantity * n > (p.free || 0)).map((p) => ({ skuId: p.skuId, quantity: Math.round((p.quantity * n - (p.free || 0)) * 10000) / 10000 }));
+  const buy = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await inventoryApi.addToBuyList(missing);
+      return onDone(`${countOf(missing.length, 'missing item')} for ${num(n)} x ${product.name} put on the buying list.`);
+    } catch (err) {
+      setError(serverMessage(err, 'The buying list could not be changed.'));
+    }
+    setSaving(false);
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,7 +212,7 @@ function MakeModal({ product, warehouses, onClose, onDone }: { product: Product 
                     <span className="min-w-0 break-words">{p.name}</span>
                     <span className="whitespace-nowrap text-right tabular-nums">
                       <b>{num(need)}</b> {p.unit}
-                      {!apart && <span className={`block text-xs ${short ? 'font-semibold text-red-700 dark:text-red-300' : soft}`}>{num(p.free || 0)} free</span>}
+                      {!apart && <span className={`block text-xs ${short ? 'font-semibold text-red-700 dark:text-red-300' : soft}`}>{num(p.free || 0)} free{short && `, ${num(Math.round((need - (p.free || 0)) * 10000) / 10000)} missing`}</span>}
                     </span>
                   </li>
                 );
@@ -208,9 +225,10 @@ function MakeModal({ product, warehouses, onClose, onDone }: { product: Product 
             Free stock is enough for {num(product.canMake)}. The rest uses goods set aside for projects or reserved for orders, if there are any.
           </p>
         )}
-        <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-[#2A3042]">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4 dark:border-[#2A3042]">
+          {!apart && missing.length > 0 && <button type="button" disabled={saving} onClick={() => void buy()} className={`${plainBtn} sm:mr-auto`}>Put missing on buying list</button>}
           <button type="button" onClick={onClose} className={plainBtn}>Cancel</button>
-          <button type="submit" disabled={saving} className={mainBtn}>{saving ? 'Saving' : apart ? 'Take apart' : 'Make'}</button>
+          <button type="submit" disabled={saving} className={mainBtn}>{saving ? 'Saving' : apart ? 'Take apart' : 'Made'}</button>
         </div>
       </form>
     </AccessibleModal>

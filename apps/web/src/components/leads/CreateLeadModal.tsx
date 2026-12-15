@@ -14,7 +14,6 @@ import { leadsApi } from '../../services/api';
 import { AccessibleModal } from '../common/AccessibleModal';
 import { FormField } from '../common/FormField';
 import {
-  NameField,
   PhoneField,
   StateCityField,
   ProductField,
@@ -22,6 +21,9 @@ import {
   MoneyField,
   SelectedProductPayload,
 } from '../common/forms';
+import { TypeSelect } from '../common/TypeSelect';
+import { CustomerNameBox } from '../common/CustomerNameBox';
+import { useRemembered } from '../../hooks/useRemembered';
 import {
   validateEmail,
   validateNotes,
@@ -201,6 +203,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
     });
   };
 
+  const remembered = useRemembered(isOpen);
   const handleProductSelect = (payload: SelectedProductPayload) => {
     setForm((prev) => {
       const unitPrice = payload.unitPrice || 0;
@@ -442,12 +445,18 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
 
         {/* 1. Contact Name & Mobile (Shared NameField & PhoneField) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <NameField
+          <CustomerNameBox
             id="lead-customer-name"
             label="Contact Name"
             required
             value={form.customerName}
-            onChange={(val) => setForm((prev) => ({ ...prev, customerName: val }))}
+            people={remembered.customers}
+            onText={(val) => setForm((prev) => ({ ...prev, customerName: val }))}
+            onPick={(c) =>
+              setForm((prev) => ({
+                ...prev, customerName: c.name.slice(0, 60), customerPhone: c.phone || '', customerEmail: c.email || '', companyName: c.company || '', state: c.state || prev.state, city: c.city || (c.state && c.state !== prev.state ? '' : prev.city),
+              }))
+            }
             error={touched.customerName ? errors.customerName : null}
             placeholder="e.g. Rahul Sharma"
             maxLength={60}
@@ -508,26 +517,13 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Product Category
             </label>
-            <select
-              value={form.productCategory}
-              onChange={(e) => setForm((prev) => ({ ...prev, productCategory: e.target.value }))}
-              className="w-full rounded-xl text-xs py-2.5 px-3 bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border border-slate-300 dark:border-[#2A3042] outline-none font-medium cursor-pointer focus:border-crm-blue"
-            >
-              {SKU_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            {form.productCategory === 'Other' && (
-              <input
-                type="text"
-                placeholder="Type custom category..."
-                value={form.customCategory}
-                onChange={(e) => setForm((prev) => ({ ...prev, customCategory: e.target.value }))}
-                className="w-full rounded-xl text-xs px-3.5 py-2 font-medium bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border border-slate-300 dark:border-[#2A3042] outline-none mt-1 animate-fadeIn"
-              />
-            )}
+            <TypeSelect
+              label="Product category" placeholder="Type or pick a category" maxLength={100}
+              className="w-full rounded-xl text-xs py-2.5 px-3 bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border border-slate-300 dark:border-[#2A3042] outline-none font-medium focus:border-crm-blue"
+              options={SKU_CATEGORIES.filter((c) => c !== 'Other').map((c) => ({ value: c, label: c }))}
+              value={form.productCategory === 'Other' ? '' : form.productCategory} onChange={(productCategory) => setForm((prev) => ({ ...prev, productCategory, customCategory: '' }))}
+              text={form.productCategory === 'Other' ? form.customCategory : form.productCategory} onText={(customCategory) => setForm((prev) => ({ ...prev, productCategory: 'Other', customCategory }))}
+            />
           </div>
 
           <ProductField

@@ -21,9 +21,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Lead, LeadStatus, User as UserType } from '../../types';
+import ActivityText from './ActivityText';
 import { leadsApi } from '../../services/api';
 import { askConfirm } from '../common/ConfirmDialog';
 import { formatDistanceToNow, format } from 'date-fns';
+import { TypeSelect } from '../common/TypeSelect';
 import { formatIndianCurrency } from './CompactLeadCard';
 
 export interface LeadDrawerProps {
@@ -496,19 +498,11 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
                 <div>
                   <label className="block text-slate-500 dark:text-slate-400 mb-1 font-medium">Sales Owner</label>
-                  <select
-                    disabled={!isEditing}
-                    value={formData.assignedToId}
-                    onChange={(e) => setFormData({ ...formData, assignedToId: e.target.value })}
+                  <TypeSelect
+                    label="Sales owner" disabled={!isEditing} value={formData.assignedToId || ''} onChange={(assignedToId) => setFormData({ ...formData, assignedToId })} empty="Unassigned"
+                    options={salesReps.map((r) => ({ value: r.id, label: r.name || r.email }))}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
-                  >
-                    <option value="">Unassigned</option>
-                    {salesReps.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name || r.email}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div className="col-span-2">
@@ -544,9 +538,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                         </span>
                       </div>
                       {act.description && (
-                        <p className="text-slate-600 dark:text-slate-400 text-[11px] mt-0.5">
-                          {act.description}
-                        </p>
+                        <ActivityText text={act.description} className="text-slate-600 dark:text-slate-400 text-[11px] mt-0.5" />
                       )}
                     </div>
                   ))}
@@ -656,7 +648,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                           </span>
                         </div>
                         {act.description && (
-                          <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{act.description}</p>
+                          <ActivityText text={act.description} className="text-slate-600 dark:text-slate-300" />
                         )}
                       </div>
                     ))}

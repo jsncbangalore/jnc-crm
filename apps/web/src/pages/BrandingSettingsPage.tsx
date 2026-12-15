@@ -1,12 +1,11 @@
-import { BusinessTypeSection } from '../components/settings/BusinessTypeSection';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useBranding } from '../contexts/BrandingContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useAllowedPages } from '../hooks/useAllowedPages';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Building2, AlertCircle, RefreshCw, ArrowLeft, AlertTriangle, CheckCircle2
+  AlertCircle, RefreshCw, ArrowLeft, AlertTriangle, CheckCircle2
 } from 'lucide-react';
 import { brandingApi, resolveFileUrl } from '../services/api';
 import { FormFeedback } from '../components/common/FormFeedback';
@@ -24,6 +23,21 @@ import StampSignatorySection from '../components/settings/branding/StampSignator
 import TaxProfileSection from '../components/settings/branding/TaxProfileSection';
 import InvoiceSequencesSection from '../components/settings/branding/InvoiceSequencesSection';
 import CompanyBankAccountsSection from '../components/settings/CompanyBankAccountsSection';
+import { BusinessTypeSection } from '../components/settings/BusinessTypeSection';
+import { InventoryModeSection } from '../components/settings/InventoryModeSection';
+import { PageTitle } from '../components/settings/PageTitle';
+import { useUnsaved } from '../hooks/useUnsaved';
+
+/** One form for the whole company, shown as short pages (?tab=). What is typed on one page stays while you look at another. */
+type Part = 'details' | 'logo' | 'numbers' | 'banks' | 'pages';
+const PARTS: Record<Part, [title: string, text: string]> = {
+  details: ['Company details', 'Your name, address, GSTIN and PAN, as printed on invoices and quotations.'],
+  logo: ['Logo and stamp', 'What customers see at the top and the bottom of your documents.'],
+  numbers: ['Invoice numbers', 'How your invoice numbers start, and how advances are used.'],
+  banks: ['Bank accounts', 'Where customers pay you. The account is printed on your invoices.'],
+  pages: ['Pages to show', 'Choose what your company does, and hide the pages you do not need.'],
+};
+const PART_OF: Record<string, Part> = { logo: 'logo', stamp: 'logo', signatoryName: 'logo', signatoryDesignation: 'logo', invoicePrefix: 'numbers', lutBondNo: 'numbers', lutValidity: 'numbers' };
 
 const FIELD_LABELS: Record<string, string> = {
   companyName: 'Company Name',
@@ -44,12 +58,16 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 export default function BrandingSettingsPage() {
-  const { branding, updateBranding, refreshBranding } = useBranding();
+  const { branding, updateBranding } = useBranding();
   const { user } = useAuth();
   const { canCreateEdit } = useAllowedPages();
   const navigate = useNavigate();
 
   const isAdmin = canCreateEdit('branding');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') || 'details';
+  const part: Part = tab in PARTS ? (tab as Part) : 'details';
+  const show = (p: Part) => (part === p ? 'space-y-6' : 'hidden');
 
   // Form State
   const [companyName, setCompanyName] = useState(branding.companyDisplayName || '');
@@ -83,8 +101,6 @@ export default function BrandingSettingsPage() {
   // Signatory
   const [signatoryName, setSignatoryName] = useState('');
   const [signatoryDesignation, setSignatoryDesignation] = useState('');
-  const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
-  const [requireTwoFactor, setRequireTwoFactor] = useState(false);
 
   // Status & Error States
   const [saving, setSaving] = useState(false);
@@ -154,13 +170,14 @@ export default function BrandingSettingsPage() {
       'signatoryName',
       'signatoryDesignation',
     ];
-    for (const f of fieldOrder) {
-      if (errs[f] && inputRefs[f]?.current) {
-        inputRefs[f].current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        inputRefs[f].current?.focus();
-        break;
-      }
-    }
+    const first = fieldOrder.find((f) => errs[f]);
+    if (!first) return;
+    const on = PART_OF[first] || 'details';
+    if (on !== part) setParams(on === 'details' ? {} : { tab: on }, { replace: true });
+    setTimeout(() => {
+      inputRefs[first]?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      inputRefs[first]?.current?.focus();
+    }, 50);
   };
 
   // Helper for dynamic input error classes
@@ -184,34 +201,19 @@ export default function BrandingSettingsPage() {
   };
 
   // Check dirty state to warn before leaving
+  const now: Record<string, string> = {
+    companyName, companyPhone, email, address, city, state, pincode, website, gstin, pan, invoicePrefix, signatoryName, signatoryDesignation, lutBondNo, lutValidity,
+    autoAllocateAdvance: String(autoAllocateAdvance),
+  };
+  const changed = (k: string) => now[k].trim() !== (initialProfileRef.current[k] ?? '');
   const isDirty =
-    initialLoaded &&
-    (companyName !== (initialProfileRef.current.companyName || '') ||
-      companyPhone !== (initialProfileRef.current.companyPhone || '') ||
-      email !== (initialProfileRef.current.email || '') ||
-      address !== (initialProfileRef.current.address || '') ||
-      city !== (initialProfileRef.current.city || '') ||
-      state !== (initialProfileRef.current.state || '') ||
-      pincode !== (initialProfileRef.current.pincode || '') ||
-      website !== (initialProfileRef.current.website || '') ||
-      gstin !== (initialProfileRef.current.gstin || '') ||
-      pan !== (initialProfileRef.current.pan || '') ||
-      invoicePrefix !== (initialProfileRef.current.invoicePrefix || 'INV') ||
-      signatoryName !== (initialProfileRef.current.signatoryName || '') ||
-      signatoryDesignation !== (initialProfileRef.current.signatoryDesignation || '') ||
-      logoPreview !== initialLogo ||
-      stampPreview !== initialStamp);
-
+    initialLoaded && (Object.keys(now).some(changed) || logoPreview !== initialLogo || stampPreview !== initialStamp);
+  useUnsaved(isDirty && !saving, '/settings/branding');
   useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty && !saving) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty, saving]);
+    if (isDirty) return;
+    setErrorMessage(null);
+    setFieldErrors({});
+  }, [isDirty]);
 
   // Load profile from API on mount
   const loadProfile = useCallback(async () => {
@@ -243,11 +245,9 @@ export default function BrandingSettingsPage() {
         }
         setSignatoryName(data.signatoryName || '');
         setSignatoryDesignation(data.signatoryDesignation || '');
-        setSignaturePreview(data.signatureUrl ? resolveFileUrl(data.signatureUrl) : null);
         const resolvedStamp = data.stampUrl ? resolveFileUrl(data.stampUrl) : null;
         setStampPreview(resolvedStamp);
         setInitialStamp(resolvedStamp);
-        if (typeof data.requireTwoFactor === 'boolean') setRequireTwoFactor(data.requireTwoFactor);
 
         initialProfileRef.current = {
           companyName: (data.name || '').trim(),
@@ -263,6 +263,9 @@ export default function BrandingSettingsPage() {
           invoicePrefix: (data.invoicePrefix || 'INV').trim(),
           signatoryName: (data.signatoryName || '').trim(),
           signatoryDesignation: (data.signatoryDesignation || '').trim(),
+          lutBondNo: (data.lutBondNo || '').trim(),
+          lutValidity: (data.lutValidity || '').trim(),
+          autoAllocateAdvance: String(typeof data.autoAllocateAdvance === 'boolean' ? data.autoAllocateAdvance : true),
         };
         setInitialLoaded(true);
       }
@@ -319,7 +322,7 @@ export default function BrandingSettingsPage() {
         setLogoPreview(bustedUrl);
         setInitialLogo(bustedUrl);
       }
-      setSuccessMessage('Document Logo updated successfully! Used on invoices, quotations, and document PDFs.');
+      setSuccessMessage('The logo is saved. It is on your invoices and quotations now.');
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err.message || 'Failed to upload document logo.';
@@ -345,7 +348,7 @@ export default function BrandingSettingsPage() {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
-      setSuccessMessage('Document logo removed. Plain company name text will appear on all documents.');
+      setSuccessMessage('The logo is removed. Your company name is printed instead.');
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
       setFieldErrors((prev) => ({
@@ -394,7 +397,7 @@ export default function BrandingSettingsPage() {
         setStampPreview(bustedUrl);
         setInitialStamp(bustedUrl);
       }
-      setSuccessMessage('Company stamp uploaded successfully! Applied to invoices and signatory signatures.');
+      setSuccessMessage('The stamp is saved.');
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err.message || 'Failed to upload stamp.';
@@ -416,7 +419,7 @@ export default function BrandingSettingsPage() {
       await brandingApi.deleteStamp();
       setStampPreview(null);
       setInitialStamp(null);
-      setSuccessMessage('Company stamp removed.');
+      setSuccessMessage('The stamp is removed.');
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
       setErrorMessage(err?.response?.data?.message || 'Failed to remove company stamp.');
@@ -431,11 +434,15 @@ export default function BrandingSettingsPage() {
   // Submit Handler
   const doSave = async (forceProceed = false) => {
     if (!isAdmin) {
-      setErrorMessage('Security Policy: Only Administrators can update Company Branding.');
+      setErrorMessage('Only administrators can change the company details.');
       return;
     }
 
     const errors: Record<string, string> = {};
+
+    // Only what was changed is checked and sent: an old mistake on another page does not block this save.
+    // State, GSTIN and PAN belong together.
+    const tax = changed('state') || changed('gstin') || changed('pan');
 
     // 1. Company Name validation
     if (!companyName.trim()) {
@@ -444,7 +451,7 @@ export default function BrandingSettingsPage() {
 
     // 2. Website Normalisation & Validation
     let normWebsite = website.trim();
-    if (normWebsite) {
+    if (normWebsite && changed('website')) {
       normWebsite = normalizeHttpsUrl(normWebsite);
       setWebsite(normWebsite);
 
@@ -454,28 +461,28 @@ export default function BrandingSettingsPage() {
     }
 
     // 3. Pincode validation
-    if (pincode.trim()) {
+    if (pincode.trim() && changed('pincode')) {
       if (!/^\d{6}$/.test(pincode.trim())) {
         errors.pincode = 'Pincode must be exactly 6 digits.';
       }
     }
 
     // 4. Email validation
-    if (email.trim()) {
+    if (email.trim() && changed('email')) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         errors.email = 'Please enter a valid billing email address.';
       }
     }
 
     // 5. PAN & GSTIN validation
-    if (pan.trim()) {
+    if (pan.trim() && tax) {
       const panRes = validatePan(pan);
       if (!panRes.valid && panRes.error) {
         errors.pan = panRes.error;
       }
     }
 
-    if (gstin.trim()) {
+    if (gstin.trim() && tax) {
       const gstinRes = validateGstin(gstin, false, pan.trim() || undefined);
       if (!gstinRes.valid && gstinRes.error) {
         errors.gstin = gstinRes.error;
@@ -543,14 +550,16 @@ export default function BrandingSettingsPage() {
       gstin: gstin.trim() || (forceProceed && initialProfileRef.current.gstin ? '' : undefined),
       pan: pan.trim() || (forceProceed && initialProfileRef.current.pan ? '' : undefined),
       invoicePrefix: invoicePrefix.trim() || undefined,
-      lutBondNo: lutBondNo.trim() || undefined,
-      lutValidity: lutValidity.trim() || undefined,
+      lutBondNo: lutBondNo.trim() || (initialProfileRef.current.lutBondNo ? '' : undefined),
+      lutValidity: lutValidity.trim() || (initialProfileRef.current.lutValidity ? '' : undefined),
       autoAllocateAdvance,
-      signatoryName: signatoryName.trim() || undefined,
-      signatoryDesignation: signatoryDesignation.trim() || undefined,
-      signatureUrl: signaturePreview || null,
-      requireTwoFactor,
+      signatoryName: signatoryName.trim() || (initialProfileRef.current.signatoryName ? '' : undefined),
+      signatoryDesignation: signatoryDesignation.trim() || (initialProfileRef.current.signatoryDesignation ? '' : undefined),
     };
+    for (const k of Object.keys(profilePayload)) {
+      if (k === 'name' || (tax && ['state', 'gstin', 'pan'].includes(k))) continue;
+      if (!changed(k === 'phone' ? 'companyPhone' : k)) delete profilePayload[k];
+    }
     if (stampPreview !== initialStamp && !stampPreview) {
       profilePayload.stampUrl = null;
     }
@@ -577,9 +586,12 @@ export default function BrandingSettingsPage() {
         invoicePrefix: invoicePrefix.trim(),
         signatoryName: signatoryName.trim(),
         signatoryDesignation: signatoryDesignation.trim(),
+        lutBondNo: lutBondNo.trim(),
+        lutValidity: lutValidity.trim(),
+        autoAllocateAdvance: String(autoAllocateAdvance),
       };
 
-      setSuccessMessage('Company details and branding updated successfully!');
+      setSuccessMessage('Saved.');
       setTimeout(() => setSuccessMessage(''), 4000);
     } catch (err: any) {
       const data = err?.response?.data;
@@ -693,21 +705,20 @@ export default function BrandingSettingsPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Confirm Clearing Saved Information
+                    Remove these details?
                   </h3>
-                  <p className="text-xs text-slate-500">Data Loss Prevention Check</p>
                 </div>
               </div>
 
               <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
                 <p>
-                  You are about to clear the following saved details from your company profile:
+                  These details were saved before and are empty now:
                 </p>
                 <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 font-semibold text-slate-800 dark:text-slate-200">
                   {clearedFieldNames.join(', ')}
                 </div>
                 <p>
-                  Clearing these fields may affect the validity of future invoices and tax documents. Are you sure you want to proceed?
+                  They will be missing on your next invoices.
                 </p>
               </div>
 
@@ -729,7 +740,7 @@ export default function BrandingSettingsPage() {
                   }}
                   className="btn-primary text-xs px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
                 >
-                  Confirm & Clear Fields
+                  Remove and save
                 </button>
               </div>
             </motion.div>
@@ -737,37 +748,9 @@ export default function BrandingSettingsPage() {
         )}
       </AnimatePresence>
 
-      {/* ─── HEADER ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#2A3042]">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-crm-blue/10 dark:bg-crm-blue/20 text-crm-blue border border-crm-blue/30">
-              <Building2 size={22} />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black text-slate-950 dark:text-white">Company Branding & GST Settings</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Manage your document logo, portal header logo, GST credentials, and banking details.
-              </p>
-            </div>
-          </div>
-        </div>
+      <PageTitle title={PARTS[part][0]} text={PARTS[part][1]} />
 
-        <button
-          type="button"
-          onClick={() => {
-            refreshBranding();
-            loadProfile();
-          }}
-          disabled={loadingProfile}
-          className="btn-secondary text-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-        >
-          <RefreshCw size={13} className={loadingProfile ? 'animate-spin' : ''} />
-          <span>Reload</span>
-        </button>
-      </div>
-
-      <BusinessTypeSection />
+      <div className={show('pages')}><div className="space-y-5"><BusinessTypeSection /><InventoryModeSection /></div></div>
 
       {loadError && (
         <div className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center gap-2">
@@ -777,21 +760,12 @@ export default function BrandingSettingsPage() {
       )}
 
       {loadingProfile ? (
-        <div
-          data-testid="branding-loading-skeleton"
-          className="card space-y-6 animate-pulse py-16 text-center"
-        >
-          <div className="flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
-            <RefreshCw size={26} className="animate-spin text-crm-blue" />
-            <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-              Loading saved company profile and GST details...
-            </span>
-            <p className="text-xs text-slate-400">Fetching latest profile data to prevent accidental overwrites.</p>
-          </div>
+        <div data-testid="branding-loading-skeleton" className={`card py-16 text-center text-sm text-slate-600 dark:text-slate-400 ${part === 'pages' ? 'hidden' : ''}`}>
+          <RefreshCw size={20} className="mx-auto mb-2 animate-spin text-crm-blue" aria-hidden="true" /> Loading your company details...
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-          {/* ─── CARD 0: COMPANY NAME & CONTACT ──────────────────────────────── */}
+          <div className={show('details')}>
           <CompanyIdentitySection
             companyName={companyName}
             setCompanyName={setCompanyName}
@@ -802,42 +776,6 @@ export default function BrandingSettingsPage() {
             companyNameInputRef={companyNameInputRef}
             getInputClass={getInputClass}
           />
-
-          {/* ─── CARD 1: DOCUMENT LOGO ───────────────────────────────────────── */}
-          <DocumentLogoSection
-            logoPreview={logoPreview}
-            setLogoPreview={setLogoPreview}
-            uploadingLogo={uploadingLogo}
-            logoResizeInfo={logoResizeInfo}
-            fieldErrors={fieldErrors}
-            companyName={companyName}
-            address={address}
-            companyPhone={companyPhone}
-            fileInputRef={fileInputRef}
-            handleLogoFileChange={handleLogoFileChange}
-            handleResetToDefaultLogo={handleResetToDefaultLogo}
-          />
-
-          {/* ─── CARD 2: OFFICIAL STAMP & SIGNATORY ──────────────────────────── */}
-          <StampSignatorySection
-            stampPreview={stampPreview}
-            setStampPreview={setStampPreview}
-            uploadingStamp={uploadingStamp}
-            fieldErrors={fieldErrors}
-            setFieldErrors={setFieldErrors}
-            signatoryName={signatoryName}
-            setSignatoryName={setSignatoryName}
-            signatoryDesignation={signatoryDesignation}
-            setSignatoryDesignation={setSignatoryDesignation}
-            stampFileInputRef={stampFileInputRef}
-            signatoryNameInputRef={signatoryNameInputRef}
-            signatoryDesignationInputRef={signatoryDesignationInputRef}
-            handleStampFileChange={handleStampFileChange}
-            handleRemoveStamp={handleRemoveStamp}
-            getInputClass={getInputClass}
-          />
-
-          {/* ─── CARD 3: INVOICING & REGISTERED TAX PROFILE CARD ─────────────── */}
           <TaxProfileSection
             address={address}
             setAddress={setAddress}
@@ -867,8 +805,46 @@ export default function BrandingSettingsPage() {
             panInputRef={panInputRef}
             getInputClass={getInputClass}
           />
+          </div>
 
-          {/* ─── CARD 4: INVOICE SEQUENCES & SETTLEMENT INFO ────────────────── */}
+          <div className={show('logo')}>
+
+          <DocumentLogoSection
+            logoPreview={logoPreview}
+            setLogoPreview={setLogoPreview}
+            uploadingLogo={uploadingLogo}
+            logoResizeInfo={logoResizeInfo}
+            fieldErrors={fieldErrors}
+            companyName={companyName}
+            address={address}
+            companyPhone={companyPhone}
+            fileInputRef={fileInputRef}
+            handleLogoFileChange={handleLogoFileChange}
+            handleResetToDefaultLogo={handleResetToDefaultLogo}
+          />
+
+          <StampSignatorySection
+            stampPreview={stampPreview}
+            setStampPreview={setStampPreview}
+            uploadingStamp={uploadingStamp}
+            fieldErrors={fieldErrors}
+            setFieldErrors={setFieldErrors}
+            signatoryName={signatoryName}
+            setSignatoryName={setSignatoryName}
+            signatoryDesignation={signatoryDesignation}
+            setSignatoryDesignation={setSignatoryDesignation}
+            stampFileInputRef={stampFileInputRef}
+            signatoryNameInputRef={signatoryNameInputRef}
+            signatoryDesignationInputRef={signatoryDesignationInputRef}
+            handleStampFileChange={handleStampFileChange}
+            handleRemoveStamp={handleRemoveStamp}
+            getInputClass={getInputClass}
+          />
+
+
+          </div>
+
+          <div className={show('numbers')}>
           <InvoiceSequencesSection
             invoicePrefix={invoicePrefix}
             setInvoicePrefix={setInvoicePrefix}
@@ -884,13 +860,15 @@ export default function BrandingSettingsPage() {
             getInputClass={getInputClass}
           />
 
-          {/* ─── CARD 5: CANONICAL COMPANY BANK ACCOUNTS ─────────────────────── */}
-          <CompanyBankAccountsSection />
+          </div>
+
+          <div className={show('banks')}><CompanyBankAccountsSection /></div>
 
           {/* ─── ACTION BUTTONS ──────────────────────────────────────────────── */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-[#2A3042]">
+          <div className={`flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-[#2A3042] ${['banks', 'pages'].includes(part) && !isDirty && !errorMessage ? 'hidden' : 'flex'}`}>
             {/* Bottom In-Place Status Feedback */}
             <div className="flex-1">
+              {isDirty && !errorMessage && <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">You have changes not saved.</p>}
               <FormFeedback
                 error={errorMessage}
                 success={successMessage}
@@ -905,18 +883,18 @@ export default function BrandingSettingsPage() {
             <button
               type="submit"
               data-testid="btn-save-branding"
-              disabled={saving}
-              className="btn-primary text-xs px-6 py-2.5 shadow-glow-blue disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              disabled={saving || !isDirty}
+              className="btn-primary text-sm px-6 py-2.5 shadow-glow-blue disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
             >
               {saving ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" />
-                  <span>Saving Changes...</span>
+                  <span>Saving</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 size={14} />
-                  <span>Save All Settings</span>
+                  <span>{isDirty ? 'Save' : 'Saved'}</span>
                 </>
               )}
             </button>

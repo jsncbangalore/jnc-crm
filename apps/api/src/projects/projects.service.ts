@@ -399,6 +399,13 @@ export class ProjectsService {
       });
       const parts = await tx.projectPart.findMany({ where: { projectId: id }, orderBy: { createdAt: 'asc' } });
       if (parts.length) await addPartLines(tx, intoId, parts);
+      // The same product in both: their items were added up, so the number to build is too
+      const built = await tx.projectProduct.findMany({ where: { projectId: intoId } });
+      for (const b of await tx.projectProduct.findMany({ where: { projectId: id } })) {
+        const twin = built.find((t) => t.name.toLowerCase() === b.name.toLowerCase());
+        if (twin) await tx.projectProduct.update({ where: { id: twin.id }, data: { quantity: { increment: b.quantity } } });
+        else await tx.projectProduct.update({ where: { id: b.id }, data: { projectId: intoId } });
+      }
       await this.renameText(tx, from.tenantId, from.name, into.name);
       // Details the kept project does not have yet
       const fill: any = {};

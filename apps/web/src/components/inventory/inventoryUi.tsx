@@ -18,6 +18,7 @@ export interface StockRow {
   isService: boolean;
   taxRate: number;
   unitPrice: number;
+  location?: string | null;
   datasheetUrl: string | null;
   costPrice: number | null;
   avgCost: number | null;

@@ -13,9 +13,10 @@ import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
 import { OrdersModule } from '../orders/orders.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { FlowsModule } from '../flows/flows.module';
 
 @Module({
-  imports: [PrismaModule, AuthModule, AuditModule, OrdersModule, PaymentsModule],
+  imports: [PrismaModule, AuthModule, AuditModule, OrdersModule, PaymentsModule, FlowsModule],
   controllers: [QuotationsController],
   providers: [QuotationsService],
   exports: [QuotationsService],

@@ -27,7 +27,8 @@ import {
   IsValidPhone,
   IsValidEmail,
   IsValidGstin,
-  IsValidProductName,
+  CleanItemText,
+  IsItemText,
   IsValidUnitRate,
   IsValidGstRate,
   IsValidLogo,
@@ -38,15 +39,20 @@ import {
 } from '../../common/validation.transformers';
 
 export class InvoiceLineItemDto {
+  /** The item of the converted document this line takes from */
+  @IsString()
+  @IsOptional()
+  @MaxLength(300)
+  sourceKey?: string;
+
   @IsString()
   @IsOptional()
   skuId?: string;
 
+  @CleanItemText()
   @SanitizeText()
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(150)
-  @IsValidProductName()
+  @IsItemText()
   description: string;
 
   @TrimString()
@@ -124,6 +130,16 @@ export class RecordPaymentNowDto {
 }
 
 export class CreateDirectInvoiceDto {
+  /** The saved document this one is made from */
+  @IsString()
+  @IsOptional()
+  convertFromId?: string;
+
+  /** The person agreed to convert more than is left */
+  @IsBoolean()
+  @IsOptional()
+  convertAgain?: boolean;
+
   /** Take the goods on this document out of stock (a credit note puts them back) */
   @IsBoolean()
   @IsOptional()
@@ -325,6 +341,11 @@ export class CreateDirectInvoiceDto {
 }
 
 export class UpdateInvoiceDto {
+  /** An administrator confirmed that stock may go below zero */
+  @IsOptional()
+  @IsBoolean()
+  allowNegativeStock?: boolean;
+
   /** Empty takes the project off */
   @IsString()
   @IsOptional()

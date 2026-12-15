@@ -237,10 +237,10 @@ export default function CompanyBankAccountsSection() {
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Building2 size={16} className="text-emerald-500" />
-            Company Bank Accounts
+            Your accounts
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Manage company settlement accounts for invoice printing and receipt recording. Account numbers are encrypted at rest.
+            For printing on invoices and for saving payments. Account numbers are stored encrypted.
           </p>
         </div>
 
