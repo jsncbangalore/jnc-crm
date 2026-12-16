@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { validateEmail } from '@crm/shared-validation';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -199,6 +200,11 @@ export default function ForgotPasswordPage() {
 
     if (!email.trim()) {
       setError('Please enter your email address.');
+      return;
+    }
+    // A user ID has no @; with one it must be a whole email address
+    if (email.includes('@') && !validateEmail(email).valid) {
+      setError('This email address is not complete. Example: name@company.com');
       return;
     }
 

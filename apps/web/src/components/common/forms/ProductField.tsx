@@ -87,8 +87,10 @@ export const ProductField: React.FC<ProductFieldProps> = ({
   // Sync external value with selection mode
   useEffect(() => {
     if (!value) {
-      if (!isOther) {
+      // Text is still here but the form is empty: the form was emptied, so this box is too. (Cleared by hand, the text is gone already.)
+      if (customName) {
         setCustomName('');
+        setIsOther(false);
       }
       return;
     }

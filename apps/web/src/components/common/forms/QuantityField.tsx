@@ -38,7 +38,7 @@ export const QuantityField: React.FC<QuantityFieldProps> = ({
   onBlur,
   allowDecimals = false,
   min = 1,
-  max = 999999,
+  max = 100000, // the most the server takes
   step = 1,
   unit,
   disabled = false,

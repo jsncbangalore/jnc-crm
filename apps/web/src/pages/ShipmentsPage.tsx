@@ -302,7 +302,7 @@ export default function ShipmentsPage() {
     try {
       setLoading(true);
       const params: Record<string, any> = { limit: 100 };
-      if (search) params.search = search;
+      if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
       const { data } = await ordersApi.listShipments(params);
       setShipments(data.items || []);

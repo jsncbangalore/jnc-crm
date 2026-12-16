@@ -161,6 +161,8 @@ export function formatAuthUser(user: any, effectivePages?: string[], homePage?: 
   return formatted;
 }
 
+const SHORT_SESSION = '.s';
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -4615,7 +4617,7 @@ export class AuthService {
         const isTrusted = await this.verifyTrustedDevice(resolvedUser.id, trustedDeviceToken);
         if (!isTrusted) {
           // Device is not trusted: issue LoginTicket and require 2FA verification
-          const loginTicket = await this.createLoginTicket(resolvedUser.id);
+          const loginTicket = await this.createLoginTicket(resolvedUser.id, keepSignedIn);
           const chosenMethod = freshUser.twoFactor.method || 'totp';
           let methods: string[] = [];
           if (chosenMethod === 'email') {
@@ -5055,8 +5057,9 @@ export class AuthService {
     return true;
   }
 
-  async createLoginTicket(userId: string): Promise<string> {
-    const jti = crypto.randomUUID();
+  async createLoginTicket(userId: string, keepSignedIn = true): Promise<string> {
+    // The choice "keep me signed in" travels with the ticket to the second step
+    const jti = crypto.randomUUID() + (keepSignedIn ? '' : SHORT_SESSION);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
     await this.prisma.loginTicket.create({
       data: {
@@ -5390,7 +5393,7 @@ export class AuthService {
       user,
       clientIp,
       undefined,
-      true, // same length as the 7 day cookie; the platform portal stays at 8 hours
+      !dto.loginTicket.endsWith(SHORT_SESSION), // the platform portal stays at 8 hours
       userAgent,
       portal,
       true, // bypass2Fa

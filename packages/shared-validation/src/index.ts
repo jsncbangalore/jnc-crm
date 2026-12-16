@@ -28,10 +28,11 @@ export const sanitizeText = (val: string): string => {
 
 // 2. Person & Company Name Rules
 // Required, trim, 2-100 chars, letters of any language, digits, space, and . , & - ' ( ) / # only, at least one letter
-export const NAME_REGEX = /^[\p{L}\p{M}\p{N}\s.,&\-'()\/#]+$/u;
-export const COMPANY_NAME_REGEX = /^[\p{L}\p{M}\p{N}\s.,&\-'()\/#]+$/u;
+// \u200C and \u200D join letters inside Kannada, Hindi and other Indian words
+export const NAME_REGEX = /^[\p{L}\p{M}\u200C\u200D\p{N}\s.,&\-'()\/#]+$/u;
+export const COMPANY_NAME_REGEX = /^[\p{L}\p{M}\u200C\u200D\p{N}\s.,&\-'()\/#]+$/u;
 export const HAS_LETTER_REGEX = /[\p{L}\p{M}]/u;
-export const TEXT_ONLY_NAME_REGEX = /^[\p{L}\p{M}\s.,&\-'()\/]+$/u;
+export const TEXT_ONLY_NAME_REGEX = /^[\p{L}\p{M}\u200C\u200D\s.,&\-'()\/]+$/u;
 
 // Filter text-only inputs (strips digits and disallowed symbols)
 export const filterTextOnly = (val: string): string => {
@@ -79,11 +80,11 @@ export const validateTextOnlyName = (raw: string): { valid: boolean; error?: str
 };
 
 // NameField validation: letters AND combining marks of all scripts (\p{L}\p{M}), spaces, dot, hyphen, apostrophe; max 60 characters with counter; trims; plain message "Use letters only".
-export const NAME_FIELD_REGEX = /^[\p{L}\p{M}\s.\-']+$/u;
+export const NAME_FIELD_REGEX = /^[\p{L}\p{M}\u200C\u200D\s.\-']+$/u;
 
 export const filterNameInput = (val: string, max = 60): string => {
   if (typeof val !== 'string') return '';
-  const filtered = val.replace(/[^\p{L}\p{M}\s.\-']/gu, '');
+  const filtered = val.replace(/[^\p{L}\p{M}\u200C\u200D\s.\-']/gu, '');
   return max > 0 ? filtered.slice(0, max) : filtered;
 };
 

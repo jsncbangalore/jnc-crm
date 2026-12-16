@@ -41,7 +41,6 @@ import {
   cleanIfsc,
   cleanSku,
   cleanUpi,
-  cleanPhoneInput,
   cleanAmountInput,
   isPlaceholderCustomerName,
 } from './shared-validation';
@@ -107,20 +106,23 @@ export function CleanUpi() {
 }
 
 /**
- * Transform decorator: cleans Phone (strips spaces, dashes, +91 and leading 0, max 10).
+ * A phone number as it is kept: 10 digits for India, with the first 0 only for a landline that needs it (044...), and
+ * +code for another country. Nothing is cut off: a number with a digit too many comes back as it was, so it is refused.
  */
+export function cleanPhoneNumber(value: string): string {
+  const text = value.trim();
+  const digits = text.replace(/\D/g, '');
+  if (/[a-z]/i.test(text)) return text;
+  if (/^\+(?!91)/.test(text)) return digits ? `+${digits}` : text;
+  const local = /^\+91/.test(text) || (digits.length === 12 && digits.startsWith('91')) ? digits.slice(2) : digits;
+  const rest = local.replace(/^0+/, '');
+  if (rest.length > 10) return text;
+  return local.startsWith('0') && rest.length >= 8 && /^[1-5]/.test(rest) ? `0${rest}` : rest;
+}
+
+/** Transform decorator for cleanPhoneNumber */
 export function CleanPhone() {
-  return Transform(({ value }) => {
-    if (typeof value === 'string') {
-      // Typing rules cut a number to 10 digits. Here nothing is cut: a number with a digit too many is refused, not saved wrong
-      const text = value.trim();
-      const digits = text.replace(/\D/g, '');
-      if (/^\+(?!91)/.test(text)) return digits ? `+${digits}` : value; // another country
-      const local = digits.replace(/^(?:91(?=\d{10}$)|0+)/, '');
-      return local.length > 10 || /[a-z]/i.test(text) ? text : cleanPhoneInput(value);
-    }
-    return value;
-  });
+  return Transform(({ value }) => (typeof value === 'string' ? cleanPhoneNumber(value) : value));
 }
 
 /**

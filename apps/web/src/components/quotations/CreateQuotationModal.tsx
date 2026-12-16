@@ -503,6 +503,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
               }
             }}
             onBlur={() => {
+              if (!customerName.trim()) return; // named when it is saved; a red line now would move the button someone is clicking
               setTouched((prev) => ({ ...prev, customerName: true }));
               const res = validatePersonOrCompanyName(customerName);
               setErrors((prev) => ({ ...prev, customerName: res.valid ? '' : res.error || '' }));
@@ -627,7 +628,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                       value={line.quantity}
                       onChange={(q) => handleLineQtyChange(idx, q)}
                       min={1}
-                      max={999999}
+                      max={100000}
                     />
                   </div>
 

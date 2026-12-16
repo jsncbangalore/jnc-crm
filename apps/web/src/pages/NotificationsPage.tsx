@@ -63,7 +63,7 @@ export default function NotificationsPage() {
       setLoading(true);
       const params: Record<string, any> = {};
       if (channelFilter !== 'all') params.channel = channelFilter;
-      if (search) params.search = search;
+      if (search.trim()) params.search = search.trim();
       const { data } = await notificationsApi.list(params);
       setNotifications(data.items || []);
     } catch (err) {

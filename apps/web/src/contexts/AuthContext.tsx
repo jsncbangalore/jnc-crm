@@ -88,6 +88,7 @@ interface AuthContextType {
     identifier: string,
     password: string,
     companyCode?: string,
+    keepSignedIn?: boolean,
   ) => Promise<LoginResult>;
   /** Complete multi-company login after user picks a company */
   selectCompany: (selectionToken: string, companyCode: string) => Promise<LoginResult>;
@@ -826,8 +827,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     identifier: string,
     password: string,
     companyCode?: string,
+    keepSignedIn = true,
   ): Promise<LoginResult> => {
-    const { data } = await authApi.login(identifier, password, companyCode, true);
+    const { data } = await authApi.login(identifier, password, companyCode, keepSignedIn);
 
     if (data.requiresCompanySelection) {
       return {

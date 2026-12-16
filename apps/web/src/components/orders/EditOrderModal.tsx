@@ -439,7 +439,7 @@ export default function EditOrderModal({
                           Quantity *
                         </label>
                         <NumberBox
-                          whole min={1} fallback={1} max={999999}
+                          whole min={1} fallback={1} max={100000}
                           required
                           className="input text-xs font-mono text-center font-bold text-slate-950 dark:text-white"
                           value={line.quantity}

@@ -402,6 +402,7 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
           trimmedIdentifier,
           password,
           companyCode.trim() || undefined,
+          keepSignedIn,
         );
       }
 

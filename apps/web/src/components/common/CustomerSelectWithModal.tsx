@@ -384,7 +384,7 @@ function CreateCustomerModal({
     if (!nameRes.valid) newErrors.name = nameRes.error!;
 
     if (phone.trim()) {
-      const phoneRes = validatePhone(phone, 'landline');
+      const phoneRes = validatePhone(phone.replace(/^\+91/, ''), 'landline');
       if (!phoneRes.valid) {
         newErrors.phone = phoneRes.error || 'Enter a valid phone number (6 to 12 digits).';
       }
@@ -547,11 +547,10 @@ function CreateCustomerModal({
             <PhoneField
               id="cust-phone-field"
               label="Phone Number"
-              phoneType="landline"
+              phoneType="mobile"
               value={phone}
               onChange={(e164) => setPhone(e164)}
               error={errors.phone}
-              placeholder="Landline or mobile (6 to 12 digits)"
             />
           </div>
 

@@ -76,6 +76,7 @@ import {
   SESSION_ACTIVE_COOKIE_NAME,
   TRUSTED_DEVICE_COOKIE_NAME,
   getRefreshCookieOptions,
+  staysSignedIn,
   getClearRefreshCookieOptions,
   getSessionIndicatorCookieOptions,
   getClearSessionIndicatorCookieOptions,
@@ -152,8 +153,8 @@ export class AuthController {
     const result: any = await this.authService.selectCompany(dto, ip, userAgent, trustedDeviceToken);
 
     if (result && result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, true, req));
-      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(true, req));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
+      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));
       return result;
     }
     return result;
@@ -174,8 +175,8 @@ export class AuthController {
     const result: any = await this.authService.verifyTwoFactor(dto, ip, userAgent);
 
     if (result && result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, true, req));
-      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(true, req));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
+      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));
     }
     if (result && result.trustedDeviceCookie) {
       res.cookie(
@@ -371,8 +372,8 @@ export class AuthController {
       const result = await this.authService.refreshToken(rawRefreshToken, ip, userAgent, expectedUserId);
 
       if (result && result.refreshToken) {
-        res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, true, req));
-        res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(true, req));
+        res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
+        res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));
       }
       this.logger.log('[AUTH] POST /auth/refresh - status: 200, code: REFRESH_SUCCESS');
       return result;
@@ -573,8 +574,8 @@ export class AuthController {
     );
 
     if (result && result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, true, req));
-      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(true, req));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
+      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));
       const { refreshToken, ...rest } = result;
       return rest;
     }
@@ -797,8 +798,8 @@ export class AuthController {
     );
 
     if (result && result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, true, req));
-      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(true, req));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
+      res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));
     }
     if (result && result.trustedDeviceCookie) {
       res.cookie(

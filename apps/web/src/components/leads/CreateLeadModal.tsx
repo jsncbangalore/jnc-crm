@@ -238,9 +238,9 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
       nextErrors.customerName = 'Contact name is required (at least 2 letters).';
     }
 
-    // Phone validation only runs when the phone value was changed from initial value
+    // An old number of an existing lead is left alone; a new lead always needs one
     const isPhoneChanged = form.customerPhone.trim() !== (initialPhone || '').trim();
-    if (isPhoneChanged) {
+    if (isPhoneChanged || !leadToEdit) {
       const cleanPhone = form.customerPhone.replace(/\D/g, '');
       if (!cleanPhone || cleanPhone.length < 10) {
         nextErrors.customerPhone = 'Enter a 10-digit mobile number.';
@@ -366,6 +366,16 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
           message: data?.message || 'A lead with this contact already exists. Open it or save anyway.',
           existingLeadId: data?.existingLeadId,
         });
+      } else if (Array.isArray(data?.fieldErrors) && data.fieldErrors.length) {
+        // The server names each wrong box
+        const named: Record<string, string> = {};
+        for (const { field, message } of data.fieldErrors) {
+          const text = toPlainText(message);
+          if (['customerName', 'customerPhone', 'customerEmail', 'queryMessage', 'productName'].includes(field)) named[field] = text;
+          else named.form = [named.form, text].filter(Boolean).join('. ');
+        }
+        setErrors((prev) => ({ ...prev, ...named }));
+        setTouched((prev) => ({ ...prev, customerName: true, customerPhone: true, customerEmail: true, queryMessage: true }));
       } else if (Array.isArray(data?.message)) {
         const mappedErrors: Record<string, string> = {};
         const unmapped: string[] = [];
@@ -449,7 +459,8 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
             required
             value={form.customerName}
             people={remembered.customers}
-            onText={(val) => setForm((prev) => ({ ...prev, customerName: filterNameInput(val, 60) }))}
+            clean={(val) => filterNameInput(val, 60)}
+            onText={(customerName) => setForm((prev) => ({ ...prev, customerName }))}
             onPick={(c) =>
               setForm((prev) => ({
                 ...prev, customerName: c.name.slice(0, 60), customerPhone: c.phone || '', customerEmail: c.email || '', companyName: c.company || '', state: c.state || prev.state, city: c.city || (c.state && c.state !== prev.state ? '' : prev.city),
@@ -549,7 +560,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
               unit={form.unit}
               onChange={handleQuantityChange}
               min={1}
-              max={999999}
+              max={100000}
             />
           </div>
 

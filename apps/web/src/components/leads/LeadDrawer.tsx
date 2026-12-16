@@ -130,10 +130,12 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
   // The board knows only the newest lines of a lead: the window loads its whole history, with names
   const [history, setHistory] = useState<LeadActivity[]>(lead?.activities || []);
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     let here = true;
     setHistory(lead?.activities || []);
-    if (lead) leadsApi.get(lead.id).then((res) => here && setHistory(res.data.activities || [])).catch(() => undefined);
+    setLoadFailed(false);
+    if (lead) leadsApi.get(lead.id).then((res) => here && setHistory(res.data.activities || [])).catch(() => here && setLoadFailed(true));
     return () => {
       here = false;
     };
@@ -211,7 +213,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Lead details for ${lead.customerName}`}
-      onClick={onClose}
+      onClick={(e) => e.detail < 2 && onClose()} // the second click of a double click on a card is not meant for the background
     >
       <div
         className="w-full max-w-xl h-full bg-white dark:bg-[#181B26] border-l border-slate-200 dark:border-[#2A3042] flex flex-col shadow-2xl overflow-hidden animate-in slide-in-from-right duration-200"
@@ -282,8 +284,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
         </div>
 
         {/* ─── QUICK ACTIONS BAR ──────────────────────────────────────────── */}
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#141722] flex items-center justify-between gap-2 overflow-x-auto shrink-0 text-xs">
-          <div className="flex items-center gap-1.5">
+        <div className="px-4 py-2 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#141722] flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             {hasPhone && (
               <a
                 href={`tel:${cleanPhone}`}
@@ -315,7 +317,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {hasQuotationAccess && onCreateQuote && (
               <button
                 type="button"
@@ -376,6 +378,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               </button>
             </div>
           )}
+
+          {loadFailed && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">The newest details could not be loaded. You see what was on the board. Close this window and open it again.</p>}
 
           {/* TAB 1: DETAILS */}
           {activeTab === 'details' && lastMove && (

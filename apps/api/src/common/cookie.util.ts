@@ -93,6 +93,18 @@ export function getCookieDomain(): string | undefined {
 }
 
 /**
+ * "Keep me signed in" as it was chosen at sign-in: the token itself carries it. Without it the cookie ends with the browser.
+ * The token was made by this server a moment ago, so it is only read here, not checked.
+ */
+export function staysSignedIn(refreshToken: string): boolean {
+  try {
+    return JSON.parse(Buffer.from(refreshToken.split('.')[1], 'base64url').toString('utf8')).keepSignedIn === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Returns cookie options for refresh tokens:
  * - Domain: configured COOKIE_DOMAIN if set, host-only otherwise
  * - HttpOnly: true

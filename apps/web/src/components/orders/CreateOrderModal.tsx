@@ -138,6 +138,9 @@ export default function CreateOrderModal({
     });
   };
 
+  /** What was wrong in a row is checked again when the order is saved */
+  const clearRow = (index: number) => setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`line_${index}_`))));
+
   const handleLineChange = (index: number, field: keyof OrderLineItem, val: string) => {
     let cleanVal = val;
     if (field === 'quantity') cleanVal = filterIntegerInput(val) || '1';
@@ -149,13 +152,7 @@ export default function CreateOrderModal({
       return copy;
     });
 
-    if (errors[`line_${index}_${field}`]) {
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next[`line_${index}_${field}`];
-        return next;
-      });
-    }
+    clearRow(index);
   };
 
   const addLine = () => {
@@ -165,6 +162,7 @@ export default function CreateOrderModal({
   const removeLine = (index: number) => {
     if (lines.length <= 1) return;
     setLines((prev) => prev.filter((_, i) => i !== index));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith('line_')))); // the rows below move up
   };
 
   const validateAll = (): boolean => {
@@ -190,15 +188,19 @@ export default function CreateOrderModal({
 
       const rRes = validateUnitRate(l.unitPrice);
       if (!rRes.valid) nextErrors[`line_${idx}_rate`] = rRes.error || 'Invalid rate (no leading zeros)';
+      else if (!(parseFloat(l.unitPrice) > 0)) nextErrors[`line_${idx}_rate`] = 'Enter a rate above 0.';
     });
 
     setErrors(nextErrors);
     setTouched({ customerName: true, customerPhone: true, customerEmail: true });
 
     if (Object.keys(nextErrors).length > 0) {
-      const firstField = Object.keys(nextErrors)[0];
-      const el = document.getElementById(firstField);
-      el?.focus();
+      const boxes: Record<string, string> = { customerName: 'orderCustomerName', customerPhone: 'orderCustomerPhone', customerEmail: 'orderCustomerEmail' };
+      const first = Object.keys(nextErrors)[0];
+      const row = first.match(/^line_(\d+)_/)?.[1];
+      const el = document.getElementById(row ? `order-line-${row}` : boxes[first] || first);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (!row) el?.focus({ preventScroll: true });
       return false;
     }
     return true;
@@ -271,14 +273,6 @@ export default function CreateOrderModal({
     }
   };
 
-  const isFormValid =
-    !errors.customerName &&
-    !errors.customerPhone &&
-    customerName.trim().length >= 2 &&
-    customerPhone.trim().length >= 10 &&
-    lines.length > 0 &&
-    lines.every((l) => l.name.trim().length >= 2 && parseFloat(l.unitPrice) > 0);
-
   return (
     <AccessibleModal
       isOpen={isOpen}
@@ -339,6 +333,7 @@ export default function CreateOrderModal({
               }
             }}
             onBlur={() => {
+              if (!customerName.trim()) return; // an empty box is named when the order is saved; a red line now would move the button someone is clicking
               setTouched((prev) => ({ ...prev, customerName: true }));
               const res = validatePersonOrCompanyName(customerName.trim());
               setErrors((prev) => ({ ...prev, customerName: res.valid ? '' : res.error || '' }));
@@ -361,6 +356,7 @@ export default function CreateOrderModal({
               }
             }}
             onBlur={() => {
+              if (!customerPhone.replace(/^\+91/, '').trim()) return;
               setTouched((prev) => ({ ...prev, customerPhone: true }));
               const res = validatePhone(customerPhone.trim());
               setErrors((prev) => ({ ...prev, customerPhone: res.valid ? '' : res.error || '' }));
@@ -423,6 +419,7 @@ export default function CreateOrderModal({
             {lines.map((line, idx) => (
               <div
                 key={idx}
+                id={`order-line-${idx}`}
                 className="flex flex-col sm:flex-row sm:items-start gap-2 bg-slate-50 dark:bg-[#141722] p-2.5 rounded-xl border border-slate-200 dark:border-[#2A3042]"
               >
                 <div className="flex-1 min-w-0">
@@ -437,12 +434,11 @@ export default function CreateOrderModal({
                         unitPrice: payload.unitPrice !== undefined ? String(payload.unitPrice) : next[idx].unitPrice,
                       };
                       setLines(next);
+                      clearRow(idx);
                     }}
                     placeholder="Pick catalog SKU or type custom item..."
                   />
-                  {errors[`line_${idx}_name`] && (
-                    <p className="text-[10px] text-red-500 mt-0.5">{errors[`line_${idx}_name`]}</p>
-                  )}
+                  {(['name', 'qty', 'rate'] as const).map((k) => errors[`line_${idx}_${k}`] && <p key={k} role="alert" className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">{errors[`line_${idx}_${k}`]}</p>)}
                 </div>
 
                 <div className="flex items-start gap-2">
@@ -526,7 +522,7 @@ export default function CreateOrderModal({
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
-              disabled={submitting || !isFormValid}
+              disabled={submitting}
               onClick={(e) => handleSubmit(e, 'add_another')}
               className="flex-1 sm:flex-initial btn bg-slate-100 hover:bg-slate-200 dark:bg-[#1E2230] dark:hover:bg-[#252B3C] border border-slate-300 dark:border-[#2A3042] text-slate-800 dark:text-slate-200 text-xs font-semibold px-3 py-2 disabled:opacity-50"
             >
@@ -534,7 +530,7 @@ export default function CreateOrderModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !isFormValid}
+              disabled={submitting}
               className="flex-1 sm:flex-initial btn bg-crm-blue hover:bg-crm-blue-hover text-white text-xs font-bold px-4 py-2 shadow-sm disabled:opacity-50"
             >
               {submitting ? 'Creating...' : 'Create Order'}

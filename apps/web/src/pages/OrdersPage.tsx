@@ -205,7 +205,7 @@ export default function OrdersPage() {
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const { data } = await ordersApi.list({ search, status: statusFilter, limit: 100 });
+      const { data } = await ordersApi.list({ search: search.trim(), status: statusFilter, limit: 100 });
       setOrders(data.items || []);
       setError(null);
     } catch (err: any) {

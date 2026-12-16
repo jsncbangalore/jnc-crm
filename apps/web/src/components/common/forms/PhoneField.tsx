@@ -361,7 +361,8 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
             onBlur={handleBlurEvent}
             disabled={disabled}
             placeholder={
-              placeholder ||
+              // The page's own hint is about its first type; after switching to landline it would be wrong
+              (currentPhoneType === initialPhoneType && placeholder) ||
               (selectedCountry === '+91'
                 ? currentPhoneType === 'landline'
                   ? 'STD code + number (6 to 12 digits, e.g. 0802345678)'

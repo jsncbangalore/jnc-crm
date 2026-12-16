@@ -80,7 +80,7 @@ export default function QuotationsPage() {
     try {
       setLoading(true);
       const params: Record<string, any> = { limit: 100 };
-      if (search) params.search = search;
+      if (search.trim()) params.search = search.trim();
       if (statusFilter !== 'all') params.status = statusFilter;
       const { data } = await quotationsApi.list(params);
       setQuotations(data.items || []);

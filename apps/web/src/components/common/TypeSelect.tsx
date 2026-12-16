@@ -19,6 +19,10 @@ interface Props {
   /** own words: what is shown while nothing from the list is chosen */
   text?: string;
   onText?: (text: string) => void;
+  /** Takes out what does not belong here, so the box always shows what is kept */
+  clean?: (text: string) => string;
+  /** Only a row that is clicked counts, not the same words typed by hand: two people can have one name */
+  clickOnly?: boolean;
   placeholder?: string;
   /** a first line that empties the choice, for example "Not set" */
   empty?: string;
@@ -35,7 +39,7 @@ interface Props {
 
 const MAX_SHOWN = 100;
 
-export function TypeSelect({ options, value, onChange, text = '', onText, placeholder, empty, id, label, className = 'input w-full text-sm', boxClassName = '', disabled, required, maxLength, tight }: Props) {
+export function TypeSelect({ options, value, onChange, text = '', onText, clean = (t) => t, clickOnly, placeholder, empty, id, label, className = 'input w-full text-sm', boxClassName = '', disabled, required, maxLength, tight }: Props) {
   const own = useId();
   const listId = `${id || own}-list`;
   const input = useRef<HTMLInputElement>(null);
@@ -87,7 +91,7 @@ export function TypeSelect({ options, value, onChange, text = '', onText, placeh
     close();
   };
   const leave = () => {
-    if (typed !== null) {
+    if (typed !== null && !clickOnly) {
       const same = options.filter((o) => o.label.toLowerCase() === typed.trim().toLowerCase());
       const exact = same.length === 1 ? same[0] : undefined; // two with one name: the person has to choose
       if (exact) {
@@ -122,10 +126,11 @@ export function TypeSelect({ options, value, onChange, text = '', onText, placeh
         onFocus={(e) => e.currentTarget.select()}
         onClick={() => setOpen(true)}
         onChange={(e) => {
-          setTyped(e.target.value);
+          const next = clean(e.target.value);
+          setTyped(next);
           setOpen(true);
           setAt(-1);
-          onText?.(e.target.value);
+          onText?.(next);
         }}
         onKeyDown={onKey}
         onBlur={leave}
