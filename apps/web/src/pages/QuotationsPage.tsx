@@ -1,3 +1,4 @@
+import { useCreated } from '../contexts/QuickCreateContext';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -74,6 +75,7 @@ export default function QuotationsPage() {
     message: '',
   });
 
+  useCreated(['quotation'], () => void fetchQuotations());
   const fetchQuotations = async () => {
     try {
       setLoading(true);

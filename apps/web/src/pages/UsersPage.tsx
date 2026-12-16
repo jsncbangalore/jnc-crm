@@ -4,8 +4,8 @@ import { useSearchParams, NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, UserPlus, Search, RefreshCw, KeyRound, ShieldAlert,
-  CheckCircle2, X, Lock, Mail, Phone, Building2, MapPin, Copy,
-  Check, UserCheck, UserX, Edit3, Shield, ShieldCheck, AlertTriangle, Trash2, Clock,
+  CheckCircle2, X, Lock, Mail, Phone, Building2, MapPin,
+  UserCheck, UserX, Edit3, Shield, ShieldCheck, AlertTriangle, Trash2, Clock,
   Upload, Download, FileSpreadsheet, FileText, Unlock, LogOut,
   ChevronRight, Eye, Plus, Sparkles, MoreVertical
 } from 'lucide-react';
@@ -17,33 +17,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { format } from 'date-fns';
 import { NameField, PhoneField } from '../components/common/forms';
 import TeamsTab from './TeamsTab';
-import { getProductName } from '../config/brand';
+import { NewUserModal } from '../components/users/NewUserModal';
+import { NewPasswordModal } from '../components/users/NewPasswordModal';
+import { useCreated } from '../contexts/QuickCreateContext';
 import { ROLE_RANKS, ROLE_LABELS, ROLE_DESCRIPTIONS, ALL_ROLE_KEYS, getAllowedAssignableRoles, isPlatformOwner } from '../utils/roles';
 import {
   COMPANY_PAGE_REGISTRY,
   getLegacyPagesForRole,
 } from '../config/page-registry';
 import { getDefaultHomePageForRole, isTenantAdminRole, isAdminOrSubAdminRole } from '../config/roles-permissions';
-
-const ROLE_CODE_MAP: Record<string, string> = {
-  platform_super_admin: 'PSA',
-  platform_admin: 'PSA',
-  tenant_admin: 'ADM',
-  administrator: 'ADM',
-  admin: 'ADM',
-  sub_administrator: 'SUB',
-  sub_admin: 'SUB',
-  project_manager: 'PM',
-  developer_lead: 'LEAD',
-  store_inventory_manager: 'STM',
-  store_manager: 'STM',
-  finance_specialist: 'FIN',
-  finance: 'FIN',
-  accountant: 'ACC',
-  sales_representative: 'EMP',
-  employee: 'EMP',
-  developer: 'DEV',
-};
 
 interface UserRowActionsMenuProps {
   u: any;
@@ -280,39 +262,8 @@ export default function UsersPage() {
 
   // Create User Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const defaultInitialRole = (assignableRoles[0] || 'sales_representative') as Role;
-  const defaultInitialPages = getLegacyPagesForRole(defaultInitialRole);
-  const defaultInitialHome = getDefaultHomePageForRole(defaultInitialRole);
-  const [createPages, setCreatePages] = useState<string[]>(defaultInitialPages);
-  const [createHomePage, setCreateHomePage] = useState<string>(
-    defaultInitialPages.includes(defaultInitialHome) ? defaultInitialHome : (defaultInitialPages.find(p => p !== 'notifications') || defaultInitialPages[0] || '')
-  );
-  const [createForm, setCreateForm] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    role: defaultInitialRole,
-    teamId: '',
-    warehouseId: '',
-  });
-
-  const handleOpenCreateModal = () => {
-    const role = (assignableRoles[0] || 'sales_representative') as Role;
-    const pages = getLegacyPagesForRole(role);
-    const home = getDefaultHomePageForRole(role);
-    setCreateForm({
-      name: '',
-      email: '',
-      phone: '',
-      role,
-      teamId: '',
-      warehouseId: '',
-    });
-    setCreatePages(pages);
-    setCreateHomePage(pages.includes(home) ? home : (pages.find(p => p !== 'notifications') || pages[0] || ''));
-    setShowCreateModal(true);
-  };
+  const handleOpenCreateModal = () => setShowCreateModal(true);
+  useCreated(['user'], () => void fetchUsers());
 
   // Credential Fallback Display Modal State
   const [createdCredentialModal, setCreatedCredentialModal] = useState<{
@@ -320,7 +271,6 @@ export default function UsersPage() {
     tempPassword: string;
     message: string;
   } | null>(null);
-  const [copied, setCopied] = useState(false);
 
   // Edit User Modal State
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -563,53 +513,6 @@ export default function UsersPage() {
       </div>
     );
   }
-
-  // Handle Create User Submit
-  const executeCreateUser = async () => {
-    setCreating(true);
-    try {
-      const rolePages = getLegacyPagesForRole(createForm.role);
-      const { data } = await usersApi.create({
-        ...createForm,
-        pages: rolePages,
-        homePage: createHomePage,
-      });
-      setShowCreateModal(false);
-      setCreatedCredentialModal({
-        user: data.user,
-        tempPassword: data.tempPassword,
-        message: data.message,
-      });
-      const defaultRole = (assignableRoles[0] || 'sales_representative') as Role;
-      const defPages = getLegacyPagesForRole(defaultRole);
-      const defHome = getDefaultHomePageForRole(defaultRole);
-      setCreateForm({
-        name: '',
-        email: '',
-        phone: '',
-        role: defaultRole,
-        teamId: '',
-        warehouseId: 'WH-MAIN',
-      });
-      setCreatePages(defPages);
-      setCreateHomePage(defPages.includes(defHome) ? defHome : (defPages.find(p => p !== 'notifications') || defPages[0] || ''));
-      await fetchUsers();
-    } catch (err: any) {
-      setAlertDialog({
-        isOpen: true,
-        title: 'User Creation Failed',
-        message: err?.response?.data?.message || err.message || 'Unable to create user',
-        variant: 'error',
-      });
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await executeCreateUser();
-  };
 
   const handleOpenEditModal = async (u: User) => {
     setEditingUser(u);
@@ -1050,16 +953,6 @@ export default function UsersPage() {
         }
       },
     });
-  };
-
-  // Copy credentials helper
-  const handleCopyCredentials = () => {
-    if (!createdCredentialModal) return;
-    const portalUrl = `${window.location.origin}/login`;
-    const text = `${getProductName()} Login Credentials:\nPortal: ${portalUrl}\nEmployee Code: ${createdCredentialModal.user.employeeCode}\nTemporary Password: ${createdCredentialModal.tempPassword}\nNote: Please change your password on first login.`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
   };
 
   if (error && users.length === 0) {
@@ -1539,301 +1432,8 @@ export default function UsersPage() {
         </>
       )}
 
-      {/* ─── MODAL: Create New User Form ──────────────────────────────────── */}
-      <AnimatePresence>
-        {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 16 }}
-              className="bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl w-full max-w-2xl max-h-[90vh] shadow-2xl overflow-y-auto my-auto"
-            >
-              <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230] sticky top-0 z-10">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <UserPlus size={18} className="text-crm-blue" /> Create New CRM User
-                </h2>
-                <button aria-label="Close" type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateSubmit} className="p-6 space-y-4">
-                <NameField
-                  label="Full Name"
-                  required
-                  placeholder="Enter full name"
-                  value={createForm.name}
-                  onChange={(val) => setCreateForm({ ...createForm, name: val })}
-                  maxLength={60}
-                />
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">Official Email Address *</label>
-                    <input
-                      type="email"
-                      className="input text-xs"
-                      placeholder="user@company.com"
-                      value={createForm.email}
-                      onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <PhoneField
-                      label="Phone Number"
-                      required
-                      placeholder="10-digit mobile number"
-                      value={createForm.phone}
-                      onChange={(val) => setCreateForm({ ...createForm, phone: val })}
-                    />
-                  </div>
-                </div>
-
-                {/* Role Dropdown Constrained by Creator Role */}
-                <div>
-                  <label className="label">Access Role *</label>
-                  <select
-                    className="input text-xs font-medium"
-                    value={createForm.role}
-                    onChange={(e) => {
-                      const newRole = e.target.value as Role;
-                      setCreateForm({
-                        ...createForm,
-                        role: newRole,
-                      });
-                      const defaultPages = getLegacyPagesForRole(newRole);
-                      setCreatePages(defaultPages);
-                      const defaultHome = getDefaultHomePageForRole(newRole);
-                      setCreateHomePage(
-                        defaultPages.includes(defaultHome)
-                          ? defaultHome
-                          : (defaultPages.find(p => p !== 'notifications') || defaultPages[0] || '')
-                      );
-                    }}
-                    required
-                  >
-                    {assignableRoles.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_LABELS[r] || r}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 mt-1">
-                    {ROLE_DESCRIPTIONS[createForm.role] || 'Standard organizational role capabilities.'}
-                  </p>
-                </div>
-
-                {/* Live Role Capabilities & Granted Pages Preview */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Shield size={13} className="text-crm-blue" />
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Full Access Modules for This Role ({createPages.length})
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 font-medium">
-                      Landing: <span className="font-semibold text-crm-blue">{COMPANY_PAGE_REGISTRY[createHomePage]?.label || createHomePage || 'None'}</span>
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto p-1.5 rounded-lg bg-white dark:bg-black/20 border border-slate-200/60 dark:border-white/5">
-                    {createPages.map((pgKey) => {
-                      const pageDef = COMPANY_PAGE_REGISTRY[pgKey];
-                      return (
-                        <span
-                          key={pgKey}
-                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/10"
-                        >
-                          {pageDef?.label || pgKey}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Live Auto-Generated ID Preview */}
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-500 font-medium">Auto-Generated Employee ID:</span>
-                  <span className="font-mono text-xs font-bold text-crm-blue bg-crm-blue/10 px-2 py-0.5 rounded border border-crm-blue/20">
-                    {(currentUser?.tenant?.code || 'TENANT')}-{ROLE_CODE_MAP[createForm.role] || 'EMP'}-XXX
-                  </span>
-                </div>
-
-                {/* Team & Warehouse Scoping */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">Team Group (Optional)</label>
-                    <select className="input text-xs" value={createForm.teamId} onChange={(e) => setCreateForm({ ...createForm, teamId: e.target.value })}>
-                      <option value="">No Team Group</option>
-                      {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="label">Assigned Warehouse</label>
-                    <select
-                      className="input text-xs"
-                      value={createForm.warehouseId}
-                      onChange={(e) => setCreateForm({ ...createForm, warehouseId: e.target.value })}
-                    >
-                      <option value="MAIN-01">MAIN-01 (Headquarters)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Default Landing Page Select (Derived from Selected Role) */}
-                <div className="pt-2 border-t border-slate-200 dark:border-[#2A3042] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                      Default Landing / Home Page
-                    </label>
-                    <p className="text-[11px] text-slate-500">
-                      Role automatically grants Full Access to all {createPages.length} modules shown above.
-                    </p>
-                  </div>
-                  <select
-                    className="input text-xs w-full sm:w-60 py-1.5"
-                    value={createHomePage}
-                    onChange={(e) => setCreateHomePage(e.target.value)}
-                  >
-                    {createPages.map((pageKey) => {
-                      const def = COMPANY_PAGE_REGISTRY[pageKey];
-                      return (
-                        <option key={pageKey} value={pageKey}>
-                          {def ? `${def.label} (${def.frontendRoutes[0]})` : pageKey}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#141722] border border-slate-200 dark:border-[#2A3042] text-xs text-slate-600 dark:text-slate-400 space-y-1">
-                  <p className="font-semibold text-slate-800 dark:text-slate-300 flex items-center gap-1">
-                    <CheckCircle2 size={13} className="text-crm-teal" /> Automatic Credential Provisioning:
-                  </p>
-                  <p className="text-[11px] leading-relaxed">
-                    An employee code will be automatically generated alongside a cryptographically secure temporary password. Credentials will be securely dispatched to the user's email address.
-                  </p>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#2A3042] sticky bottom-0 bg-white dark:bg-[#181B26] py-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="btn-ghost text-xs"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={creating}
-                    className="btn-primary text-xs px-5 shadow-glow-blue"
-                  >
-                    {creating ? 'Creating User...' : 'Provision User & Dispatch Email'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MODAL: On-Screen Credential Fallback ─────────────────────────── */}
-      <AnimatePresence>
-        {createdCredentialModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 16 }}
-              className="bg-white dark:bg-[#181B26] border border-green-500/30 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
-            >
-              <div className="p-6 text-center space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-green-500/15 border border-green-500/30 text-green-500 flex items-center justify-center mx-auto">
-                  <CheckCircle2 size={30} />
-                </div>
-
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Credentials Provisioned!</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    {createdCredentialModal.message}
-                  </p>
-                </div>
-
-                {/* Credential Box */}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0F1117] border border-slate-200 dark:border-[#2A3042] text-left space-y-3 font-mono text-xs">
-                  <div className="flex justify-between items-center border-b border-slate-200 dark:border-[#2A3042] pb-2">
-                    <span className="text-slate-500">Employee Code:</span>
-                    <strong className="text-purple-600 dark:text-crm-violet-light text-sm">
-                      {createdCredentialModal.user.employeeCode}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-200 dark:border-[#2A3042] pb-2">
-                    <span className="text-slate-500">Temporary Password:</span>
-                    <strong className="text-amber-600 dark:text-crm-amber text-sm font-bold tracking-wider">
-                      {createdCredentialModal.tempPassword}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-slate-200 dark:border-[#2A3042] pb-2">
-                    <span className="text-slate-500">Landing Page:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {createdCredentialModal.user.homePage
-                        ? `${COMPANY_PAGE_REGISTRY[createdCredentialModal.user.homePage]?.label || createdCredentialModal.user.homePage} (${COMPANY_PAGE_REGISTRY[createdCredentialModal.user.homePage]?.frontendRoutes[0] || '/'})`
-                        : 'None (No Access screen)'}
-                    </span>
-                  </div>
-                  <div className="border-b border-slate-200 dark:border-[#2A3042] pb-2">
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="text-slate-500">Saved Modules:</span>
-                      <span className="font-bold text-crm-blue">
-                        {(createdCredentialModal.user.pages || createdCredentialModal.user.effectivePages || []).length} pages
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1 mt-1 font-sans">
-                      {(createdCredentialModal.user.pages || createdCredentialModal.user.effectivePages || []).map((pk: string) => (
-                        <span key={pk} className="px-1.5 py-0.5 rounded text-[10px] bg-crm-blue/10 text-crm-blue border border-crm-blue/20">
-                          {COMPANY_PAGE_REGISTRY[pk]?.label || pk}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500">Login Portal:</span>
-                    <span className="text-crm-blue text-[11px]">{window.location.origin}/login</span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-left text-xs text-amber-700 dark:text-crm-amber flex items-start gap-2">
-                  <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                  <p className="text-[11px] leading-relaxed">
-                    <strong>One-Time Display:</strong> This temporary password is not stored in plaintext and cannot be retrieved later. The user will be required to choose a new password upon first login.
-                  </p>
-                </div>
-
-                <div className="flex gap-2 pt-2">
-                  <button type="button"
-                    onClick={handleCopyCredentials}
-                    className="btn bg-slate-100 dark:bg-[#1E2230] hover:bg-slate-200 dark:hover:bg-[#2A3042] text-slate-800 dark:text-white text-xs flex-1 gap-1.5 justify-center py-2.5"
-                  >
-                    {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                    {copied ? 'Copied to Clipboard!' : 'Copy Credentials'}
-                  </button>
-                  <button type="button"
-                    onClick={() => setCreatedCredentialModal(null)}
-                    className="btn-primary text-xs px-6"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <NewUserModal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} onSaved={() => void fetchUsers()} />
+      <NewPasswordModal made={createdCredentialModal} onClose={() => setCreatedCredentialModal(null)} />
 
       {/* ─── MODAL: Edit User Details ────────────────────────────────────── */}
       <AnimatePresence>

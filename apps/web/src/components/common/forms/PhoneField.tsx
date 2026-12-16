@@ -291,18 +291,19 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
 
   return (
     <div className={`space-y-1.5 text-left ${containerClassName}`}>
-      <div className="flex items-center justify-between">
+      {/* As high as any other label, so the box stands in line with the one beside it */}
+      <div className="flex h-4 items-center justify-between gap-2">
         {dynamicLabel && (
           <label
             htmlFor={id}
-            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 select-none"
+            className="block truncate text-xs font-semibold text-slate-700 dark:text-slate-300 select-none"
           >
             {dynamicLabel}
             {required && <span className="text-red-500 ml-0.5 font-bold" aria-hidden="true">*</span>}
           </label>
         )}
         {allowTypeSwitch && (
-          <div className="flex items-center gap-1 text-[10px] font-medium bg-slate-100 dark:bg-slate-800 p-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+          <div className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] font-medium bg-slate-100 dark:bg-slate-800 p-0.5 rounded-md border border-slate-200 dark:border-slate-700">
             <button
               type="button"
               onClick={() => handleTypeChange('mobile')}
@@ -323,7 +324,7 @@ export const PhoneField: React.FC<PhoneFieldProps> = ({
                   : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
-              Landline / other
+              Landline
             </button>
           </div>
         )}

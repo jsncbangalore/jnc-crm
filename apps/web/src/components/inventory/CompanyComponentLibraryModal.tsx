@@ -1,3 +1,4 @@
+import { NumberBox } from '../common/NumberBox';
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -264,11 +265,10 @@ export const CompanyComponentLibraryModal: React.FC<CompanyComponentLibraryModal
                 Batch Production Quantity
               </label>
               <div className="relative">
-                <input
-                  type="number"
-                  min="1"
+                <NumberBox
+                  whole min={1} fallback={1}
                   value={batchQty}
-                  onChange={(e) => setBatchQty(Number(e.target.value) || 1)}
+                  onChange={(n) => setBatchQty(n || 1)}
                   className="input text-xs w-full font-bold text-amber-300 pl-3 pr-12"
                 />
                 <span className="absolute right-3 top-2 text-slate-500 font-bold text-xs">Units</span>

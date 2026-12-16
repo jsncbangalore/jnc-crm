@@ -1054,7 +1054,7 @@ export default function PlatformCompaniesPage() {
                     <div>
                       <label className="label">Admin Phone</label>
                       <input
-                        type="text"
+                        type="tel"
                         className="input text-xs"
                         placeholder="Phone Number"
                         value={form.adminPhone}
@@ -1523,7 +1523,7 @@ export default function PlatformCompaniesPage() {
                   <div>
                     <label className="label">Phone</label>
                     <input
-                      type="text"
+                      type="tel"
                       className="input text-xs"
                       value={editForm.phone}
                       onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}

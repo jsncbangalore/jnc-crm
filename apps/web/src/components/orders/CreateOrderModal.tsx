@@ -423,11 +423,11 @@ export default function CreateOrderModal({
             {lines.map((line, idx) => (
               <div
                 key={idx}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-50 dark:bg-[#141722] p-2.5 rounded-xl border border-slate-200 dark:border-[#2A3042]"
+                className="flex flex-col sm:flex-row sm:items-start gap-2 bg-slate-50 dark:bg-[#141722] p-2.5 rounded-xl border border-slate-200 dark:border-[#2A3042]"
               >
                 <div className="flex-1 min-w-0">
                   <ProductField
-                    value={line.skuId || line.name}
+                    value={line.name}
                     onChange={(payload) => {
                       const next = [...lines];
                       next[idx] = {
@@ -445,9 +445,10 @@ export default function CreateOrderModal({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="w-24">
+                <div className="flex items-start gap-2">
+                  <div className="w-28">
                     <QuantityField
+                      label="Quantity"
                       value={line.quantity}
                       onChange={(val) => handleLineChange(idx, 'quantity', String(val))}
                     />
@@ -455,22 +456,25 @@ export default function CreateOrderModal({
 
                   <div className="w-28">
                     <MoneyField
+                      label="Rate (₹)"
                       value={line.unitPrice}
                       onChange={(val, raw) => handleLineChange(idx, 'unitPrice', raw !== undefined ? raw : String(val))}
                       placeholder="Rate (₹)"
                     />
                   </div>
 
-                  <div className="w-24 text-right font-mono font-bold text-xs text-crm-blue shrink-0">
-                    {formatIndianCurrency(calcTotals.lineTotals[idx] || 0)}
+                  <div className="w-24 shrink-0 text-right">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Total</span>
+                    <span className="flex h-10 items-center justify-end font-mono text-xs font-bold text-crm-blue">{formatIndianCurrency(calcTotals.lineTotals[idx] || 0)}</span>
                   </div>
 
                   {lines.length > 1 && (
                     <button
                       type="button"
                       onClick={() => removeLine(idx)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
+                      className="mt-[22px] flex h-10 items-center p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
                       title="Remove Row"
+                      aria-label="Remove this item"
                     >
                       <Trash2 size={14} />
                     </button>

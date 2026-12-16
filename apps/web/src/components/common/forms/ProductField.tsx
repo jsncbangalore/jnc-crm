@@ -5,8 +5,8 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { useQuickCreate } from '../../../contexts/QuickCreateContext';
 import React, { useState, useEffect, useRef, useId, useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import { Search, ChevronDown, Plus, ExternalLink, Package, X } from 'lucide-react';
 import { inventoryApi } from '../../../services/api';
 import { Sku } from '../../../types';
@@ -163,6 +163,14 @@ export const ProductField: React.FC<ProductFieldProps> = ({
     });
   };
 
+  /** An item added from this list: the form below stays open and takes it */
+  const quick = useQuickCreate();
+  const pickNew = async ({ id: newId }: { id: string }) => {
+    const { data } = await inventoryApi.getSkus().catch(() => ({ data: [] as any }));
+    const made = (Array.isArray(data) ? data : data?.items || []).find((s: Sku) => s.id === newId);
+    if (made) handleSelectSku(made);
+  };
+
   const handleSelectOther = () => {
     setIsOther(true);
     setIsOpen(false);
@@ -206,7 +214,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
           data-testid="product-field-button"
           disabled={disabled}
           onClick={() => !disabled && setIsOpen(!isOpen)}
-          className={`w-full rounded-xl text-xs py-2.5 px-3 bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border flex items-center justify-between font-medium transition-all ${
+          className={`h-10 w-full rounded-xl text-xs px-3 bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border flex items-center justify-between font-medium transition-all ${
             errorText
               ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
               : 'border-slate-300 dark:border-[#2A3042] focus:border-crm-blue focus:ring-2 focus:ring-crm-blue/20'
@@ -228,7 +236,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
               value={customName}
               onChange={handleCustomChange}
               disabled={disabled}
-              className={`w-full rounded-xl text-xs px-3.5 py-2.5 font-medium bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border outline-none ${
+              className={`h-10 w-full rounded-xl text-xs px-3.5 font-medium bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border outline-none ${
                 errorText
                   ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
                   : 'border-slate-300 dark:border-[#2A3042] focus:border-crm-blue focus:ring-2 focus:ring-crm-blue/20'
@@ -240,7 +248,7 @@ export const ProductField: React.FC<ProductFieldProps> = ({
                 setIsOther(false);
                 setIsOpen(true);
               }}
-              className="px-2.5 py-2.5 rounded-xl border border-slate-300 dark:border-[#2A3042] bg-slate-50 dark:bg-white/5 hover:bg-slate-100 text-slate-600 dark:text-slate-400 text-xs shrink-0 cursor-pointer font-medium"
+              className="h-10 px-2.5 rounded-xl border border-slate-300 dark:border-[#2A3042] bg-slate-50 dark:bg-white/5 hover:bg-slate-100 text-slate-600 dark:text-slate-400 text-xs shrink-0 cursor-pointer font-medium"
               title="Switch back to SKU catalog"
             >
               Catalog
@@ -281,13 +289,16 @@ export const ProductField: React.FC<ProductFieldProps> = ({
               <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   No products yet.{' '}
-                  <Link
-                    to="/inventory?action=create"
-                    target="_blank"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      quick.open('item', { onSaved: pickNew });
+                    }}
                     className="text-crm-blue underline font-semibold hover:text-crm-blue-dark"
                   >
-                    Add one in Inventory
-                  </Link>
+                    Add one
+                  </button>
                 </p>
                 <button
                   type="button"

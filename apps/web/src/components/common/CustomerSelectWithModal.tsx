@@ -348,9 +348,11 @@ function CreateCustomerModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [bypassWarning, setBypassWarning] = useState(false);
+  const [askDuplicate, setAskDuplicate] = useState(false); // Create was pressed while the customer is there already
 
   useEffect(() => {
     setBypassWarning(false);
+    setAskDuplicate(false);
   }, [name, gstin, phone]);
 
   // Live duplicate warning check (supports short names < 3 chars)
@@ -374,7 +376,8 @@ function CreateCustomerModal({
     return null;
   }, [name, gstin, phone, existingCustomers]);
 
-  const executeCreate = async () => {
+  /** What is wrong with the form; also shows it */
+  const check = () => {
     const newErrors: Record<string, string> = {};
 
     const nameRes = validateCustomerName(name);
@@ -402,11 +405,12 @@ function CreateCustomerModal({
       if (!addrRes.valid) newErrors.address = addrRes.error!;
     }
 
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
-      return;
-    }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
 
+  const executeCreate = async () => {
+    if (!check()) return;
     setSubmitting(true);
     setErrors({});
 
@@ -480,10 +484,10 @@ function CreateCustomerModal({
 
   const handleSubmit = (e?: React.SyntheticEvent) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (matchedDuplicate && !bypassWarning) {
-      return;
-    }
-    executeCreate();
+    // The same customer may be there already: say so next to the button, after the other mistakes
+    if (!check()) return;
+    if (matchedDuplicate && !bypassWarning) return setAskDuplicate(true);
+    void executeCreate();
   };
 
   return (
@@ -500,38 +504,11 @@ function CreateCustomerModal({
         </div>
 
         <div className="p-4 space-y-3.5 text-xs overflow-y-auto">
-          {errors.form && (
-            <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 rounded-lg">
-              {toPlainText(errors.form)}
-            </div>
-          )}
-
           {matchedDuplicate && !bypassWarning && (
             <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 rounded-lg space-y-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-600" />
                 <span className="font-semibold">{matchedDuplicate.label}</span>
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCreated(matchedDuplicate.customer);
-                  }}
-                  className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-semibold cursor-pointer"
-                >
-                  Use existing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBypassWarning(true);
-                    executeCreate();
-                  }}
-                  className="px-3 py-1 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-slate-700 rounded text-xs font-semibold cursor-pointer"
-                >
-                  Create anyway
-                </button>
               </div>
             </div>
           )}
@@ -678,7 +655,27 @@ function CreateCustomerModal({
             {errors.address && <p className="text-rose-500 text-[10px] mt-0.5">{toPlainText(errors.address)}</p>}
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+        </div>
+
+        {/* Always in sight, also when the form is scrolled */}
+        <div className="shrink-0 space-y-2.5 border-t border-slate-200 p-4 text-xs dark:border-slate-800">
+          {(errors.form || Object.keys(errors).length > 0) && (
+            <p role="alert" className="rounded-lg bg-rose-50 p-2.5 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+              {toPlainText(errors.form) || toPlainText(Object.values(errors)[0])}
+            </p>
+          )}
+          {askDuplicate && matchedDuplicate && !bypassWarning && (
+            <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <p className="font-semibold">{matchedDuplicate.label} Nothing was saved yet.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => onCreated(matchedDuplicate.customer)} className="rounded bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700">Use {matchedDuplicate.customer.name}</button>
+                {matchedDuplicate.type !== 'GSTIN' && (
+                  <button type="button" disabled={submitting} onClick={() => { setBypassWarning(true); void executeCreate(); }} className="rounded border border-amber-400 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 dark:bg-slate-800 dark:text-amber-200">Create a new one anyway</button>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}

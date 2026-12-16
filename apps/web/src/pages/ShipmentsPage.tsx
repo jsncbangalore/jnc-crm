@@ -1168,23 +1168,13 @@ export default function ShipmentsPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="label">Courier Partner *</label>
                     <TypeSelect label="Courier Partner" className="input w-full text-xs" options={courierOptions} value="" onChange={setCourierName} text={courierName} onText={setCourierName} placeholder="Type or pick the courier" required maxLength={100} />
                   </div>
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="label mb-0">AWB / Tracking Number *</label>
-                      <button
-                        type="button"
-                        onClick={() => setTrackingNumber(generateAwbNumber())}
-                        className="text-[11px] font-bold text-teal-600 dark:text-crm-teal hover:underline flex items-center gap-1 cursor-pointer"
-                        title="Auto-generate tracking number"
-                      >
-                        <RefreshCw size={11} /> Auto Fill
-                      </button>
-                    </div>
+                    <label className="label">AWB / Tracking No. *</label>
                     <div className="relative">
                       <input
                         className="input text-xs font-mono pr-16"

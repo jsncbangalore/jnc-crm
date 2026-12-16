@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { moveTitle } from './lead-stage.util';
 
 /**
  * The customer bought: the lead moves to Won, with a line in its timeline.
@@ -10,6 +11,6 @@ export async function moveLeadToWon(db: PrismaClient | Prisma.TransactionClient,
   const { count } = await db.lead.updateMany({ where: { id: leadId, tenantId, status: lead.status }, data: { status: 'won', lostReason: null, lastActivityAt: new Date() } });
   if (!count) return false;
   await db.statusHistory.create({ data: { entityType: 'lead', entityId: leadId, fromStatus: lead.status, toStatus: 'won', changedById: userId, note: why } });
-  await db.leadActivity.create({ data: { leadId, userId, type: 'status_change', title: 'Status updated to WON', description: why, isCompleted: true, completedAt: new Date() } });
+  await db.leadActivity.create({ data: { leadId, userId, type: 'status_change', title: moveTitle(lead.status, 'won'), description: why, isCompleted: true, completedAt: new Date() } });
   return true;
 }

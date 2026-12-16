@@ -1,3 +1,4 @@
+import { useCreated, useQuickCreate } from '../contexts/QuickCreateContext';
 import UnifiedRecordPaymentModal from '../components/common/UnifiedRecordPaymentModal';
 import InvoiceModal from '../components/invoices/InvoiceModal';
 import UnlinkedInvoicesModal from '../components/invoices/UnlinkedInvoicesModal';
@@ -308,6 +309,14 @@ export default function LedgerPage() {
   useEffect(() => {
     loadParties();
   }, [loadParties]);
+
+  // A name that only stands on documents ("unlinked") has no customer record yet
+  const linkedId = selectedPartyId && !/^(unlinked:|not-linked)/.test(selectedPartyId) ? selectedPartyId : undefined;
+  const quick = useQuickCreate();
+  useCreated(['customer', 'invoice', 'bill'], () => {
+    void loadParties();
+    if (selectedPartyId) void loadStatement(selectedPartyId, selectedFY);
+  });
 
   const handleLinkCustomer = async (invoiceId: string, customerId: string) => {
     if (!customerId) return;
@@ -963,7 +972,7 @@ export default function LedgerPage() {
                 Create customer account to issue invoices and track balances.
               </p>
               <button type="button"
-                onClick={() => navigate('/customers')}
+                onClick={() => quick.open('customer')}
                 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
               >
                 <span>Create Customer</span>
@@ -1044,7 +1053,7 @@ export default function LedgerPage() {
                 </p>
                 {partyType === 'customer' ? (
                   <button type="button"
-                    onClick={() => navigate('/invoices')}
+                    onClick={() => quick.open('invoice')}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1052,7 +1061,7 @@ export default function LedgerPage() {
                   </button>
                 ) : (
                   <button type="button"
-                    onClick={() => navigate('/bills')}
+                    onClick={() => quick.open('bill')}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1452,7 +1461,9 @@ export default function LedgerPage() {
                               </button>
                               <button type="button"
                                 onClick={() =>
-                                  navigate(partyType === 'customer' ? '/invoices' : '/bills')
+                                  partyType === 'customer'
+                                    ? quick.open('invoice', { invoice: { docType: 'tax_invoice', customerId: linkedId || null, customerName: selectedParty?.partyName, customerGstin: selectedParty?.partyGstin || '', customerPhone: selectedParty?.partyPhone || '', customerEmail: selectedParty?.partyEmail || '', lines: [] } })
+                                    : quick.open('bill', { bill: { supplierId: linkedId } })
                                 }
                                 className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                               >

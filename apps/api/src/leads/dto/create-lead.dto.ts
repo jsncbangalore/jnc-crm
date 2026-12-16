@@ -142,13 +142,23 @@ export class UpdateLeadStatusDto {
   @IsIn(['new', 'contacted', 'qualified', 'quoted', 'won', 'lost'])
   status: string;
 
+  /** Why, when a lead goes back */
+  @SanitizeText()
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   note?: string;
 
+  @SanitizeText()
   @IsOptional()
   @IsString()
+  @MaxLength(200)
   lostReason?: string;
+
+  /** Takes back the move this person made a moment ago */
+  @IsOptional()
+  @IsBoolean()
+  undo?: boolean;
 }
 
 export class CreateLeadActivityDto {

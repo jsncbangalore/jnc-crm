@@ -151,6 +151,8 @@ export interface Lead {
   createdAt: string;
   updatedAt?: string;
   activities?: LeadActivity[];
+  /** On the board: the last change of stage, with its reason */
+  lastMove?: LeadActivity | null;
   quotations?: any[];
 }
 

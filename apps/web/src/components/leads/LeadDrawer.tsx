@@ -1,3 +1,4 @@
+import { escTaken } from '../common/AccessibleModal';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -20,12 +21,15 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { Lead, LeadStatus, User as UserType } from '../../types';
+import { Lead, LeadActivity, LeadStatus, User as UserType } from '../../types';
 import ActivityText from './ActivityText';
+import { LastMove, lastMoveOf } from './LastMove';
 import { leadsApi } from '../../services/api';
 import { askConfirm } from '../common/ConfirmDialog';
 import { formatDistanceToNow, format } from 'date-fns';
 import { TypeSelect } from '../common/TypeSelect';
+import { NumberBox } from '../common/NumberBox';
+import { filterNameInput, validateNameField, validatePhone } from '@crm/shared-validation';
 import LeadWhatsApp from './LeadWhatsApp';
 import { formatIndianCurrency } from './CompactLeadCard';
 
@@ -114,7 +118,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   useEffect(() => {
     if (!lead) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !escTaken(e)) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -124,6 +128,19 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [lead, onClose]);
 
+  // The board knows only the newest lines of a lead: the window loads its whole history, with names
+  const [history, setHistory] = useState<LeadActivity[]>(lead?.activities || []);
+  useEffect(() => {
+    let here = true;
+    setHistory(lead?.activities || []);
+    if (lead) leadsApi.get(lead.id).then((res) => here && setHistory(res.data.activities || [])).catch(() => undefined);
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another lead or new lines
+  }, [lead?.id, lead?.activities]);
+  const lastMove = lastMoveOf(history);
+
   if (!lead) return null;
 
   const cleanPhone = lead.customerPhone ? lead.customerPhone.replace(/\D/g, '') : '';
@@ -131,12 +148,19 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
   const handleSaveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only what was changed is checked and sent: an old lead can have a name like "Web Visitor #1795"
+    const newName = formData.customerName.trim() !== (lead.customerName || '').trim();
+    const newPhone = formData.customerPhone.trim() !== (lead.customerPhone || '').trim();
+    const name = newName ? validateNameField(formData.customerName, true, 60) : null;
+    if (name && !name.valid) return setError(`Customer name: ${name.error}`);
+    const phone = newPhone ? validatePhone(formData.customerPhone) : null;
+    if (phone && !phone.valid) return setError(`Phone: ${phone.error}`);
     setSaving(true);
     setError(null);
     try {
       const res = await leadsApi.update(lead.id, {
-        customerName: formData.customerName,
-        customerPhone: formData.customerPhone,
+        ...(newName ? { customerName: formData.customerName.trim() } : {}),
+        ...(newPhone ? { customerPhone: formData.customerPhone.trim() } : {}),
         customerEmail: formData.customerEmail || null,
         companyName: formData.companyName || null,
         city: formData.city || null,
@@ -354,6 +378,11 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           )}
 
           {/* TAB 1: DETAILS */}
+          {activeTab === 'details' && lastMove && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-slate-100">
+              <LastMove move={lastMove} />
+            </div>
+          )}
           {activeTab === 'details' && (
             <form onSubmit={handleSaveDetails} className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -402,7 +431,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                     type="text"
                     disabled={!isEditing}
                     value={formData.customerName}
-                    onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                    maxLength={60}
+                    onChange={(e) => setFormData({ ...formData, customerName: filterNameInput(e.target.value, 60).replace(/ {2,}/g, ' ') })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
                 </div>
@@ -410,10 +440,11 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                 <div>
                   <label className="block text-slate-500 dark:text-slate-400 mb-1 font-medium">Phone</label>
                   <input
-                    type="text"
+                    type="tel"
+                    maxLength={20}
                     disabled={!isEditing}
                     value={formData.customerPhone}
-                    onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value.replace(/[^\d+\s()-]/g, '') })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
                 </div>
@@ -435,6 +466,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                     type="text"
                     disabled={!isEditing}
                     value={formData.companyName}
+                    maxLength={100}
                     onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
@@ -446,7 +478,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                     type="text"
                     disabled={!isEditing}
                     value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    maxLength={60}
+                    onChange={(e) => setFormData({ ...formData, city: filterNameInput(e.target.value, 60) })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
                 </div>
@@ -457,7 +490,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                     type="text"
                     disabled={!isEditing}
                     value={formData.state}
-                    onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                    maxLength={60}
+                    onChange={(e) => setFormData({ ...formData, state: filterNameInput(e.target.value, 60) })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
                 </div>
@@ -468,6 +502,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                     type="text"
                     disabled={!isEditing}
                     value={formData.productName}
+                    maxLength={150}
                     onChange={(e) => setFormData({ ...formData, productName: e.target.value })}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
@@ -475,11 +510,10 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
                 <div>
                   <label className="block text-slate-500 dark:text-slate-400 mb-1 font-medium">Est. Value (₹)</label>
-                  <input
-                    type="number"
-                    disabled={!isEditing}
+                  <NumberBox
+                    disabled={!isEditing} max={100000000}
                     value={formData.estimatedValue}
-                    onChange={(e) => setFormData({ ...formData, estimatedValue: Number(e.target.value) })}
+                    onChange={(estimatedValue) => setFormData((f) => ({ ...f, estimatedValue }))}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:bg-slate-50 dark:disabled:bg-slate-900/50"
                   />
                 </div>
@@ -528,9 +562,9 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                 Activity & History
               </span>
 
-              {lead.activities && lead.activities.length > 0 ? (
+              {history.length > 0 ? (
                 <div className="space-y-2 border-l-2 border-slate-200 dark:border-slate-800 ml-2 pl-3">
-                  {lead.activities.map((act) => (
+                  {history.map((act) => (
                     <div key={act.id} className="relative text-xs">
                       <div className="absolute -left-[19px] top-1 w-2.5 h-2.5 rounded-full bg-crm-blue" />
                       <div className="flex items-center justify-between">
@@ -542,6 +576,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                       {act.description && (
                         <ActivityText text={act.description} className="text-slate-600 dark:text-slate-400 text-[11px] mt-0.5" />
                       )}
+                      {act.performedBy?.name && <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">By {act.performedBy.name}</p>}
                     </div>
                   ))}
                 </div>
@@ -632,7 +667,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               )}
 
               {(() => {
-                const noteActivities = (lead.activities || []).filter(
+                const noteActivities = history.filter(
                   (act: any) => act.type === 'note' || act.title === 'Note Added'
                 );
                 return noteActivities.length > 0 ? (

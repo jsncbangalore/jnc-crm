@@ -5,11 +5,11 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { filterNameInput } from '@crm/shared-validation';
 import { ProjectSelect } from '../projects/ProjectSelect';
 import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect, useRef } from 'react';
 import { UserPlus, Plus, ExternalLink, AlertCircle, AlertTriangle, Calculator, Edit3, Check } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { leadsApi } from '../../services/api';
 import { AccessibleModal } from '../common/AccessibleModal';
 import { FormField } from '../common/FormField';
@@ -115,7 +115,6 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
   triggerRef,
   leadToEdit,
 }) => {
-  const navigate = useNavigate();
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -415,16 +414,15 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  navigate('/leads');
-                }}
+              {/* In a new tab: what was typed here stays */}
+              <a
+                href={duplicateWarning.existingLeadId ? `/leads?lead=${duplicateWarning.existingLeadId}` : '/leads'}
+                target="_blank"
+                rel="noopener"
                 className="btn-ghost text-xs text-amber-800 dark:text-amber-200 hover:bg-amber-200/50 dark:hover:bg-amber-900/40 px-2.5 py-1 gap-1"
               >
-                <ExternalLink size={12} /> Open Leads
-              </button>
+                <ExternalLink size={12} /> See that lead
+              </a>
               <button
                 type="button"
                 onClick={(e) => handleSubmit(e, 'close', true)}
@@ -451,7 +449,7 @@ export const CreateLeadModal: React.FC<CreateLeadModalProps> = ({
             required
             value={form.customerName}
             people={remembered.customers}
-            onText={(val) => setForm((prev) => ({ ...prev, customerName: val }))}
+            onText={(val) => setForm((prev) => ({ ...prev, customerName: filterNameInput(val, 60) }))}
             onPick={(c) =>
               setForm((prev) => ({
                 ...prev, customerName: c.name.slice(0, 60), customerPhone: c.phone || '', customerEmail: c.email || '', companyName: c.company || '', state: c.state || prev.state, city: c.city || (c.state && c.state !== prev.state ? '' : prev.city),

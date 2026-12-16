@@ -5,6 +5,8 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { UNDO_SECONDS, leadMove, moveTitle, stageName } from './lead-stage.util';
+import { isAdminOrSubAdminRole } from '../common/roles-permissions';
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopingService, ScopedUser } from '../auth/scoping.service';
@@ -719,8 +721,20 @@ export class LeadsService {
 
     const oldStatus = lead.status;
     const tenantId = requireTenantId(user);
+    if (dto.status === oldStatus) return lead;
+    const hasOrder = oldStatus === 'won' && (await this.prisma.order.count({ where: { tenantId, deletedAt: null, status: { not: 'cancelled' }, quotation: { leadId: id } } })) > 0;
+    if (dto.undo) {
+      const last = await this.prisma.statusHistory.findFirst({ where: { entityType: 'lead', entityId: id }, orderBy: { changedAt: 'desc' } });
+      const mine = last && last.toStatus === oldStatus && last.fromStatus === dto.status && last.changedById === user.id && Date.now() - last.changedAt.getTime() < UNDO_SECONDS * 1000;
+      if (!mine || hasOrder || dto.status === 'lost') throw new BadRequestException('This move can no longer be taken back.');
+    } else {
+      const move = leadMove(oldStatus, dto.status, { admin: isAdminOrSubAdminRole(user.role), hasOrder });
+      if (move.kind === 'no') throw new BadRequestException(move.text);
+      if (move.kind === 'reason' && (dto.note || '').trim().length < 3) throw new BadRequestException(`Say why this lead goes from ${stageName(oldStatus)} to ${stageName(dto.status)}.`);
+      if (move.kind === 'lost' && !dto.lostReason?.trim()) throw new BadRequestException('Choose why this lead is lost.');
+    }
     const updateRes = await this.prisma.lead.updateMany({
-      where: { id, tenantId, deletedAt: null },
+      where: { id, tenantId, deletedAt: null, status: oldStatus },
       data: {
         status: dto.status,
         lostReason: dto.status === 'lost' ? dto.lostReason : null,
@@ -728,9 +742,10 @@ export class LeadsService {
       },
     });
     if (updateRes.count === 0) {
-      throw new NotFoundException('Lead not found');
+      throw new BadRequestException('Someone else moved this lead just now. Refresh the page.');
     }
     const updated = await this.findOne(id, user);
+    if (dto.undo) dto.note = `Taken back: ${stageName(oldStatus)} was a mistake`;
 
     await this.prisma.statusHistory.create({
       data: {
@@ -748,8 +763,8 @@ export class LeadsService {
         leadId: id,
         userId: user.id,
         type: 'status_change',
-        title: `Status updated to ${dto.status.toUpperCase()}`,
-        description: dto.note || (dto.lostReason ? `Reason: ${dto.lostReason}` : undefined),
+        title: moveTitle(oldStatus, dto.status),
+        description: [dto.status === 'lost' && dto.lostReason, dto.note].filter(Boolean).join('. ') || undefined,
         isCompleted: true,
         completedAt: new Date(),
       },
@@ -765,7 +780,8 @@ export class LeadsService {
       beforeState: { status: oldStatus },
       afterState: { status: dto.status, note: dto.note },
     });
-    if (dto.status !== oldStatus) void this.flows.stageChanged(id, dto.status);
+    // A flow waits until the move can no longer be taken back: no email for a lead that was dropped in the wrong place
+    if (!dto.undo) void this.flows.stageChanged(id, dto.status, 12000);
 
     return updated;
   }
@@ -1159,6 +1175,17 @@ export class LeadsService {
       stagesData[st].totalCards = stagesData[st].count;
       stagesData[st].hasMore = stagesData[st].count > 30;
     }
+
+    // Why a lead is where it is: the last move of each lead on the board
+    const cards = STAGES.flatMap((s) => stagesData[s].cards);
+    const moves = await this.prisma.leadActivity.findMany({
+      where: { leadId: { in: cards.map((c) => c.id) }, type: 'status_change' },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['leadId'],
+      include: { performedBy: { select: { id: true, name: true } } },
+    });
+    const moveOf = new Map(moves.map((m) => [m.leadId, m]));
+    for (const c of cards) c.lastMove = moveOf.get(c.id) || null;
 
     const totalLeads = allFilteredLeads.length;
     const totalPipelineValue = STAGES.reduce((sum, s) => sum + stagesData[s].totalValue, 0);

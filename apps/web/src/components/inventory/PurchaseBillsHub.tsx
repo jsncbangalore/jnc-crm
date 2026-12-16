@@ -1,4 +1,5 @@
 /** Bills list: what is owed and when, with filters, a side panel per bill, and Excel export. */
+import { useCreated } from '../../contexts/QuickCreateContext';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDown, ArrowUp, Download, Paperclip, Plus, Receipt, RefreshCw, Search, Truck, X } from 'lucide-react';
@@ -126,6 +127,7 @@ export const PurchaseBillsHub: React.FC = () => {
     void fetchBills();
   }, [fetchBills]);
 
+  useCreated(['bill'], () => void fetchBills());
   // "New bill" from the + menu or another page
   useEffect(() => {
     if (params.get('action') === 'create') setForm({ bill: null });

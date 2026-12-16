@@ -84,6 +84,19 @@ export const api = axios.create({
   withCredentials: true,
 });
 
+// A form sent twice at the same moment (two very fast clicks) goes to the server once; both get the one answer
+const sending = new Map<string, Promise<any>>();
+const postOnce = api.post.bind(api);
+api.post = ((url: string, data?: any, config?: any) => {
+  if (data instanceof FormData) return postOnce(url, data, config);
+  const key = JSON.stringify([url, data ?? null, config?.params ?? null]);
+  const running = sending.get(key);
+  if (running) return running;
+  const now = postOnce(url, data, config).finally(() => sending.delete(key));
+  sending.set(key, now);
+  return now;
+}) as typeof api.post;
+
 if (typeof window !== 'undefined') {
   (window as any).api = api;
 }

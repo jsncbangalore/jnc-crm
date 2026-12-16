@@ -5,7 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
@@ -18,8 +18,7 @@ import {
   Sparkles, UserPlus, Sliders, User, Mail, Database, BookOpen,
   ArrowRight, BarChart3,
 } from 'lucide-react';
-import CreateLeadModal from '../leads/CreateLeadModal';
-import CreateQuotationModal from '../quotations/CreateQuotationModal';
+import { useQuickCreate, type CreateKind } from '../../contexts/QuickCreateContext';
 import DropdownPortal from '../common/DropdownPortal';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { PROJECTS_ON } from '../../utils/business';
@@ -30,6 +29,16 @@ import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
 import { leadsApi, quotationsApi, invoicesApi, ordersApi, companiesApi, activitiesApi, inventoryApi, suppliersApi, usersApi } from '../../services/api';
 
+
+/** The + menu. Each form opens on top of the page someone is on. */
+const QUICK_ACTIONS: { kind: CreateKind; page: string; label: string; icon: typeof Plus; color: string }[] = [
+  { kind: 'invoice', page: 'invoices', label: 'New Tax Invoice', icon: Receipt, color: 'text-emerald-500' },
+  { kind: 'lead', page: 'leads', label: 'New Lead / Customer', icon: Users, color: 'text-crm-blue' },
+  { kind: 'order', page: 'orders', label: 'New Customer Order', icon: ShoppingCart, color: 'text-amber-500' },
+  { kind: 'quotation', page: 'quotations', label: 'New Quotation', icon: FileText, color: 'text-indigo-500' },
+  { kind: 'item', page: 'inventory', label: 'Add Inventory Component', icon: Package, color: 'text-purple-500' },
+  { kind: 'user', page: 'users', label: 'Add Team Member', icon: UserPlus, color: 'text-blue-500' },
+];
 
 export default function Navbar() {
   const { logout } = useAuth();
@@ -54,8 +63,7 @@ export default function Navbar() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [quickLeadModalOpen, setQuickLeadModalOpen] = useState(false);
-  const [quickQuoteModalOpen, setQuickQuoteModalOpen] = useState(false);
+  const quick = useQuickCreate();
 
   // Trigger element refs for Portaled Dropdowns
   const profileTriggerRef = useRef<HTMLButtonElement>(null);
@@ -141,12 +149,6 @@ export default function Navbar() {
     logout();
     navigate('/login');
   };
-
-  const handleQuickNav = useCallback((to: string) => {
-    setQuickCreateOpen(false);
-    const sep = to.includes('?') ? '&' : '?';
-    navigate(`${to}${sep}_t=${Date.now()}`);
-  }, [navigate]);
 
   // Filter searchable items strictly from granted modules
   const searchResults = useMemo(() => {
@@ -508,90 +510,21 @@ export default function Navbar() {
                 <p className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   Quick Actions
                 </p>
-                {hasPage('invoices') && (
-                  <NavLink
-                    role="menuitem"
-                    to="/invoices?action=create"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleQuickNav('/invoices?action=create');
-                    }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-emerald-500/10 text-slate-800 dark:text-slate-200 hover:text-emerald-600 transition-colors"
-                  >
-                    <Receipt size={14} className="text-emerald-500 shrink-0" />
-                    <span>New Tax Invoice</span>
-                  </NavLink>
-                )}
-                {hasPage('leads') && (
+                {QUICK_ACTIONS.filter((a) => hasPage(a.page)).map((a) => (
                   <button
+                    key={a.kind}
                     role="menuitem"
                     type="button"
                     onClick={() => {
                       setQuickCreateOpen(false);
-                      setQuickLeadModalOpen(true);
+                      quick.open(a.kind);
                     }}
                     className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-crm-blue/10 text-slate-800 dark:text-slate-200 hover:text-crm-blue transition-colors text-left cursor-pointer"
                   >
-                    <Users size={14} className="text-crm-blue shrink-0" />
-                    <span>New Lead / Customer</span>
+                    <a.icon size={14} className={`${a.color} shrink-0`} />
+                    <span>{a.label}</span>
                   </button>
-                )}
-                {hasPage('orders') && (
-                  <NavLink
-                    role="menuitem"
-                    to="/orders?action=create"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleQuickNav('/orders?action=create');
-                    }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-amber-500/10 text-slate-800 dark:text-slate-200 hover:text-amber-600 transition-colors"
-                  >
-                    <ShoppingCart size={14} className="text-amber-500 shrink-0" />
-                    <span>New Customer Order</span>
-                  </NavLink>
-                )}
-                {hasPage('quotations') && (
-                  <button
-                    role="menuitem"
-                    type="button"
-                    onClick={() => {
-                      setQuickCreateOpen(false);
-                      setQuickQuoteModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-indigo-500/10 text-slate-800 dark:text-slate-200 hover:text-indigo-600 transition-colors text-left cursor-pointer"
-                  >
-                    <FileText size={14} className="text-indigo-500 shrink-0" />
-                    <span>New Quotation</span>
-                  </button>
-                )}
-                {hasPage('inventory') && (
-                  <NavLink
-                    role="menuitem"
-                    to="/inventory?action=create"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleQuickNav('/inventory?action=create');
-                    }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-purple-500/10 text-slate-800 dark:text-slate-200 hover:text-purple-600 transition-colors"
-                  >
-                    <Package size={14} className="text-purple-500 shrink-0" />
-                    <span>Add Inventory Component</span>
-                  </NavLink>
-                )}
-                {hasPage('users') && (
-                  <NavLink
-                    role="menuitem"
-                    to="/users?action=create"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleQuickNav('/users?action=create');
-                    }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-blue-500/10 text-slate-800 dark:text-slate-200 hover:text-blue-600 transition-colors border-t border-slate-100 dark:border-white/5 pt-2"
-                  >
-                    <UserPlus size={14} className="text-blue-500 shrink-0" />
-                    <span>Add Team Member</span>
-                  </NavLink>
-                )}
+                ))}
               </DropdownPortal>
             </div>
           )}
@@ -684,27 +617,6 @@ export default function Navbar() {
           </div>
         </div>
       </div>
-
-      {/* Quick Add Modals */}
-      <CreateLeadModal
-        isOpen={quickLeadModalOpen}
-        onClose={() => setQuickLeadModalOpen(false)}
-        onSuccess={(_lead, action) => {
-          if (action === 'close') {
-            navigate('/leads');
-          }
-        }}
-      />
-
-      <CreateQuotationModal
-        isOpen={quickQuoteModalOpen}
-        onClose={() => setQuickQuoteModalOpen(false)}
-        onSuccess={(_quote, action) => {
-          if (action === 'close') {
-            navigate('/quotations');
-          }
-        }}
-      />
     </header>
   );
 }

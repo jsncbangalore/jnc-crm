@@ -112,7 +112,12 @@ export function CleanUpi() {
 export function CleanPhone() {
   return Transform(({ value }) => {
     if (typeof value === 'string') {
-      return cleanPhoneInput(value);
+      // Typing rules cut a number to 10 digits. Here nothing is cut: a number with a digit too many is refused, not saved wrong
+      const text = value.trim();
+      const digits = text.replace(/\D/g, '');
+      if (/^\+(?!91)/.test(text)) return digits ? `+${digits}` : value; // another country
+      const local = digits.replace(/^(?:91(?=\d{10}$)|0+)/, '');
+      return local.length > 10 || /[a-z]/i.test(text) ? text : cleanPhoneInput(value);
     }
     return value;
   });

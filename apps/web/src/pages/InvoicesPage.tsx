@@ -1,3 +1,4 @@
+import { useCreated } from '../contexts/QuickCreateContext';
 import { canConvert } from '../utils/documentNames';
 import { useAllowedPages } from '../hooks/useAllowedPages';
 import React, { useEffect, useState, useRef } from 'react';
@@ -426,6 +427,7 @@ export default function InvoicesPage() {
     }
   };
 
+  useCreated(['invoice'], () => void fetchInvoices());
   const fetchInvoices = async () => {
     try {
       setLoading(true);

@@ -1,3 +1,4 @@
+import { useCreated } from '../contexts/QuickCreateContext';
 import React, { useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -200,6 +201,7 @@ export default function OrdersPage() {
   const [activeInvoice, setActiveInvoice] = useState<Invoice | null>(null);
   const [generatingOrderId, setGeneratingOrderId] = useState<string | null>(null);
 
+  useCreated(['order', 'invoice'], () => void fetchOrders());
   const fetchOrders = async () => {
     try {
       setLoading(true);

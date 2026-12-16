@@ -1,5 +1,9 @@
-import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useCreated, useQuickCreate } from '../contexts/QuickCreateContext';
+import { serverMessage } from '../utils/billTotals';
+import { LeadBackModal } from '../components/leads/LeadBackModal';
+import { UNDO_SHOWN_MS, leadMove, stageName } from '../utils/leadStages';
+import React, { useEffect, useState, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
   Upload,
@@ -91,8 +95,10 @@ export const STAGES_CONFIG: StageConfig[] = [
 
 export default function LeadsPage() {
   const { user } = useAuth();
-  const { showAlert } = usePopup();
-  const navigate = useNavigate();
+  const { showAlert: popup } = usePopup();
+  const showAlert = (title: string, message: string) => popup(message, title);
+  const quick = useQuickCreate();
+  const { canCreateEdit, hasPage } = useAllowedPages();
   const [orderFor, setOrderFor] = useState<Lead | null>(null); // making an order for this lead
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -161,11 +167,13 @@ export default function LeadsPage() {
   const [apiError, setApiError] = useState<{ status?: number; message: string; isNetworkError: boolean; refId?: string } | null>(null);
 
   // Drag and drop state
-  const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
+  const [dragged, setDragged] = useState<Lead | null>(null);
+  const [backMove, setBackMove] = useState<{ lead: Lead; to: LeadStatus } | null>(null);
+  const [unquoted, setUnquoted] = useState<Lead | null>(null); // dropped on Quoted, but no quotation was saved
+  const [undo, setUndo] = useState<{ lead: Lead; to: LeadStatus } | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
   // Collapsed column hover/click override
-  const [expandedColumns, setExpandedColumns] = useState<Record<string, boolean>>({});
 
   // Mobile/tablet active stage tab (< 1024px)
   const [activeStageTab, setActiveStageTab] = useState<LeadStatus>('new');
@@ -207,6 +215,25 @@ export default function LeadsPage() {
     const ro = new ResizeObserver(([entry]) => setWindowWidth(Math.round(entry.contentRect.width) + 48));
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // The board ends exactly at the bottom of the screen: what the page needs besides it is measured, not guessed
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = pageRef.current;
+      if (!el) return;
+      el.style.maxHeight = 'none';
+      el.style.height = `${window.innerHeight}px`;
+      const around = document.body.scrollHeight - el.offsetHeight;
+      el.style.height = `${Math.max(420, window.innerHeight - around)}px`;
+    };
+    fit();
+    const late = setTimeout(fit, 600); // a notice above the page can come a moment later
+    window.addEventListener('resize', fit);
+    return () => {
+      clearTimeout(late);
+      window.removeEventListener('resize', fit);
+    };
   }, []);
 
   // Handle Quick Menu action & filter query parameters
@@ -394,90 +421,106 @@ export default function LeadsPage() {
     fetchBoardData();
   }, [fetchBoardData]);
 
-  // Handle stage move (Drag & Drop and Keyboard/Menu 'Move to...')
-  const handleStageTransition = async (lead: Lead, targetStatus: LeadStatus) => {
-    if (lead.status === targetStatus) return;
+  // ─── Moving a lead: the rules are in utils/leadStages, the server checks them again ───
+  const moveOf = (lead: Lead, to: LeadStatus) => leadMove(lead.status, to, { admin: isAdmin });
+  const canMoveTo = (lead: Lead, to: LeadStatus) => lead.status !== to && moveOf(lead, to).kind !== 'no';
+  /** While a lead is dragged, the stages it cannot go to are grey */
+  const greyed = (to: LeadStatus) => (dragged && dragged.status !== to && !canMoveTo(dragged, to) ? ' opacity-35 grayscale' : '');
 
-    // Rule 1: Moving to 'lost' requires reason modal (Requirement 8)
-    if (targetStatus === 'lost') {
+  const canQuote = hasPage('quotations') && canCreateEdit('quotations');
+  /** The quotation form, on top of this page */
+  const makeQuote = (lead: Lead, onSaved?: () => void, onCancel?: () => void) => {
+    setUnquoted(null);
+    quick.open('quotation', { leadId: lead.id, onSaved, onCancel });
+  };
+  useCreated(['lead', 'quotation', 'order'], () => {
+    fetchBoardData(true);
+    if (selectedLead) leadsApi.get(selectedLead.id).then((r) => setSelectedLead((now) => (now?.id === r.data.id ? r.data : now))).catch(() => undefined);
+  });
+
+  const move = async (lead: Lead, to: LeadStatus, more: { note?: string; undo?: boolean } = {}) => {
+    applyOptimisticMove(lead.id, to);
+    try {
+      await leadsApi.updateStatus(lead.id, { status: to, ...more });
+    } catch (err) {
+      fetchBoardData(true);
+      throw err;
+    }
+    fetchBoardData(true);
+  };
+
+  const handleStageTransition = async (lead: Lead, to: LeadStatus) => {
+    if (lead.status === to) return;
+    setUndo(null);
+    setUnquoted(null);
+    const rule = moveOf(lead, to);
+    if (rule.kind === 'no') return showAlert('This lead stays here', rule.text);
+    if (rule.kind === 'lost') {
       setLostModalLead(lead);
       setIsLostModalOpen(true);
       return;
     }
-
-    // Rule 2: Moving to 'quoted' opens create quotation prefilled (Requirement 8)
-    if (targetStatus === 'quoted') {
-      // Optimistic update
-      applyOptimisticMove(lead.id, targetStatus);
-      try {
-        await leadsApi.updateStatus(lead.id, { status: targetStatus });
-        showAlert('Proposal Initiated', `Lead moved to Quoted. Opening quotation builder...`);
-        // Fix 2026-12-03: only the lead id goes in the URL (no name/phone/email); the quote form loads the lead
-        navigate(`/quotations?action=create&leadId=${lead.id}`);
-      } catch (err: any) {
-        revertOptimisticMove(lead.id, lead.status);
-        showAlert('Error', 'Failed to update lead status: ' + (err?.response?.data?.message || err.message));
-      }
-      return;
-    }
-
-    // Rule 3: Moving to 'won' offers 'Convert to order' if quotation exists
-    if (targetStatus === 'won') {
-      applyOptimisticMove(lead.id, targetStatus);
-      try {
-        await leadsApi.updateStatus(lead.id, { status: targetStatus });
-        if (lead.quotations && lead.quotations.length > 0) {
-          if (hasPage('orders') && canCreateEdit('quotations')) setOrderFor(lead);
-        }
-      } catch (err: any) {
-        revertOptimisticMove(lead.id, lead.status);
-        showAlert('Error', 'Failed to update lead status: ' + (err?.response?.data?.message || err.message));
-      }
-      return;
-    }
-
-    // Standard stage move with optimistic update & rollback
-    applyOptimisticMove(lead.id, targetStatus);
+    if (rule.kind === 'reason') return setBackMove({ lead, to });
+    // Quoted: the quotation form opens here, and saving it moves the lead. Closed without saving: the lead stays.
+    if (to === 'quoted' && !lead.quotations?.length && canQuote) return makeQuote(lead, undefined, () => setUnquoted(lead));
     try {
-      await leadsApi.updateStatus(lead.id, { status: targetStatus });
-    } catch (err: any) {
-      revertOptimisticMove(lead.id, lead.status);
-      showAlert('Error', 'Failed to update lead status: ' + (err?.response?.data?.message || err.message));
+      await move(lead, to);
+    } catch (err) {
+      return showAlert('The lead was not moved', serverMessage(err, 'Please try again.'));
+    }
+    // Won: the order window, which offers a quotation when there is none
+    if (to === 'won' && hasPage('orders') && canCreateEdit('quotations')) setOrderFor({ ...lead, status: to });
+    setUndo({ lead, to });
+  };
+
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), UNDO_SHOWN_MS);
+    return () => clearTimeout(t);
+  }, [undo]);
+  useEffect(() => {
+    if (!unquoted) return;
+    const t = setTimeout(() => setUnquoted(null), UNDO_SHOWN_MS);
+    return () => clearTimeout(t);
+  }, [unquoted]);
+  const quotedAnyway = async (lead: Lead) => {
+    setUnquoted(null);
+    try {
+      await move(lead, 'quoted');
+      setUndo({ lead, to: 'quoted' });
+    } catch (err) {
+      showAlert('The lead was not moved', serverMessage(err, 'Please try again.'));
+    }
+  };
+  const takeBack = async () => {
+    if (!undo) return;
+    const { lead, to } = undo;
+    setUndo(null);
+    setOrderFor(null);
+    try {
+      await move({ ...lead, status: to }, lead.status as LeadStatus, { undo: true });
+    } catch (err) {
+      showAlert('Not taken back', serverMessage(err, 'Please try again.'));
     }
   };
 
   // Optimistic Move helper
-  const applyOptimisticMove = (leadId: string, newStatus: LeadStatus) => {
+  const applyOptimisticMove = (leadId: string, to: LeadStatus) => {
     setBoardData((prev) => {
-      const nextStages = { ...prev.stages };
-      let movedCard: Lead | null = null;
-      let fromStage: string | null = null;
-
-      for (const [stKey, stVal] of Object.entries(nextStages)) {
-        const idx = stVal.cards.findIndex((c) => c.id === leadId);
-        if (idx !== -1) {
-          movedCard = { ...stVal.cards[idx], status: newStatus };
-          fromStage = stKey;
-          stVal.cards.splice(idx, 1);
-          stVal.count = Math.max(0, stVal.count - 1);
-          stVal.totalValue = Math.max(0, stVal.totalValue - Number(movedCard.estimatedValue || 0));
-          break;
-        }
-      }
-
-      if (movedCard && nextStages[newStatus]) {
-        nextStages[newStatus].cards.unshift(movedCard);
-        nextStages[newStatus].count += 1;
-        nextStages[newStatus].totalValue += Number(movedCard.estimatedValue || 0);
-      }
-
-      return { ...prev, stages: nextStages };
+      const from = Object.keys(prev.stages).find((k) => prev.stages[k].cards.some((c) => c.id === leadId));
+      if (!from || from === to || !prev.stages[to]) return prev;
+      const card = prev.stages[from].cards.find((c) => c.id === leadId)!;
+      const worth = Number(card.estimatedValue || 0);
+      const [a, b] = [prev.stages[from], prev.stages[to]];
+      return {
+        ...prev,
+        stages: {
+          ...prev.stages,
+          [from]: { ...a, cards: a.cards.filter((c) => c.id !== leadId), count: Math.max(0, a.count - 1), totalValue: Math.max(0, a.totalValue - worth) },
+          [to]: { ...b, cards: [{ ...card, status: to }, ...b.cards], count: b.count + 1, totalValue: b.totalValue + worth },
+        },
+      };
     });
-  };
-
-  // Revert helper on failure
-  const revertOptimisticMove = (leadId: string, originalStatus: LeadStatus) => {
-    fetchBoardData(true);
   };
 
   // Lost Modal Confirm Submission
@@ -511,11 +554,12 @@ export default function LeadsPage() {
 
   // Quick action: create quote
   const handleCreateQuote = (lead: Lead) => {
-    navigate(`/quotations?action=create&leadId=${lead.id}`);
+    makeQuote(lead);
   };
 
   // Drag and Drop handlers
   const handleDragOver = (e: React.DragEvent, stageId: string) => {
+    if (dragged && dragged.status !== stageId && !canMoveTo(dragged, stageId as LeadStatus)) return; // not a place to drop
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (dragOverStage !== stageId) setDragOverStage(stageId);
@@ -528,7 +572,7 @@ export default function LeadsPage() {
   const handleDrop = (e: React.DragEvent, targetStageId: LeadStatus) => {
     e.preventDefault();
     setDragOverStage(null);
-    const leadId = e.dataTransfer.getData('text/plain') || draggedLeadId;
+    const leadId = e.dataTransfer.getData('text/plain') || dragged?.id;
     if (!leadId) return;
 
     // Find the lead card
@@ -544,7 +588,7 @@ export default function LeadsPage() {
     if (droppedLead) {
       handleStageTransition(droppedLead, targetStageId);
     }
-    setDraggedLeadId(null);
+    setDragged(null);
   };
 
   // Combined flat list for Table View and Client Directory
@@ -587,7 +631,6 @@ export default function LeadsPage() {
   }, [boardData.stages, summaryBoxFilter]);
 
   // Permissions check
-  const { canCreateEdit, hasPage } = useAllowedPages();
   const canCreate = canCreateEdit('leads');
   const canImport = canCreate;
 
@@ -812,7 +855,7 @@ export default function LeadsPage() {
                           lead={lead}
                           density={density}
                           onOpenDrawer={setSelectedLead}
-                          onMoveToStage={handleStageTransition}
+                          onMoveToStage={handleStageTransition} canMoveTo={canMoveTo} onDragLead={setDragged}
                           onScheduleFollowUp={handleScheduleFollowUp}
                           onCreateQuote={handleCreateQuote}
                         />
@@ -830,8 +873,6 @@ export default function LeadsPage() {
                   {STAGES_CONFIG.slice(0, 4).map((stage) => {
                     const stData = filteredBoardStages[stage.id] || { count: 0, totalValue: 0, cards: [] };
                     const isDropTarget = dragOverStage === stage.id;
-                    const isEmpty = stData.cards.length === 0;
-                    const isCollapsed = isEmpty && !isDropTarget && !expandedColumns[stage.id];
 
                     return (
                       <div
@@ -843,7 +884,7 @@ export default function LeadsPage() {
                           isDropTarget
                             ? 'border-crm-blue ring-2 ring-crm-blue/30 bg-blue-50/40 dark:bg-crm-blue/10'
                             : 'border-slate-200 dark:border-[#2A3042] bg-slate-100/60 dark:bg-[#141722]'
-                        }`}
+                        }${greyed(stage.id)}`}
                       >
                         {/* Header */}
                         <div className={`p-2 bg-white dark:bg-[#181B26] border-b border-slate-200 dark:border-[#2A3042] border-t-2 ${stage.headerBorder} shrink-0`}>
@@ -872,7 +913,7 @@ export default function LeadsPage() {
                                 lead={lead}
                                 density={density}
                                 onOpenDrawer={setSelectedLead}
-                                onMoveToStage={handleStageTransition}
+                                onMoveToStage={handleStageTransition} canMoveTo={canMoveTo} onDragLead={setDragged}
                                 onScheduleFollowUp={handleScheduleFollowUp}
                                 onCreateQuote={handleCreateQuote}
                               />
@@ -913,7 +954,7 @@ export default function LeadsPage() {
                         onDrop={(e) => handleDrop(e, 'won')}
                         className={`p-1.5 rounded-lg border ${
                           dragOverStage === 'won' ? 'border-emerald-500 bg-emerald-50/20' : 'border-slate-200 dark:border-slate-800 bg-emerald-500/5'
-                        }`}
+                        }${greyed('won')}`}
                       >
                         <div className="flex items-center justify-between text-[11px] font-bold text-emerald-600 mb-1 px-1">
                           <span>Won ({filteredBoardStages.won?.count || 0})</span>
@@ -926,7 +967,7 @@ export default function LeadsPage() {
                               lead={lead}
                               density={density}
                               onOpenDrawer={setSelectedLead}
-                              onMoveToStage={handleStageTransition}
+                              onMoveToStage={handleStageTransition} canMoveTo={canMoveTo} onDragLead={setDragged}
                               onScheduleFollowUp={handleScheduleFollowUp}
                               onCreateQuote={handleCreateQuote}
                             />
@@ -941,7 +982,7 @@ export default function LeadsPage() {
                         onDrop={(e) => handleDrop(e, 'lost')}
                         className={`p-1.5 rounded-lg border ${
                           dragOverStage === 'lost' ? 'border-rose-500 bg-rose-50/20' : 'border-slate-200 dark:border-slate-800 bg-rose-500/5'
-                        }`}
+                        }${greyed('lost')}`}
                       >
                         <div className="flex items-center justify-between text-[11px] font-bold text-rose-600 mb-1 px-1">
                           <span>Lost ({filteredBoardStages.lost?.count || 0})</span>
@@ -954,7 +995,7 @@ export default function LeadsPage() {
                               lead={lead}
                               density={density}
                               onOpenDrawer={setSelectedLead}
-                              onMoveToStage={handleStageTransition}
+                              onMoveToStage={handleStageTransition} canMoveTo={canMoveTo} onDragLead={setDragged}
                               onScheduleFollowUp={handleScheduleFollowUp}
                               onCreateQuote={handleCreateQuote}
                             />
@@ -969,34 +1010,6 @@ export default function LeadsPage() {
                 STAGES_CONFIG.map((stage) => {
                   const stData = filteredBoardStages[stage.id] || { count: 0, totalValue: 0, cards: [] };
                   const isDropTarget = dragOverStage === stage.id;
-                  const isEmpty = stData.cards.length === 0;
-                  const isCollapsed = isEmpty && !isDropTarget && !expandedColumns[stage.id];
-
-                  if (isCollapsed) {
-                    /* Collapsed empty column to 44px strip (Requirement 4) */
-                    return (
-                      <div
-                        key={stage.id}
-                        onClick={() =>
-                          setExpandedColumns({ ...expandedColumns, [stage.id]: true })
-                        }
-                        onDragOver={(e) => handleDragOver(e, stage.id)}
-                        onDragLeave={handleDragLeave}
-                        onDrop={(e) => handleDrop(e, stage.id)}
-                        title={`Click or drag to expand ${stage.label}`}
-                        className="w-11 min-w-[44px] h-full rounded-xl border border-dashed border-slate-300 dark:border-[#2A3042] bg-slate-100/50 dark:bg-[#141722]/50 hover:bg-slate-200/60 dark:hover:bg-slate-800/40 cursor-pointer flex flex-col items-center justify-between py-3 transition-all shrink-0 select-none"
-                      >
-                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: stage.color }} />
-                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 [writing-mode:vertical-rl] rotate-180 tracking-wide uppercase">
-                          {stage.label}
-                        </span>
-                        <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-[10px] font-bold flex items-center justify-center text-slate-600 dark:text-slate-400">
-                          0
-                        </span>
-                      </div>
-                    );
-                  }
-
                   return (
                     <div
                       key={stage.id}
@@ -1007,7 +1020,7 @@ export default function LeadsPage() {
                         isDropTarget
                           ? 'border-crm-blue ring-2 ring-crm-blue/30 bg-blue-50/40 dark:bg-crm-blue/10'
                           : 'border-slate-200 dark:border-[#2A3042] bg-slate-100/60 dark:bg-[#141722]'
-                      }`}
+                      }${greyed(stage.id)}`}
                     >
                       {/* Column Header */}
                       <div className={`p-2 bg-white dark:bg-[#181B26] border-b border-slate-200 dark:border-[#2A3042] border-t-2 ${stage.headerBorder} shrink-0`}>
@@ -1036,7 +1049,7 @@ export default function LeadsPage() {
                               lead={lead}
                               density={density}
                               onOpenDrawer={setSelectedLead}
-                              onMoveToStage={handleStageTransition}
+                              onMoveToStage={handleStageTransition} canMoveTo={canMoveTo} onDragLead={setDragged}
                               onScheduleFollowUp={handleScheduleFollowUp}
                               onCreateQuote={handleCreateQuote}
                             />
@@ -1075,9 +1088,28 @@ export default function LeadsPage() {
       />
       {orderFor && (
         <MakeOrderModal
-          key={orderFor.id} lead={orderFor} onClose={() => setOrderFor(null)} onCreateQuote={() => handleCreateQuote(orderFor)}
+          key={orderFor.id} lead={orderFor} onClose={() => setOrderFor(null)} onCreateQuote={() => {
+            const lead = orderFor;
+            setOrderFor(null);
+            makeQuote(lead, () => setOrderFor(lead)); // then back to the order, with the new quotation
+          }}
           onDone={() => { setSelectedLead(null); fetchBoardData(true); }}
         />
+      )}
+
+      <LeadBackModal move={backMove} onClose={() => setBackMove(null)} onSave={(lead, to, note) => move(lead, to, { note })} />
+      {undo && (
+        <div role="status" className="fixed bottom-20 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-4 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-2xl dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-white md:bottom-8">
+          <span>Moved to <b>{stageName(undo.to)}</b></span>
+          <button type="button" onClick={() => void takeBack()} className="rounded-lg px-2 py-1 font-bold text-crm-blue hover:underline">Undo</button>
+        </div>
+      )}
+
+      {unquoted && (
+        <div role="status" className="fixed bottom-20 left-1/2 z-[80] flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-2xl dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-white md:bottom-8">
+          <span>No quotation saved. The lead stays in <b>{stageName(unquoted.status)}</b>.</span>
+          <button type="button" onClick={() => void quotedAnyway(unquoted)} className="rounded-lg px-2 py-1 font-bold text-crm-blue hover:underline">Move to Quoted anyway</button>
+        </div>
       )}
 
       {/* ─── 5. LOST REASON MODAL (Requirement 8) ────────────────────────── */}

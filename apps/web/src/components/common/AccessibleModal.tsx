@@ -53,6 +53,11 @@ export function getModalScrollLockCount() {
   return modalScrollLockCount;
 }
 
+// Windows on top of each other: only the top one listens to Esc and Tab
+const openModals: symbol[] = [];
+/** For a window of another kind under these: leave this Esc alone */
+export const escTaken = (e: KeyboardEvent) => e.defaultPrevented || openModals.length > 0;
+
 export interface AccessibleModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -111,11 +116,21 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
     }
   }, [isDirty, onClose]);
 
+  const me = useRef(Symbol('modal')).current;
+  useEffect(() => {
+    if (!isOpen) return;
+    openModals.push(me);
+    return () => {
+      openModals.splice(openModals.indexOf(me), 1);
+    };
+  }, [isOpen, me]);
+
   // Focus trap & Esc key listener
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || openModals[openModals.length - 1] !== me) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (showDiscardConfirm) {
@@ -151,7 +166,7 @@ export const AccessibleModal: React.FC<AccessibleModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, showDiscardConfirm, handleRequestClose]);
+  }, [isOpen, showDiscardConfirm, handleRequestClose, me]);
 
   // Once per opening: running it again while someone types would pull them back to the first field
   useEffect(() => {

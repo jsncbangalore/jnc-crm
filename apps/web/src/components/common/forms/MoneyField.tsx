@@ -147,7 +147,7 @@ export const MoneyField: React.FC<MoneyFieldProps> = ({
           autoComplete="off"
           data-lpignore="true"
           data-testid={dataTestId}
-          className={`w-full rounded-xl text-xs pl-7 pr-3.5 py-2.5 font-mono transition-all outline-none ${
+          className={`h-10 w-full rounded-xl text-xs pl-7 pr-3.5 font-mono transition-all outline-none ${
             errorText
               ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 text-red-900 dark:text-red-200 bg-red-50/40 dark:bg-red-950/20 border'
               : 'border-slate-300 dark:border-[#2A3042] focus:border-crm-blue focus:ring-2 focus:ring-crm-blue/20 bg-white dark:bg-[#1E2230] text-slate-900 dark:text-white border'

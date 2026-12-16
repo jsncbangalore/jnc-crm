@@ -66,6 +66,7 @@ import CookieConsentBanner from './components/common/CookieConsentBanner';
 import ReconnectingBanner from './components/common/ReconnectingBanner';
 import RobotsMetaHandler from './components/common/RobotsMetaHandler';
 import { PopupProvider } from './contexts/PopupContext';
+import { QuickCreateProvider } from './contexts/QuickCreateContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { BrandingProvider } from './contexts/BrandingContext';
 import { checkApiCompatibility } from './utils/versionCheck';
@@ -409,7 +410,9 @@ export default function App() {
               <RobotsMetaHandler />
               <ReconnectingBanner />
               <MaintenanceNoticeBanner />
-              <AppRoutes />
+              <QuickCreateProvider>
+                <AppRoutes />
+              </QuickCreateProvider>
               <CookieConsentBanner />
             </BrowserRouter>
           </PopupProvider>

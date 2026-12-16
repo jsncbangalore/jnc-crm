@@ -1,3 +1,4 @@
+import { NumberBox } from '../common/NumberBox';
 import { ProjectSelect } from '../projects/ProjectSelect';
 import { PROJECTS_ON } from '../../utils/business';
 import React, { useState, useEffect } from 'react';
@@ -437,13 +438,12 @@ export default function EditOrderModal({
                         <label className="text-[10px] text-slate-700 dark:text-slate-400 uppercase font-bold mb-1 block">
                           Quantity *
                         </label>
-                        <input
-                          type="number"
-                          min="1"
+                        <NumberBox
+                          whole min={1} fallback={1} max={999999}
                           required
                           className="input text-xs font-mono text-center font-bold text-slate-950 dark:text-white"
                           value={line.quantity}
-                          onChange={(e) => handleQuantityChange(idx, parseInt(e.target.value) || 1)}
+                          onChange={(n) => handleQuantityChange(idx, n || 1)}
                         />
                       </div>
 
@@ -452,14 +452,11 @@ export default function EditOrderModal({
                         <label className="text-[10px] text-slate-700 dark:text-slate-400 uppercase font-bold mb-1 block">
                           Unit Rate (₹) *
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
+                        <NumberBox
                           required
                           className="input text-xs font-mono text-right font-bold text-slate-950 dark:text-white"
                           value={line.unitPrice}
-                          onChange={(e) => handleUnitPriceChange(idx, parseFloat(e.target.value) || 0)}
+                          onChange={(n) => handleUnitPriceChange(idx, n)}
                         />
                       </div>
                     </div>

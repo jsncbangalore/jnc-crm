@@ -377,7 +377,7 @@ export default function PlatformAdminsPage() {
                 <div>
                   <label className="label">Phone Number</label>
                   <input
-                    type="text"
+                    type="tel"
                     className="input text-xs"
                     placeholder="Phone Number"
                     value={form.phone}

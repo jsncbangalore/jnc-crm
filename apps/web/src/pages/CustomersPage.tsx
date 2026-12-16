@@ -17,7 +17,6 @@ import {
   RotateCcw,
   AlertTriangle,
   CheckCircle2,
-  Building,
   FileText,
   Clock,
   Sparkles,
@@ -28,6 +27,8 @@ import {
   Layers,
 } from 'lucide-react';
 import { companiesApi } from '../services/api';
+import { NewCustomerModal } from '../components/customers/NewCustomerModal';
+import { useCreated } from '../contexts/QuickCreateContext';
 import { UnifiedErrorComponent } from '../components/common/UnifiedErrorComponent';
 import { TypeSelect } from '../components/common/TypeSelect';
 
@@ -70,17 +71,7 @@ export default function CustomersPage() {
 
   // Modals state
   const [showRegisterModal, setShowRegisterModal] = useState(false);
-  const [registerForm, setRegisterForm] = useState({
-    name: '',
-    gstin: '',
-    phone: '',
-    email: '',
-    address: '',
-    city: '',
-    state: 'Karnataka',
-  });
-  const [registering, setRegistering] = useState(false);
-  const [registerError, setRegisterError] = useState<string | null>(null);
+  const [registerStart, setRegisterStart] = useState<UnifiedCustomer | null>(null);
 
   // Merge state
   const [showMergeModal, setShowMergeModal] = useState(false);
@@ -155,46 +146,12 @@ export default function CustomersPage() {
     return list;
   }, [customers, filterType, showDuplicatesOnly, possibleDuplicates]);
 
+  useCreated(['customer', 'lead', 'invoice', 'order', 'quotation'], () => void loadCustomers());
+
   // Action: Open Register Modal
   const handleOpenRegister = (cust?: UnifiedCustomer) => {
-    setRegisterForm({
-      name: cust?.name || '',
-      gstin: cust?.gstin || '',
-      phone: cust?.phone || '',
-      email: cust?.email || '',
-      address: '',
-      city: '',
-      state: 'Karnataka',
-    });
-    setRegisterError(null);
+    setRegisterStart(cust || null);
     setShowRegisterModal(true);
-  };
-
-  // Submit Register & Link
-  const handleSubmitRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!registerForm.name.trim()) {
-      setRegisterError('Customer name is required.');
-      return;
-    }
-    setRegistering(true);
-    setRegisterError(null);
-    try {
-      const res = await companiesApi.registerAndLink(registerForm);
-      showToast(
-        `Customer "${res.data?.company?.name}" registered and linked (${res.data?.linkedInvoicesCount || 0} invoices, ${res.data?.linkedOrdersCount || 0} orders).`
-      );
-      setShowRegisterModal(false);
-      await loadCustomers();
-    } catch (err: any) {
-      const msg =
-        err?.response?.data?.message ||
-        err?.message ||
-        'Failed to register customer. Please verify input.';
-      setRegisterError(msg);
-    } finally {
-      setRegistering(false);
-    }
   };
 
   // Action: Open Merge Modal
@@ -586,146 +543,15 @@ export default function CustomersPage() {
         </div>
       )}
 
-      {/* Modal: Register & Link Customer */}
-      {showRegisterModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs select-none"
-        >
-          <div className="w-full max-w-lg bg-white dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] rounded-2xl shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-crm-blue/10 text-crm-blue">
-                  <Building size={18} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Register Customer Account
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Creates customer and automatically links all existing invoices and orders
-                  </p>
-                </div>
-              </div>
-              <button aria-label="Close" type="button"
-                onClick={() => setShowRegisterModal(false)}
-                className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitRegister} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Customer / Business Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="input text-xs w-full py-1.5"
-                  value={registerForm.name}
-                  onChange={(e) => setRegisterForm({ ...registerForm, name: e.target.value })}
-                  placeholder="e.g. Bharat Tech Solutions"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    GSTIN (Optional)
-                  </label>
-                  <input autoComplete="off" name="gstin"
-                    type="text"
-                    className="input text-xs w-full py-1.5 uppercase font-mono"
-                    value={registerForm.gstin}
-                    onChange={(e) => setRegisterForm({ ...registerForm, gstin: e.target.value.toUpperCase() })}
-                    placeholder="29ABCDE1234F1Z5"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone
-                  </label>
-                  <input
-                    type="text"
-                    className="input text-xs w-full py-1.5"
-                    value={registerForm.phone}
-                    onChange={(e) => setRegisterForm({ ...registerForm, phone: e.target.value })}
-                    placeholder="9876543210"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Billing Email
-                </label>
-                <input
-                  type="email"
-                  className="input text-xs w-full py-1.5"
-                  value={registerForm.email}
-                  onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                  placeholder="accounts@company.com"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    className="input text-xs w-full py-1.5"
-                    value={registerForm.city}
-                    onChange={(e) => setRegisterForm({ ...registerForm, city: e.target.value })}
-                    placeholder="Bengaluru"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    State
-                  </label>
-                  <input
-                    type="text"
-                    className="input text-xs w-full py-1.5"
-                    value={registerForm.state}
-                    onChange={(e) => setRegisterForm({ ...registerForm, state: e.target.value })}
-                    placeholder="Karnataka"
-                  />
-                </div>
-              </div>
-
-              {registerError && (
-                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-semibold">
-                  {registerError}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowRegisterModal(false)}
-                  className="btn bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold py-1.5 px-3 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={registering}
-                  className="btn bg-crm-blue hover:bg-crm-blue-hover text-white text-xs font-bold py-1.5 px-4 rounded-lg shadow-glow-blue"
-                >
-                  {registering ? 'Registering & Linking...' : 'Register & Link'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <NewCustomerModal
+        isOpen={showRegisterModal}
+        start={registerStart}
+        onClose={() => setShowRegisterModal(false)}
+        onSaved={(message) => {
+          showToast(message);
+          void loadCustomers();
+        }}
+      />
 
       {/* Modal: Merge Duplicates */}
       {showMergeModal && mergeSource && (

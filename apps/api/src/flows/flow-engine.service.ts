@@ -1,3 +1,4 @@
+import { leadMove, moveTitle, stageName } from '../leads/lead-stage.util';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { fillTemplate } from '../whatsapp/whatsapp.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -246,9 +247,12 @@ export class FlowEngineService implements OnModuleInit, OnModuleDestroy {
       }
       case 'status': {
         if (lead.status === step.status) return { result: 'skipped', detail: `The lead is already ${step.status}` };
+        // A flow only helps a lead forward; taking it back is for people, who say why
+        if (step.status !== 'lost' && leadMove(lead.status, step.status, { admin: false }).kind !== 'free') return { result: 'skipped', detail: `The lead is ${stageName(lead.status)} and does not go back to ${stageName(step.status)}` };
+        if (step.status === 'lost' && lead.status === 'won') return { result: 'skipped', detail: 'The lead is Won' };
         await this.prisma.lead.update({ where: { id: lead.id }, data: { status: step.status } });
         await this.prisma.statusHistory.create({ data: { entityType: 'lead', entityId: lead.id, fromStatus: lead.status, toStatus: step.status, note: `By the flow "${flowName}"` } });
-        await history('status_change', `Status updated to ${step.status.toUpperCase()}`, `By the flow "${flowName}"`);
+        await history('status_change', moveTitle(lead.status, step.status), `By the flow "${flowName}"`);
         void this.stageChanged(lead.id, step.status);
         return { result: 'done', detail: step.status };
       }

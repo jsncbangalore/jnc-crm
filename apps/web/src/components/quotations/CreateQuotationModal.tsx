@@ -607,9 +607,10 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                 key={idx}
                 className="p-3 bg-slate-50 dark:bg-[#141722] rounded-xl border border-slate-200 dark:border-[#2A3042] space-y-2.5"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                {/* All start at the top: a note under one box must not push that box up */}
+                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-start">
                   {/* Product Field */}
-                  <div className="sm:col-span-4">
+                  <div className="col-span-2 sm:col-span-4">
                     <ProductField
                       value={line.name}
                       selectedSkuCode={line.skuCode}
@@ -622,8 +623,8 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                   {/* Quantity Field */}
                   <div className="sm:col-span-2">
                     <QuantityField
+                      label="Quantity"
                       value={line.quantity}
-                      unit={line.unit}
                       onChange={(q) => handleLineQtyChange(idx, q)}
                       min={1}
                       max={999999}
@@ -660,7 +661,9 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                   </div>
 
                   {/* Row Total & Delete */}
-                  <div className="sm:col-span-2 flex items-center justify-between pb-1">
+                  <div className="sm:col-span-2">
+                    <span className="mb-1.5 block text-right text-xs font-semibold text-slate-700 dark:text-slate-300">Total</span>
+                    <div className="flex h-10 items-center justify-end gap-1">
                     <div className="text-right font-mono font-bold text-xs text-crm-amber">
                       {formatIndianCurrency(calcTotals.lineTotals[idx] || 0)}
                     </div>
@@ -674,6 +677,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                         <Trash2 size={14} />
                       </button>
                     )}
+                    </div>
                   </div>
                 </div>
 

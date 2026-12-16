@@ -1360,7 +1360,7 @@ export default function UnifiedRecordPaymentModal({
                       Phone
                     </label>
                     <input
-                      type="text"
+                      type="tel"
                       className="input text-xs w-full py-1.5"
                       value={regCustomerPhone}
                       onChange={(e) => setRegCustomerPhone(e.target.value)}

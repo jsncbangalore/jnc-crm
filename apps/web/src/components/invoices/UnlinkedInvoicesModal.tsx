@@ -402,7 +402,7 @@ export default function UnlinkedInvoicesModal({
                                         Mobile / Phone
                                       </label>
                                       <input
-                                        type="text"
+                                        type="tel"
                                         value={newCustomerPhone}
                                         onChange={(e) => setNewCustomerPhone(e.target.value)}
                                         placeholder="10-digit mobile"
@@ -560,7 +560,7 @@ export default function UnlinkedInvoicesModal({
                             className="w-full px-2.5 py-1.5 rounded-lg border text-xs"
                           />
                           <input
-                            type="text"
+                            type="tel"
                             value={newCustomerPhone}
                             onChange={(e) => setNewCustomerPhone(e.target.value)}
                             placeholder="Mobile / Phone"

@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { useCreated } from '../contexts/QuickCreateContext';
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
@@ -151,6 +152,7 @@ export default function DashboardPage() {
     [kpis?.isPlatformOwner, user]
   );
 
+  useCreated(['lead', 'quotation', 'order', 'invoice', 'bill'], () => void fetchKpis(true));
   // ── Data Fetching ───────────────────────────────────────────────────────────
   const fetchKpis = useCallback(
     async (manual = false) => {

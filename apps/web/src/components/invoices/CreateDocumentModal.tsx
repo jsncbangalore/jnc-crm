@@ -1,3 +1,4 @@
+import { NumberBox } from '../common/NumberBox';
 import { askConfirm } from '../common/ConfirmDialog';
 import { ProjectSelect } from '../projects/ProjectSelect';
 import { PROJECTS_ON } from '../../utils/business';
@@ -1457,13 +1458,11 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
               <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3">
                 <div className="flex-1">
                   <label className="label text-emerald-800 dark:text-emerald-300">Advance Payment Percentage (%)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
+                  <NumberBox
+                    whole min={1} max={100} fallback={50}
                     className="input text-xs w-32 font-bold"
                     value={advancePercent}
-                    onChange={(e) => setAdvancePercent(Number(e.target.value) || 50)}
+                    onChange={setAdvancePercent}
                   />
                 </div>
                 <div className="text-right">

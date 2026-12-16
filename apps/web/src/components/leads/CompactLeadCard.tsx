@@ -18,6 +18,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Lead, LeadStatus } from '../../types';
+import { FloatBox } from '../common/FloatBox';
+import { LastMove } from './LastMove';
 import { formatDistanceToNow, isPast, isToday } from 'date-fns';
 
 export interface CompactLeadCardProps {
@@ -25,6 +27,10 @@ export interface CompactLeadCardProps {
   density: 'compact' | 'comfortable';
   onOpenDrawer: (lead: Lead) => void;
   onMoveToStage: (lead: Lead, targetStatus: LeadStatus) => void;
+  /** May this lead go there? The menu shows only what is allowed. */
+  canMoveTo?: (lead: Lead, targetStatus: LeadStatus) => boolean;
+  /** The lead that is being dragged, null when it is let go */
+  onDragLead?: (lead: Lead | null) => void;
   onScheduleFollowUp?: (lead: Lead, date: string) => void;
   onCreateQuote?: (lead: Lead) => void;
   hasQuotationAccess?: boolean;
@@ -49,6 +55,8 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
   density,
   onOpenDrawer,
   onMoveToStage,
+  canMoveTo = () => true,
+  onDragLead,
   onScheduleFollowUp,
   onCreateQuote,
   hasQuotationAccess = true,
@@ -59,6 +67,9 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
   const [scheduleDate, setScheduleDate] = useState('');
   const hoverTimerRef = useRef<NodeJS.Timeout | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const moveBtn = useRef<HTMLButtonElement>(null);
+  const dateBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => { if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current); }, []);
 
   const cleanPhone = lead.customerPhone ? lead.customerPhone.replace(/\D/g, '') : '';
   const hasPhone = Boolean(cleanPhone && cleanPhone.length >= 7);
@@ -118,6 +129,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
     e.dataTransfer.effectAllowed = 'move';
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     setShowHoverPopover(false);
+    onDragLead?.(lead);
   };
 
   return (
@@ -125,6 +137,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
       ref={cardRef}
       draggable
       onDragStart={handleDragStart}
+      onDragEnd={() => onDragLead?.(null)}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onFocus={handleMouseEnter}
@@ -170,23 +183,22 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
           {/* Move to menu button (accessible alternative to drag & drop) */}
           <div className="relative" onClick={(e) => e.stopPropagation()}>
             <button
+              ref={moveBtn}
               type="button"
+              title="Move to..."
               onClick={() => setShowMoveMenu(!showMoveMenu)}
               aria-label="Move lead stage"
-              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 max-lg:p-2"
             >
               <MoreVertical size={13} />
             </button>
 
             {showMoveMenu && (
-              <div
-                className="absolute right-0 top-5 z-40 w-40 bg-white dark:bg-[#1E2230] border border-slate-200 dark:border-[#2A3042] rounded-md shadow-lg py-1 text-xs"
-                role="menu"
-              >
+              <FloatBox anchor={moveBtn} onClose={() => setShowMoveMenu(false)} className="w-40 py-1" role="menu">
                 <div className="px-2 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
                   Move to...
                 </div>
-                {STAGES.filter((s) => s.id !== lead.status).map((st) => (
+                {STAGES.filter((s) => s.id !== lead.status && canMoveTo(lead, s.id)).map((st) => (
                   <button
                     key={st.id}
                     role="menuitem"
@@ -201,7 +213,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
                     <ArrowRight size={11} className="text-slate-400" />
                   </button>
                 ))}
-              </div>
+              </FloatBox>
             )}
           </div>
         </div>
@@ -244,6 +256,12 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
       {density === 'comfortable' && lead.queryMessage && (
         <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-1 italic mb-1">
           "{lead.queryMessage}"
+        </p>
+      )}
+
+      {lead.lastMove?.description && !lead.lastMove.description.startsWith('Taken back') && (
+        <p className="mb-1 truncate text-[11px] text-slate-600 dark:text-slate-300" title={`${lead.lastMove.title}: ${lead.lastMove.description}`}>
+          Why: {lead.lastMove.description}
         </p>
       )}
 
@@ -306,7 +324,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
 
       {/* ─── QUICK ACTIONS HOVER BAR ─────────────────────────────────────── */}
       <div
-        className="absolute top-1.5 right-1.5 z-20 flex items-center gap-1 bg-white/95 dark:bg-[#1E2230]/95 backdrop-blur-sm border border-slate-200 dark:border-[#2A3042] rounded-md px-1 py-0.5 shadow-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+        className="absolute top-1.5 right-8 z-20 hidden lg:flex items-center gap-1 bg-white/95 dark:bg-[#1E2230]/95 backdrop-blur-sm border border-slate-200 dark:border-[#2A3042] rounded-md px-1 py-0.5 shadow-sm opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Call button */}
@@ -368,6 +386,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
         {onScheduleFollowUp && (
           <div className="relative">
             <button
+              ref={dateBtn}
               type="button"
               onClick={() => setShowScheduleInput(!showScheduleInput)}
               aria-label="Schedule follow-up"
@@ -378,7 +397,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
             </button>
 
             {showScheduleInput && (
-              <div className="absolute right-0 top-6 z-50 p-2 bg-white dark:bg-[#1E2230] border border-slate-200 dark:border-[#2A3042] rounded-md shadow-xl flex items-center gap-1 text-xs">
+              <FloatBox anchor={dateBtn} onClose={() => setShowScheduleInput(false)} className="flex items-center gap-1 p-2">
                 <input
                   type="date"
                   value={scheduleDate}
@@ -397,7 +416,7 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
                 >
                   Save
                 </button>
-              </div>
+              </FloatBox>
             )}
           </div>
         )}
@@ -405,41 +424,25 @@ export const CompactLeadCard: React.FC<CompactLeadCardProps> = ({
 
       {/* ─── 400ms HOVER POPOVER (Requirement 6) ─────────────────────────── */}
       {showHoverPopover && !showMoveMenu && !showScheduleInput && (
-        <div
-          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 z-50 w-72 p-3 bg-slate-950 text-white rounded-lg shadow-2xl text-xs space-y-1.5 pointer-events-none animate-in fade-in zoom-in-95 duration-150"
-          role="tooltip"
-        >
-          <div className="flex items-center justify-between border-b border-slate-800 pb-1">
-            <span className="font-mono text-purple-300 font-bold">{lead.leadNumber}</span>
-            <span className="capitalize text-slate-400">{lead.status}</span>
-          </div>
+        <FloatBox anchor={cardRef} side="beside" onClose={() => setShowHoverPopover(false)} className="pointer-events-none w-72 space-y-2 p-3" role="tooltip">
           <div>
-            <span className="font-bold text-white">{lead.customerName}</span>
-            {(lead.company?.name || lead.companyName) && (
-              <p className="text-slate-400 text-[11px]">{lead.company?.name || lead.companyName}</p>
-            )}
+            <p className="text-sm font-bold">{lead.customerName}</p>
+            {(lead.company?.name || lead.companyName) && <p className="text-slate-500 dark:text-slate-400">{lead.company?.name || lead.companyName}</p>}
           </div>
-          <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-300 pt-0.5">
-            <div>Phone: {lead.customerPhone || 'N/A'}</div>
-            <div>City: {lead.city || 'N/A'}</div>
-            <div>Value: {formattedValue || '₹0'}</div>
-            <div>Urgency: {lead.urgency || 'standard'}</div>
-          </div>
-          {lead.productName && (
-            <div className="text-[11px] text-slate-300">
-              Product: <span className="text-white">{lead.productName}</span>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {([['Phone', lead.customerPhone], ['City', lead.city], ['Product', lead.productName], ['Value', formattedValue], ['Owner', lead.ownerDisplayName || lead.assignedTo?.name || 'Unassigned']] as const).filter(([, v]) => v).map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt className="text-slate-500 dark:text-slate-400">{k}</dt>
+                <dd className="min-w-0 break-words">{v}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+          {lead.lastMove && (
+            <div className="border-t border-slate-200 pt-2 dark:border-[#2A3042]">
+              <LastMove move={lead.lastMove} />
             </div>
           )}
-          {lead.lostReason && (
-            <div className="text-[11px] text-rose-400">
-              Lost Reason: {lead.lostReason}
-            </div>
-          )}
-          <div className="text-[10px] text-slate-400 border-t border-slate-800 pt-1 flex justify-between">
-            <span>Owner: {lead.ownerDisplayName || 'Unassigned'}</span>
-            <span>Click to open full drawer</span>
-          </div>
-        </div>
+        </FloatBox>
       )}
     </div>
   );

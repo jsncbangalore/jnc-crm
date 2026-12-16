@@ -30,6 +30,10 @@ import {
   IsNotPlaceholderName,
 } from '../common/validation.transformers';
 import { normalizeToE164, isPlaceholderCustomerName } from '../common/shared-validation';
+import { Transform } from 'class-transformer';
+
+/** An optional field that was left empty, or holds only spaces, counts as not given. Put it first: the top one runs last. */
+const EmptyIsNone = () => Transform(({ value }) => (typeof value === 'string' && !value.trim() ? undefined : value));
 
 export function cleanCustomerName(name: string): string {
   if (!name) return '';
@@ -49,30 +53,43 @@ export class RegisterAndLinkCustomerDto {
   @IsNotPlaceholderName()
   name: string;
 
+  @EmptyIsNone()
+  @CleanGstin()
   @IsString()
   @IsOptional()
+  @IsValidGstin()
   gstin?: string;
 
+  @EmptyIsNone()
+  @CleanPhone()
   @TrimString()
   @IsString()
   @IsOptional()
   @MaxLength(20)
+  @IsValidPhone()
   phone?: string;
 
+  @EmptyIsNone()
   @IsEmail()
   @IsOptional()
   email?: string;
 
+  @SanitizeText()
   @IsString()
   @IsOptional()
+  @MaxLength(300)
   address?: string;
 
+  @SanitizeText()
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   city?: string;
 
+  @SanitizeText()
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   state?: string;
 }
 
@@ -95,6 +112,7 @@ export class CreateCompanyDto {
   @IsNotPlaceholderName()
   name: string;
 
+  @EmptyIsNone()
   @CleanGstin()
   @IsString()
   @IsOptional()
@@ -121,10 +139,12 @@ export class CreateCompanyDto {
   @IsOptional()
   website?: string;
 
+  @EmptyIsNone()
   @IsEmail()
   @IsOptional()
   billingEmail?: string;
 
+  @EmptyIsNone()
   @CleanPhone()
   @TrimString()
   @IsString()
@@ -133,6 +153,7 @@ export class CreateCompanyDto {
   @IsValidPhone()
   phone?: string;
 
+  @EmptyIsNone()
   @IsEmail()
   @IsOptional()
   email?: string;
@@ -141,6 +162,7 @@ export class CreateCompanyDto {
   @IsOptional()
   pincode?: string;
 
+  @EmptyIsNone()
   @CleanPan()
   @IsString()
   @IsOptional()
@@ -641,6 +663,8 @@ export class CompaniesService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // The same form sent twice at once makes one customer
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`customer:${tenantId}:${trimmedName.toLowerCase()}`}))`;
       // Find or create company
       let company = await tx.company.findFirst({
         where: {
@@ -652,6 +676,12 @@ export class CompaniesService {
           ],
         },
       });
+
+      // The GSTIN of another customer: its documents must not land on this name
+      if (company && company.name.trim().toLowerCase() !== trimmedName.toLowerCase()) {
+        throw new ConflictException(`A customer with GSTIN ${dto.gstin} already exists (${company.name}). Check the GSTIN, or use that customer.`);
+      }
+      const existed = Boolean(company);
 
       const normEmail = dto.email?.trim().toLowerCase() || null;
       const normPhone = dto.phone?.trim() ? normalizeToE164(dto.phone) : null;
@@ -759,6 +789,7 @@ export class CompaniesService {
 
       return {
         success: true,
+        existed,
         company,
         linkedInvoicesCount: unlinkedInvoices.length,
         linkedOrdersCount: unlinkedOrders.length,
@@ -786,6 +817,11 @@ export class CompaniesService {
     });
     if (!target) {
       throw new NotFoundException('Target company not found.');
+    }
+
+    // Two GSTINs are two tax registrations: merging would put the wrong GSTIN on invoices that were already sent
+    if (source.gstin && target.gstin && source.gstin.toUpperCase() !== target.gstin.toUpperCase()) {
+      throw new BadRequestException(`These customers have different GSTINs (${source.gstin} and ${target.gstin}), so they stay separate. If one of them is wrong, correct it first.`);
     }
 
     // Check period lock on source documents

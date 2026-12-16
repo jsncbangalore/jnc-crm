@@ -787,7 +787,7 @@ const escapeSnippetHtml = (val: unknown): string =>
                           <div>
                             <label className="label text-[11px] font-bold text-slate-700 dark:text-slate-300">Contact Phone</label>
                             <input
-                              type="text"
+                              type="tel"
                               value={generatorPhone}
                               onChange={(e) => setGeneratorPhone(e.target.value)}
                               placeholder="10-digit mobile number"

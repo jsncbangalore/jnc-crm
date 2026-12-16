@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { moveTitle } from '../leads/lead-stage.util';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopingService, ScopedUser } from '../auth/scoping.service';
@@ -515,11 +516,15 @@ export class QuotationsService {
       });
 
       if (dto.leadId) {
-        await tx.lead.updateMany({
-          where: { id: dto.leadId, tenantId },
-          data: { status: 'quoted' },
-        }).catch(() => {});
-        void this.flows.stageChanged(dto.leadId, 'quoted');
+        // A second quotation for a customer who already bought does not take the lead out of Won
+        const before = await tx.lead.findFirst({ where: { id: dto.leadId, tenantId, deletedAt: null, status: { notIn: ['quoted', 'won'] } }, select: { status: true } });
+        if (before) {
+          const note = `Quotation ${quoteNumber} was made`;
+          await tx.lead.updateMany({ where: { id: dto.leadId, tenantId }, data: { status: 'quoted', lostReason: null, lastActivityAt: new Date() } });
+          await tx.statusHistory.create({ data: { entityType: 'lead', entityId: dto.leadId, fromStatus: before.status, toStatus: 'quoted', changedById: user.id, note } });
+          await tx.leadActivity.create({ data: { leadId: dto.leadId, userId: user.id, type: 'status_change', title: moveTitle(before.status, 'quoted'), description: note, isCompleted: true, completedAt: new Date() } });
+          void this.flows.stageChanged(dto.leadId, 'quoted');
+        }
       }
 
       await this.auditService.log({

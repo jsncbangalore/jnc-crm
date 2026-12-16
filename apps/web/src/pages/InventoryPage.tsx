@@ -1,4 +1,5 @@
 /** Inventory: one row per item and one stock figure, with movements, transfers and a shared buying list. */
+import { useCreated } from '../contexts/QuickCreateContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ChevronDown, Download, Plus, RefreshCw, Search, Upload, Warehouse as WarehouseIcon, X } from 'lucide-react';
@@ -94,6 +95,7 @@ export default function InventoryPage() {
     if (params.has('action') || params.has('_t')) set({ action: '', _t: '' });
   }, [rawTab, params, navigate, set]);
 
+  useCreated(['item', 'bill'], () => void load());
   // How much this company wants to see comes with the list itself
   const simple = Boolean(data && data.mode !== 'full');
   const makes = data?.mode !== 'stock';
