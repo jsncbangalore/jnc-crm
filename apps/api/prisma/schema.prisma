@@ -2232,6 +2232,8 @@ model Feedback {
   photo      String? // data:image, made small in the browser
   status     String   @default("new") // new | working | solved
   userUnread Boolean  @default(false) // the platform team answered and the person has not looked yet
+  userReadAt DateTime? // the person last looked: the team's messages up to here are read (two ticks)
+  teamReadAt DateTime? // the platform team last looked: the person's messages up to here are read
   lastAt     DateTime @default(now()) // newest message from either side
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

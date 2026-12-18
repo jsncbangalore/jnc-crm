@@ -611,12 +611,12 @@ export default function Navbar() {
               {!isPlatformOwner && (
                 <NavLink
                   role="menuitem"
-                  to="/feedback"
+                  to="/settings/help/chat"
                   onClick={() => setProfileOpen(false)}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors mb-1"
                 >
                   <MessageSquare size={13} className="text-crm-blue shrink-0" />
-                  <span>Send feedback</span>
+                  <span>Chat with the CRM team</span>
                   {feedbackNews > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-4 text-white">{feedbackNews} new</span>}
                 </NavLink>
               )}

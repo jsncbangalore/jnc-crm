@@ -59,9 +59,13 @@ export class FeedbackService {
       where: { userId: user.id, tenantId: requireTenantId(user) },
       orderBy: { lastAt: 'desc' },
       take: 100,
-      select: { id: true, kind: true, text: true, status: true, userUnread: true, createdAt: true, lastAt: true },
+      select: {
+        id: true, kind: true, text: true, status: true, userUnread: true, createdAt: true, lastAt: true,
+        messages: { where: { internal: false }, orderBy: { createdAt: 'desc' }, take: 1, select: { text: true, fromPlatform: true, createdAt: true } },
+      },
     });
-    return { items: rows };
+    // the newest message is the preview of the chat, as in a phone's chat list
+    return { items: rows.map(({ messages, ...r }) => ({ ...r, last: messages[0] ? { text: messages[0].text.slice(0, 120), fromPlatform: messages[0].fromPlatform, at: messages[0].createdAt } : { text: r.text.slice(0, 120), fromPlatform: false, at: r.createdAt } })) };
   }
 
   async unread(user: any) {
@@ -70,8 +74,9 @@ export class FeedbackService {
 
   async open(id: string, user: any) {
     const f = await this.own(id, user);
-    if (f.userUnread && !user.impersonatorAdminId) await this.prisma.feedback.update({ where: { id }, data: { userUnread: false } });
-    return { id: f.id, kind: f.kind, text: f.text, page: f.page, photo: f.photo, status: f.status, createdAt: f.createdAt, messages: this.messages(f.messages) };
+    // the person has seen everything up to now (not when the CRM team looks from inside the company)
+    if (!user.impersonatorAdminId) await this.prisma.feedback.update({ where: { id }, data: { userUnread: false, userReadAt: new Date() } });
+    return { id: f.id, kind: f.kind, text: f.text, page: f.page, photo: f.photo, status: f.status, createdAt: f.createdAt, teamReadAt: f.teamReadAt, messages: this.messages(f.messages) };
   }
 
   /** An answer to something solved opens it again */
@@ -105,7 +110,8 @@ export class FeedbackService {
         take: PER_PAGE,
         select: {
           id: true, kind: true, text: true, page: true, status: true, userName: true, userRole: true, createdAt: true, lastAt: true, tenant: company,
-          messages: { where: { internal: false }, orderBy: { createdAt: 'desc' }, take: 1, select: { fromPlatform: true } },
+          teamReadAt: true,
+          messages: { where: { internal: false }, orderBy: { createdAt: 'desc' }, take: 30, select: { text: true, fromPlatform: true, createdAt: true } },
         },
       }),
       this.prisma.feedback.count({ where }),
@@ -113,7 +119,13 @@ export class FeedbackService {
     ]);
     const counts = Object.fromEntries(groups.map((g) => [g.status, g._count]));
     return {
-      items: rows.map(({ messages, ...r }) => ({ ...r, waitsForUs: r.status !== 'solved' && !messages[0]?.fromPlatform })),
+      items: rows.map(({ messages, teamReadAt, ...r }) => {
+        const seen = teamReadAt?.getTime() || 0;
+        // the person's messages the team has not opened yet (the first message counts too)
+        const unread = messages.filter((m) => !m.fromPlatform && m.createdAt.getTime() > seen).length + (r.createdAt.getTime() > seen && !messages.some((m) => m.fromPlatform) ? 1 : 0);
+        const last = messages[0] ? { text: messages[0].text.slice(0, 120), fromPlatform: messages[0].fromPlatform, at: messages[0].createdAt } : { text: r.text.slice(0, 120), fromPlatform: false, at: r.createdAt };
+        return { ...r, last, unread, waitsForUs: r.status !== 'solved' && !messages[0]?.fromPlatform };
+      }),
       total,
       pages: Math.max(1, Math.ceil(total / PER_PAGE)),
       counts: { new: counts.new || 0, working: counts.working || 0, solved: counts.solved || 0 },
@@ -124,7 +136,9 @@ export class FeedbackService {
     return { count: await this.prisma.feedback.count({ where: { status: 'new' } }) };
   }
 
-  async read(id: string) {
+  /** The platform team opens a chat: everything the person wrote up to now counts as read */
+  async read(id: string, seen = true) {
+    if (seen) await this.prisma.feedback.updateMany({ where: { id }, data: { teamReadAt: new Date() } });
     const f = await this.prisma.feedback.findUnique({ where: { id }, include: { tenant: company, messages: { orderBy: { createdAt: 'asc' } } } });
     if (!f) throw new NotFoundException('This feedback was not found.');
     return { ...f, messages: f.messages.map((m) => ({ ...this.messages([m])[0], internal: m.internal })) };

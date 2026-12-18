@@ -127,16 +127,11 @@ export default function MobileDock() {
 
                 <div className="rounded-2xl border border-slate-200 dark:border-[#2A3042] divide-y divide-slate-100 dark:divide-[#2A3042] overflow-hidden">
                   <NavLink to={isPlatform ? '/platform/account' : '/settings'} className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                    <Settings size={17} className="text-crm-blue" /> Settings
+                    <Settings size={17} className="text-crm-blue" /> Settings {!isPlatform && <Dot n={news} />}
                   </NavLink>
                   <NavLink to="/account" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
                     <User size={17} className="text-crm-blue" /> My account
                   </NavLink>
-                  {!isPlatform && (
-                    <NavLink to="/feedback" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      <MessageSquare size={17} className="text-crm-blue" /> Feedback <Dot n={news} />
-                    </NavLink>
-                  )}
                   <InstallAppButton className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left" />
                   <button type="button" onClick={() => { setOpen(false); openCookiePreferencesPanel(); }} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
                     <Cookie size={17} className="text-amber-500" /> Privacy and cookies

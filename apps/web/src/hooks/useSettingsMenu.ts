@@ -67,6 +67,7 @@ const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
   },
   { key: 'help', title: 'Help', icon: LifeBuoy, links: [
     { key: 'help', label: 'Help', to: '/settings/help', icon: LifeBuoy, words: 'support guide question contact problem', companyOnly: true },
+    { key: 'chat', label: 'Chat with the CRM team', to: '/settings/help/chat', icon: MessageSquare, words: 'feedback message problem idea question support answer reply', companyOnly: true },
     { key: 'access', label: 'Give the CRM team access', to: '/settings/help/access', icon: KeyRound, words: 'support access login as enter look inside problem team', companyOnly: true },
   ] },
   { key: 'safety', title: 'Safety', icon: History, links: [{ key: 'audit', label: 'Activity log', to: '/audit-logs', icon: History, words: 'audit security who did what history sign-in', needs: ['audit_logs'] }] },

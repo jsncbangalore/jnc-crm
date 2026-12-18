@@ -7,13 +7,17 @@ import { X } from 'lucide-react';
 
 export function SidePanel({ title, subtitle, onClose, children, wide }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Only when the window opens and closes: a page that passes a new onClose on every key press
+  // must not move the cursor out of the box being typed in
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     box.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[role=dialog][aria-modal=true]:not([data-side-panel])') && onClose();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[role=dialog][aria-modal=true]:not([data-side-panel])') && close.current();
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('keydown', key); before?.focus?.(); };
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-[90] flex justify-end" data-side-panel-host>
       <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="absolute inset-0 cursor-default bg-black/30" />

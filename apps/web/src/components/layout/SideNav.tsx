@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Settings, ChevronsLeft, ChevronsRight, Menu, MessageSquare, X } from 'lucide-react';
+import { Settings, ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
@@ -83,16 +83,10 @@ export default function SideNav() {
         ))}
       </nav>
       <div className={`border-t border-slate-200 dark:border-[#2A3042] flex shrink-0 flex-col gap-0.5 py-2 ${labels ? 'px-3' : 'px-2'}`}>
-        {!isPlatform && (
-          <Link to="/feedback" onClick={onClick} title={labels ? undefined : 'Feedback'} aria-label="Feedback" aria-current={location.pathname === '/feedback' ? 'page' : undefined} className={linkClass(location.pathname === '/feedback', labels)}>
-            <span className="relative shrink-0"><MessageSquare size={18} className={location.pathname === '/feedback' ? 'text-crm-blue' : 'opacity-80'} />{!labels && <Badge n={news} small />}</span>
-            {labels && <span>Feedback</span>}
-            {labels && <Badge n={news} />}
-          </Link>
-        )}
         <NavLink to={isPlatform ? '/platform/account' : '/settings'} onClick={onClick} title={labels ? undefined : 'Settings'} aria-label="Settings" className={linkClass(inSettings, labels)}>
-          <Settings size={18} className={`shrink-0 ${inSettings ? 'text-crm-blue' : 'opacity-80'}`} />
+          <span className="relative shrink-0"><Settings size={18} className={inSettings ? 'text-crm-blue' : 'opacity-80'} />{!labels && !isPlatform && <Badge n={news} small />}</span>
           {labels && <span>Settings</span>}
+          {labels && !isPlatform && <Badge n={news} />}
         </NavLink>
       </div>
     </>
