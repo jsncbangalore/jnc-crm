@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { AuthOnly, PageAccess } from '../auth/page-access.decorator';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { FeedbackListDto, FeedbackStatusDto, FeedbackTextDto, PlatformMessageDto, SendFeedbackDto } from './feedback.dto';
+import { BookDto, BookingChangeDto, BookingListDto, FeedbackListDto, FeedbackStatusDto, FeedbackTextDto, HoursDto, PlatformMessageDto, SendFeedbackDto, TeamNotesDto } from './feedback.dto';
+import { BookingsService } from './bookings.service';
 import { FeedbackService } from './feedback.service';
 import { PlatformNeeds, PlatformOwnerGuard } from '../platform/platform-owner.guard';
 
@@ -75,8 +76,79 @@ export class PlatformFeedbackController {
     return this.feedback.write(id, dto.text, Boolean(dto.internal), user);
   }
 
+  @Patch(':id/notes')
+  notes(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TeamNotesDto, @CurrentUser() user: any) {
+    return this.feedback.notes(id, dto, user);
+  }
+
   @Patch(':id')
   setStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: FeedbackStatusDto) {
     return this.feedback.setStatus(id, dto.status);
+  }
+}
+
+/** Settings > Help: is the CRM team at work now, free times, and the person's own bookings */
+@Controller('support-bookings')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@AuthOnly()
+export class SupportBookingsController {
+  constructor(private readonly bookings: BookingsService) {}
+
+  @Get('status')
+  status() {
+    return this.bookings.status();
+  }
+
+  @Get('slots')
+  slots() {
+    return this.bookings.slots();
+  }
+
+  @Get()
+  mine(@CurrentUser() user: any) {
+    return this.bookings.mine(user);
+  }
+
+  @Throttle(few)
+  @Post()
+  book(@Body() dto: BookDto, @CurrentUser() user: any) {
+    return this.bookings.book(dto, user);
+  }
+
+  @Post(':id/cancel')
+  cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.bookings.cancel(id, user);
+  }
+}
+
+/** The bookings of all companies and the booking hours, for the platform team (Feedback > Bookings) */
+@Controller('platform/bookings')
+@UseGuards(AuthGuard('jwt'), RolesGuard, PlatformOwnerGuard)
+@PlatformNeeds('feedback')
+@Roles('platform_super_admin')
+@PageAccess('platform_feedback')
+export class PlatformBookingsController {
+  constructor(private readonly bookings: BookingsService) {}
+
+  @Get()
+  list(@Query() q: BookingListDto) {
+    return this.bookings.list(q.when || 'upcoming');
+  }
+
+  @Get('hours')
+  async hours() {
+    const h = await this.bookings.hours();
+    return { ...h, text: this.bookings.hoursText(h) };
+  }
+
+  @Put('hours')
+  async setHours(@Body() dto: HoursDto, @CurrentUser() user: any) {
+    const h = await this.bookings.setHours(dto, user);
+    return { ...h, text: this.bookings.hoursText(h) };
+  }
+
+  @Patch(':id')
+  change(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BookingChangeDto) {
+    return this.bookings.change(id, dto);
   }
 }

@@ -25,6 +25,7 @@ import { validatePasswordPolicy } from '../common/password-policy';
 import { PRODUCT_NAME, BRAND } from '../common/brand';
 import { PlatformAuditService } from './platform-audit.service';
 import { provisionTenantRecords, formatIndianPhone } from '../common/tenant-provisioning';
+import { SupportAccessService } from '../support-access/support-access.service';
 
 export interface CreateTenantDto {
   code: string;            // e.g. "VERTEX", "ACME"
@@ -71,6 +72,7 @@ export class PlatformService {
     private jwtService: JwtService,
     private notificationsService: NotificationsService,
     private auditService: PlatformAuditService,
+    private supportAccess: SupportAccessService,
   ) {}
 
   /**
@@ -993,6 +995,7 @@ export class PlatformService {
     } catch {
       // Non-blocking audit log
     }
+    void this.supportAccess.entered(tenant.id); // the company admins get an email and a bell note; never waited for
 
     return {
       accessToken,

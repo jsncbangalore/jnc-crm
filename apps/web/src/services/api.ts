@@ -2436,7 +2436,7 @@ export const feedbackApi = {
   mine: () => api.get('/feedback'),
   unread: () => api.get('/feedback/unread', { isBackground: true } as any),
   open: (id: string) => api.get(`/feedback/${id}`),
-  send: (data: { kind: string; text: string; page?: string; photo?: string }) => api.post('/feedback', data),
+  send: (data: { kind: string; text: string; page?: string; photo?: string; urgent?: boolean; helperAsked?: string[]; helperShown?: string[] }) => api.post('/feedback', data),
   answer: (id: string, text: string) => api.post(`/feedback/${id}/messages`, { text }),
 };
 
@@ -2446,6 +2446,24 @@ export const platformFeedbackApi = {
   read: (id: string) => api.get(`/platform/feedback/${id}`),
   write: (id: string, text: string, internal: boolean) => api.post(`/platform/feedback/${id}/messages`, { text, internal }),
   setStatus: (id: string, status: string) => api.patch(`/platform/feedback/${id}`, { status }),
+  notes: (id: string, data: { summary?: string; next?: string; nextAt?: string }) => api.patch(`/platform/feedback/${id}/notes`, data),
+};
+
+/** Book a time with the CRM team (Settings > Help) */
+export const bookingsApi = {
+  status: () => api.get('/support-bookings/status', { isBackground: true } as any),
+  slots: () => api.get('/support-bookings/slots'),
+  mine: () => api.get('/support-bookings'),
+  book: (data: { startsAt: string; way: string; phone?: string; problem: string; feedbackId?: string }) => api.post('/support-bookings', data),
+  cancel: (id: string) => api.post(`/support-bookings/${id}/cancel`),
+};
+
+/** All bookings and the booking hours (platform team, Feedback > Bookings) */
+export const platformBookingsApi = {
+  list: (when: string) => api.get('/platform/bookings', { params: { when } }),
+  change: (id: string, data: { status?: string; link?: string; teamNote?: string }) => api.patch(`/platform/bookings/${id}`, data),
+  hours: () => api.get('/platform/bookings/hours'),
+  setHours: (data: { days: number[]; from: number; to: number }) => api.put('/platform/bookings/hours', data),
 };
 
 /** New companies, trials, call notes and website demo requests (platform team) */

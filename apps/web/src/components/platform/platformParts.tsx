@@ -124,15 +124,16 @@ export function TrialWindow({ s, onClose, onSaved }: { s: TrialCompany; onClose:
 }
 
 /** Whether the company lets the CRM team in (Login As), and why */
-export function AccessNote({ c }: { c: { supportAccessUntil?: string | null; supportAccessByName?: string | null; supportAccessReason?: string | null } }) {
+export function AccessNote({ c }: { c: { supportAccessUntil?: string | null; supportAccessByName?: string | null; supportAccessReason?: string | null; supportAccessMode?: string | null } }) {
   const open = Boolean(c.supportAccessUntil && new Date(c.supportAccessUntil).getTime() > Date.now());
   return open ? (
     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-100">
       <p className="font-bold">Access given until {new Date(c.supportAccessUntil!).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}{c.supportAccessByName ? ` by ${c.supportAccessByName}` : ''}</p>
+      <p className="mt-0.5 font-semibold">{c.supportAccessMode === 'look' ? 'Look only: you can see everything, but not change anything.' : 'You may fix things (never passwords, two-step sign-in, email or phone).'}</p>
       {c.supportAccessReason && <p className="mt-0.5 break-words">The problem: {c.supportAccessReason}</p>}
     </div>
   ) : (
-    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:bg-white/5 dark:text-slate-300">No access given: Login As needs the company to give access first (their Settings, Help, Give the CRM team access).</p>
+    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:bg-white/5 dark:text-slate-300">No access given: Login As needs the company to give access first (their Settings, then Help, then Access).</p>
   );
 }
 export const accessOpen = (c: { supportAccessUntil?: string | null }) => Boolean(c.supportAccessUntil && new Date(c.supportAccessUntil).getTime() > Date.now());

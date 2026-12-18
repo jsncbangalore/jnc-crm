@@ -53,7 +53,7 @@ export function ChatThread({ messages, top }: { messages: ChatMessage[]; top?: R
             <div className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${m.note ? 'border border-dashed border-amber-400 bg-amber-50 text-amber-950 dark:border-amber-500/50 dark:bg-amber-500/10 dark:text-amber-100' : m.mine ? 'rounded-br-md bg-crm-blue text-white' : 'rounded-bl-md bg-white text-slate-900 dark:bg-[#1E2230] dark:text-slate-100'}`}>
                 {(!m.mine || m.note) && <p className={`mb-0.5 flex items-center gap-1 text-xs font-bold ${m.note ? '' : 'text-crm-blue dark:text-blue-300'}`}>{m.note && <StickyNote size={12} aria-hidden="true" />}{m.note ? `Note for the team · ${m.author}` : m.author}</p>}
-                <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                <p className={`whitespace-pre-wrap break-words ${m.mine && !m.note ? '!text-white' : ''}`}>{m.text}</p>
                 <p className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${m.mine && !m.note ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>
                   {time(m.at)}
                   {m.mine && !m.note && (m.read ? <CheckCheck size={14} className="text-sky-200" aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}

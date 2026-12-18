@@ -19,12 +19,14 @@ import Footer from '../common/Footer';
 import SessionExpiredBanner from './SessionExpiredBanner';
 import TrialBanner from './TrialBanner';
 import WelcomeTour from '../onboarding/WelcomeTour';
+import { useInsidePageLog } from '../../hooks/useInsidePageLog';
 
 export default function AppLayout({ children }: { children?: React.ReactNode } = {}) {
   const { user, updateUser, logout, sessionExpired, exitImpersonation, isImpersonating } = useAuth();
   const { branding } = useBranding();
   const { hasZeroPages } = useAllowedPages();
   const { inSettings } = useNavModel();
+  useInsidePageLog(); // the CRM team inside a company: pages opened, for the company's Help > Access
   const { pathname, search } = useLocation();
   /** Pages that use the whole screen: no main menu, only their own way back */
   const fullPage = pathname === '/platform/checks';

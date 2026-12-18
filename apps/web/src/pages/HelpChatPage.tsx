@@ -5,8 +5,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ImagePlus, MessageSquarePlus, Search, Send, X } from 'lucide-react';
-import { PageTitle } from '../components/settings/PageTitle';
+import { ArrowLeft, CalendarClock, ImagePlus, MessageSquarePlus, Search, Send, X } from 'lucide-react';
+import HelpHeader from '../components/feedback/HelpHeader';
 import { ChatComposer, ChatMessage, ChatThread, Inbox, useLive } from '../components/feedback/Chat';
 import { KINDS, Kind, Message, StatusTag, USER_STATUS } from '../components/feedback/feedbackParts';
 import { control, mainBtn, plainBtn } from '../components/inventory/inventoryUi';
@@ -17,8 +17,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { BEFORE_SETTINGS_KEY } from '../hooks/useNavModel';
 import { feedbackChanged } from '../hooks/useFeedbackNews';
 
-interface Row { id: string; kind: string; text: string; status: string; userUnread: boolean; createdAt: string; lastAt: string; last: { text: string; fromPlatform: boolean; at: string } }
-interface Open { id: string; kind: string; text: string; page: string | null; photo: string | null; status: string; createdAt: string; teamReadAt: string | null; messages: Message[] }
+interface Row { id: string; kind: string; text: string; status: string; userUnread: boolean; urgent?: boolean; createdAt: string; lastAt: string; last: { text: string; fromPlatform: boolean; at: string } }
+interface Open { id: string; kind: string; text: string; page: string | null; photo: string | null; status: string; createdAt: string; teamReadAt: string | null; leavesAt: string | null; messages: Message[] }
 
 const short = (d: string) => { const x = new Date(d); return x.toDateString() === new Date().toDateString() ? x.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : x.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }); };
 const lastPage = () => { try { const p = (sessionStorage.getItem(BEFORE_SETTINGS_KEY) || '').split(/[?#]/)[0]; return p && p !== '/' ? p : ''; } catch { return ''; } };
@@ -54,7 +54,7 @@ export default function HelpChatPage() {
   const read = open?.teamReadAt ? new Date(open.teamReadAt).getTime() : 0;
   const messages: ChatMessage[] = open ? [
     { id: 'first', mine: true, author: user?.name || 'You', text: open.text, at: open.createdAt, read: read >= new Date(open.createdAt).getTime() },
-    ...open.messages.map((m) => ({ id: m.id, mine: !m.fromPlatform, author: m.fromPlatform ? `${m.authorName}, CRM team` : m.authorName, text: m.text, at: m.createdAt, read: !m.fromPlatform && read >= new Date(m.createdAt).getTime() })),
+    ...open.messages.map((m) => ({ id: m.id, mine: !m.fromPlatform, author: m.fromPlatform ? 'CRM team' : m.authorName, text: m.text, at: m.createdAt, read: !m.fromPlatform && read >= new Date(m.createdAt).getTime() })),
   ] : [];
   const shown = (rows || []).filter((r) => !find.trim() || `${r.text} ${r.last.text}`.toLowerCase().includes(find.trim().toLowerCase()));
 
@@ -77,7 +77,7 @@ export default function HelpChatPage() {
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2"><Kind kind={r.kind} /><span className="ml-auto shrink-0 text-xs text-slate-500 dark:text-slate-400">{short(r.last.at)}</span></span>
                   <span className={`mt-1 block truncate text-sm ${r.userUnread ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>{r.last.fromPlatform ? 'CRM team: ' : 'You: '}{r.last.text}</span>
-                  <span className="mt-1 flex items-center gap-2"><StatusTag status={r.status} words={USER_STATUS} />{r.userUnread && <span className="ml-auto rounded-full bg-crm-blue px-2 text-xs font-bold leading-5 text-white">New</span>}</span>
+                  <span className="mt-1 flex items-center gap-2"><StatusTag status={r.status} words={USER_STATUS} />{r.urgent && r.status !== 'solved' && <span className="rounded-full bg-rose-100 px-2 text-xs font-bold leading-5 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">Urgent</span>}{r.userUnread && <span className="ml-auto rounded-full bg-crm-blue px-2 text-xs font-bold leading-5 text-white">New</span>}</span>
                 </span>
               </button>
             </li>
@@ -100,17 +100,22 @@ export default function HelpChatPage() {
             <p className="truncate text-sm font-bold text-slate-900 dark:text-white">CRM team</p>
             <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400"><Kind kind={open.kind} /><StatusTag status={open.status} words={USER_STATUS} />{open.page && <span>Page: {open.page}</span>}</p>
           </div>
+          {!isImpersonating && open.status !== 'solved' && <Link to={`/support/book?chat=${open.id}&problem=${encodeURIComponent(open.text.slice(0, 900))}`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-crm-blue px-3 py-1 text-xs font-bold text-crm-blue hover:bg-crm-blue/10"><CalendarClock size={13} aria-hidden="true" /> Book a time</Link>}
         </div>
         <ChatThread messages={messages} top={open.photo ? <div className="flex justify-end"><img src={open.photo} alt="The picture you sent" className="max-h-56 w-auto rounded-xl border border-slate-200 dark:border-[#2A3042]" /></div> : undefined} />
-        <ChatComposer onSend={(t) => answer(t)} placeholder={open.status === 'solved' ? 'Not solved for you? Write to us' : 'Write a message'} disabled={isImpersonating ? 'You are inside this company as the CRM team: only the person themself can write here.' : undefined} />
+        {open.status === 'solved' ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-[#2A3042] dark:bg-emerald-500/10 dark:text-emerald-200">
+            <p className="min-w-0 flex-1"><b>This chat is solved and closed.</b>{open.leavesAt && <> It leaves your list on {new Date(open.leavesAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}.</>} Need more help? Start a new chat.</p>
+            {!isImpersonating && <button type="button" onClick={() => go({ new: '1' })} className="inline-flex items-center gap-1.5 rounded-lg bg-crm-blue px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"><MessageSquarePlus size={14} aria-hidden="true" /> New chat</button>}
+          </div>
+        ) : <ChatComposer onSend={(t) => answer(t)} placeholder="Write a message" disabled={isImpersonating ? 'You are inside this company as the CRM team: only the person themself can write here.' : undefined} />}
       </>
     );
 
   return (
     <div className="space-y-4">
-      <Link to="/settings/help" className="inline-flex items-center gap-1 text-sm font-bold text-crm-blue hover:underline"><ChevronLeft size={16} aria-hidden="true" /> Help</Link>
       {/* on a phone an open chat gets the whole screen */}
-      <div className={openId || isNew ? 'hidden md:block' : ''}><PageTitle title="Chat with the CRM team" text="Problems, ideas and questions. Only the CRM team reads them, not your company admin. Answers appear here by themselves." /></div>
+      <div className={openId || isNew ? 'hidden md:block' : ''}><HelpHeader title="Chat with the CRM team" text="Problems, ideas and questions. Only the CRM team reads them, not your company admin. Answers appear here by themselves." /></div>
       {error && <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-400">{error}</p>}
       <Inbox list={list} chat={chat} showChat={Boolean(openId) || isNew} />
     </div>

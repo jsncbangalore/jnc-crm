@@ -64,6 +64,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             currency: true,
             deletedAt: true,
             supportAccessUntil: true,
+            supportAccessMode: true,
           },
         },
       },
@@ -89,6 +90,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('The company stopped the access of the CRM team, or its time is up.');
       }
       (user as any).isImpersonating = true;
+      // the company chose "Look only": the CRM team may see, not change (ImpersonationAuditInterceptor)
+      (user as any).supportLookOnly = (user.tenant as any).supportAccessMode === 'look';
       (user as any).impersonatorAdminId = payload.impersonatorAdminId || payload.impersonatedByPlatformAdminId || 'platform-admin';
       (user as any).impersonatedTenantName = payload.impersonatedTenantName;
       (user as any).impersonatedTenantCode = payload.impersonatedTenantCode;

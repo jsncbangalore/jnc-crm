@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap, MessageSquare, LifeBuoy } from 'lucide-react';
+  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap, LifeBuoy } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 
 export interface SettingsLink {
@@ -65,10 +65,9 @@ const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
       { key: 'mail', label: 'Mail accounts', short: 'Mail', to: '/settings/mail', icon: Mail, words: 'email smtp gmail outlook send', needs: ['mail_settings'] },
     ],
   },
-  { key: 'help', title: 'Help', icon: LifeBuoy, links: [
-    { key: 'help', label: 'Help', to: '/settings/help', icon: LifeBuoy, words: 'support guide question contact problem', companyOnly: true },
-    { key: 'chat', label: 'Chat with the CRM team', to: '/settings/help/chat', icon: MessageSquare, words: 'feedback message problem idea question support answer reply', companyOnly: true },
-    { key: 'access', label: 'Give the CRM team access', to: '/settings/help/access', icon: KeyRound, words: 'support access login as enter look inside problem team', companyOnly: true },
+  // One button: Help opens its own page (/support) with the helper, the chat, bookings and access
+  { key: 'help', title: 'Help', icon: LifeBuoy, onePage: true, links: [
+    { key: 'help', label: 'Help', to: '/support', icon: LifeBuoy, words: 'support guide question contact problem feedback message chat idea answer reply book booking call meeting video appointment access login as look inside crm team', companyOnly: true },
   ] },
   { key: 'safety', title: 'Safety', icon: History, links: [{ key: 'audit', label: 'Activity log', to: '/audit-logs', icon: History, words: 'audit security who did what history sign-in', needs: ['audit_logs'] }] },
 ];

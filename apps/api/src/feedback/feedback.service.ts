@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { requireTenantId } from '../common/tenant.util';
@@ -6,13 +6,22 @@ import { parseDeviceLabel } from '../common/device.util';
 import { FeedbackListDto, SendFeedbackDto } from './feedback.dto';
 import { AutomationsService } from '../platform-automations/automations.service';
 import { RulesService } from '../platform-automations/rules.service';
+import { BookingsService } from './bookings.service';
 
 const PER_PAGE = 25;
 const company = { select: { id: true, name: true, code: true } } as const;
 
+const CLOSED_DAYS = 7;
+const DAY = 86400000;
+/** Solved chats leave the person's list 7 days after they were solved (older ones without the time: by their last message) */
+const stillShown = (): Prisma.FeedbackWhereInput => {
+  const before = new Date(Date.now() - CLOSED_DAYS * DAY);
+  return { NOT: { OR: [{ status: 'solved', solvedAt: { lt: before } }, { status: 'solved', solvedAt: null, lastAt: { lt: before } }] } };
+};
+
 @Injectable()
 export class FeedbackService {
-  constructor(private readonly prisma: PrismaService, private readonly automations: AutomationsService, private readonly rules: RulesService) {}
+  constructor(private readonly prisma: PrismaService, private readonly automations: AutomationsService, private readonly rules: RulesService, private readonly bookings: BookingsService) {}
 
   // ─── The person who wrote it ──────────────────────────────────────────────
 
@@ -28,8 +37,9 @@ export class FeedbackService {
     if (user.impersonatorAdminId) throw new ForbiddenException('You are inside a company as its administrator. Leave the company first.');
   }
 
-  private messages(list: { id: string; fromPlatform: boolean; authorName: string; text: string; createdAt: Date }[]) {
-    return list.map((m) => ({ id: m.id, fromPlatform: m.fromPlatform, authorName: m.authorName, text: m.text, createdAt: m.createdAt }));
+  /** For the customer the CRM team has no names: every answer comes from "CRM team" */
+  private messages(list: { id: string; fromPlatform: boolean; authorName: string; text: string; createdAt: Date }[], forCustomer = false) {
+    return list.map((m) => ({ id: m.id, fromPlatform: m.fromPlatform, authorName: forCustomer && m.fromPlatform ? 'CRM team' : m.authorName, text: m.text, createdAt: m.createdAt }));
   }
 
   async send(dto: SendFeedbackDto, user: any, userAgent?: string) {
@@ -46,21 +56,24 @@ export class FeedbackService {
         page: dto.page?.split(/[?#]/)[0] || null,
         device: parseDeviceLabel(userAgent) || null,
         photo: dto.photo || null,
+        urgent: Boolean(dto.urgent),
+        helperAsked: dto.helperAsked?.length ? JSON.stringify({ asked: dto.helperAsked, shown: dto.helperShown || [] }) : null,
       },
       include: { tenant: { select: { name: true, code: true } } },
     });
     void this.automations.feedbackArrived(f); // never waits for, or fails on, email
     void this.rules.feedbackArrived(f);
+    if (f.urgent) void this.bookings.tellTeam(`urgent:${f.id}`, `Urgent: ${f.userName}, ${f.tenant.name}`, [`${f.userName} (${f.tenant.name}) says their work has stopped:`, f.text], `/platform/feedback?id=${f.id}`);
     return { id: f.id };
   }
 
   async mine(user: any) {
     const rows = await this.prisma.feedback.findMany({
-      where: { userId: user.id, tenantId: requireTenantId(user) },
+      where: { userId: user.id, tenantId: requireTenantId(user), ...stillShown() },
       orderBy: { lastAt: 'desc' },
       take: 100,
       select: {
-        id: true, kind: true, text: true, status: true, userUnread: true, createdAt: true, lastAt: true,
+        id: true, kind: true, text: true, status: true, userUnread: true, urgent: true, createdAt: true, lastAt: true,
         messages: { where: { internal: false }, orderBy: { createdAt: 'desc' }, take: 1, select: { text: true, fromPlatform: true, createdAt: true } },
       },
     });
@@ -69,23 +82,25 @@ export class FeedbackService {
   }
 
   async unread(user: any) {
-    return { count: user.tenantId ? await this.prisma.feedback.count({ where: { userId: user.id, tenantId: user.tenantId, userUnread: true } }) : 0 };
+    return { count: user.tenantId ? await this.prisma.feedback.count({ where: { userId: user.id, tenantId: user.tenantId, userUnread: true, ...stillShown() } }) : 0 };
   }
 
   async open(id: string, user: any) {
     const f = await this.own(id, user);
     // the person has seen everything up to now (not when the CRM team looks from inside the company)
     if (!user.impersonatorAdminId) await this.prisma.feedback.update({ where: { id }, data: { userUnread: false, userReadAt: new Date() } });
-    return { id: f.id, kind: f.kind, text: f.text, page: f.page, photo: f.photo, status: f.status, createdAt: f.createdAt, teamReadAt: f.teamReadAt, messages: this.messages(f.messages) };
+    return { id: f.id, kind: f.kind, text: f.text, page: f.page, photo: f.photo, status: f.status, createdAt: f.createdAt, teamReadAt: f.teamReadAt, leavesAt: f.status === 'solved' ? new Date((f.solvedAt || f.lastAt).getTime() + CLOSED_DAYS * DAY) : null, messages: this.messages(f.messages, true) };
   }
 
   /** An answer to something solved opens it again */
   async answer(id: string, text: string, user: any) {
     this.mustBeThemself(user);
     const f = await this.own(id, user);
+    // solved = closed for the person: more help is a new chat
+    if (f.status === 'solved') throw new BadRequestException('This chat is solved and closed. Start a new chat if you need more help.');
     await this.prisma.$transaction([
       this.prisma.feedbackMessage.create({ data: { feedbackId: id, fromPlatform: false, authorId: user.id, authorName: user.name || 'User', text } }),
-      this.prisma.feedback.update({ where: { id }, data: { lastAt: new Date(), userUnread: false, status: f.status === 'solved' ? 'new' : f.status } }),
+      this.prisma.feedback.update({ where: { id }, data: { lastAt: new Date(), userUnread: false } }),
     ]);
     return { success: true };
   }
@@ -105,11 +120,12 @@ export class FeedbackService {
     const [rows, total, groups] = await Promise.all([
       this.prisma.feedback.findMany({
         where,
-        orderBy: { lastAt: 'desc' },
+        // urgent ones first, until they are solved
+        orderBy: q.status === 'solved' ? { lastAt: 'desc' } : [{ urgent: 'desc' }, { lastAt: 'desc' }],
         skip: (page - 1) * PER_PAGE,
         take: PER_PAGE,
         select: {
-          id: true, kind: true, text: true, page: true, status: true, userName: true, userRole: true, createdAt: true, lastAt: true, tenant: company,
+          id: true, kind: true, text: true, page: true, status: true, urgent: true, solvedAt: true, teamNext: true, teamNextAt: true, userName: true, userRole: true, createdAt: true, lastAt: true, tenant: company,
           teamReadAt: true,
           messages: { where: { internal: false }, orderBy: { createdAt: 'desc' }, take: 30, select: { text: true, fromPlatform: true, createdAt: true } },
         },
@@ -156,7 +172,23 @@ export class FeedbackService {
   async setStatus(id: string, status: string) {
     const f = await this.read(id);
     // The person sees a dot when it is solved, not for the steps in between
-    if (f.status !== status) await this.prisma.feedback.update({ where: { id }, data: { status, ...(status === 'solved' ? { userUnread: true } : {}) } });
+    if (f.status !== status) await this.prisma.feedback.update({ where: { id }, data: { status, solvedAt: status === 'solved' ? new Date() : null, ...(status === 'solved' ? { userUnread: true, urgent: false } : {}) } });
     return this.read(id);
+  }
+
+  /** The platform team's notes on a chat: what happened, what is next, and when. The person never sees them. */
+  async notes(id: string, dto: { summary?: string; next?: string; nextAt?: string | null }, user: any) {
+    await this.read(id, false);
+    await this.prisma.feedback.update({
+      where: { id },
+      data: {
+        ...(dto.summary !== undefined ? { teamSummary: dto.summary || null } : {}),
+        ...(dto.next !== undefined ? { teamNext: dto.next || null } : {}),
+        ...(dto.nextAt !== undefined ? { teamNextAt: dto.nextAt ? new Date(dto.nextAt) : null } : {}),
+        teamNotesBy: user?.name || 'Support',
+        teamNotesAt: new Date(),
+      },
+    });
+    return this.read(id, false);
   }
 }

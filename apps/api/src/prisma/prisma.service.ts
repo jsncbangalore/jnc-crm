@@ -120,6 +120,8 @@ const PRE_MIGRATION_TENANT_COLUMNS: Record<string, boolean> = {
   supportAccessGiven: true,
   supportAccessByName: true,
   supportAccessReason: true,
+  supportAccessMode: true,
+  supportAccessChatId: true,
 };
 
 const PRE_MIGRATION_REFRESH_SESSION_COLUMNS: Record<string, boolean> = {

@@ -48,7 +48,7 @@ export default function SettingsLayout() {
       >
         <Icon size={16} className={`shrink-0 ${on ? '' : 'text-slate-500 dark:text-slate-400'}`} aria-hidden="true" />
         <span className="min-w-0 truncate">{l.label}</span>
-        {l.key === 'chat' && news > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white" aria-label={`${news} new`}>{news}</span>}
+        {l.key === 'help' && news > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white" aria-label={`${news} new`}>{news}</span>}
       </Link>
     );
   };
@@ -85,6 +85,7 @@ export default function SettingsLayout() {
                   <Link to={g.links[0].to} aria-current={on ? 'page' : undefined} className={`flex min-h-[48px] items-center gap-3 rounded-lg px-3 text-sm font-bold lg:min-h-[36px] ${on ? 'bg-crm-blue text-white' : 'text-slate-900 hover:bg-slate-100 dark:text-white dark:hover:bg-white/5'}`}>
                     <g.icon size={17} className={`shrink-0 ${on ? '' : 'text-crm-blue'}`} aria-hidden="true" />
                     <span className="flex-1">{g.title}</span>
+                    {g.key === 'help' && news > 0 && <span className="rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white" aria-label={`${news} new`}>{news}</span>}
                     <ChevronRight size={15} className={on ? '' : 'text-slate-500'} aria-hidden="true" />
                   </Link>
                 </div>

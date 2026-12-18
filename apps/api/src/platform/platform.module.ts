@@ -6,6 +6,7 @@
  * ----------------------------------------------------- */
 
 import { Module } from '@nestjs/common';
+import { SupportAccessModule } from '../support-access/support-access.module';
 import { PlatformService } from './platform.service';
 import { PlatformController, PlatformAdminsController, PlatformMailTestController } from './platform.controller';
 import { PlatformAuditController } from './platform-audit.controller';
@@ -22,7 +23,7 @@ import { AuthModule } from '../auth/auth.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [PrismaModule, AuthModule, NotificationsModule, PlatformAuditModule],
+  imports: [PrismaModule, AuthModule, NotificationsModule, PlatformAuditModule, SupportAccessModule],
   controllers: [
     PlatformController,
     PlatformAdminsController,

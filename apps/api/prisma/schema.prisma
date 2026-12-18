@@ -72,6 +72,8 @@ model Tenant {
   supportAccessGiven  DateTime?
   supportAccessByName String?
   supportAccessReason String?
+  supportAccessMode   String? // look (see only) | fix (may change things); empty = fix, as before
+  supportAccessChatId String? // the chat (Feedback) the access is for
 
   inventoryMode String   @default("full") // "full" | "stock" (names and numbers only) | "make" (the same, and products made from them)
   hiddenPages   String[] @default([]) // pages left out of the menu; they still open
@@ -128,6 +130,7 @@ model Tenant {
   bankAccounts         CompanyBankAccount[]
   clientErrors         ClientError[]
   feedback             Feedback[]
+  supportBookings      SupportBooking[]
   platformNotes        TenantNote[]
   whatsAppAccount      WhatsAppAccount?
   whatsAppMessages     WhatsAppMessage[]
@@ -2234,6 +2237,14 @@ model Feedback {
   userUnread Boolean  @default(false) // the platform team answered and the person has not looked yet
   userReadAt DateTime? // the person last looked: the team's messages up to here are read (two ticks)
   teamReadAt DateTime? // the platform team last looked: the person's messages up to here are read
+  urgent     Boolean  @default(false) // "my work has stopped": shown first to the platform team until solved
+  helperAsked String? // JSON: what the person asked the Help page's helper before writing, and which answers it showed
+  solvedAt    DateTime? // marked solved: the person can no longer write in it, and it leaves their list 7 days later (the team keeps it)
+  teamSummary String? // platform team notes: what happened
+  teamNext    String? // platform team notes: what is next
+  teamNextAt  DateTime? // when the next step is due
+  teamNotesBy String?
+  teamNotesAt DateTime?
   lastAt     DateTime @default(now()) // newest message from either side
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -2245,6 +2256,32 @@ model Feedback {
   @@index([status, lastAt])
   @@index([tenantId])
   @@index([userId, lastAt])
+}
+
+/// A time the person booked with the CRM team (Settings > Help): a phone call or a video meeting
+model SupportBooking {
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String? // kept as text: the booking stays when the account goes
+  userName  String
+  userEmail String?
+  phone     String? // for a call
+  way       String // call | video
+  startsAt  DateTime // 30 minutes from here
+  problem   String
+  feedbackId String? // the chat it belongs to, if any
+  status    String   @default("booked") // booked | done | cancelled
+  link      String? // the video meeting link the platform team adds
+  teamNote  String? // only the platform team sees it
+  cancelledBy String? // customer | team
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([startsAt, status])
+  @@index([userId, startsAt])
+  @@index([tenantId])
 }
 
 model FeedbackMessage {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Outlet, useNavigate, Link, NavLink } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation, Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useBranding } from '../../contexts/BrandingContext';
@@ -13,6 +13,7 @@ import {
   setCurrentTabUserId,
 } from '../../services/api';
 import { clearTabSessionUser } from '../../utils/sessionSync';
+import { useInsidePageLog } from '../../hooks/useInsidePageLog';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -38,6 +39,8 @@ export default function StandaloneLayout({ children }: { children?: React.ReactN
   const { branding } = useBranding();
   const { hasZeroPages } = useAllowedPages();
   const navigate = useNavigate();
+  const inHelp = useLocation().pathname.startsWith('/support'); // Help is opened from Settings
+  useInsidePageLog();
 
   // User profile dropdown state
   const [profileOpen, setProfileOpen] = useState(false);
@@ -199,12 +202,12 @@ export default function StandaloneLayout({ children }: { children?: React.ReactN
       <header className="sticky top-0 z-30 h-12 px-4 sm:px-6 bg-white/95 dark:bg-[#181B26]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-[#2A3042] flex items-center justify-between">
         {/* Left: Back to Dashboard */}
         <Link
-          to="/dashboard"
+          to={inHelp ? '/settings' : '/dashboard'}
           className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors py-1.5 px-2 -ml-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-          title="Return to CRM Dashboard"
+          title={inHelp ? 'Back to Settings' : 'Return to CRM Dashboard'}
         >
           <ArrowLeft size={16} />
-          <span>Back to Dashboard</span>
+          <span>{inHelp ? 'Back to Settings' : 'Back to Dashboard'}</span>
         </Link>
 
         {/* Right: User Avatar & Menu */}

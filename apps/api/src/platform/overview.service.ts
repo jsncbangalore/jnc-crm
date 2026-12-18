@@ -31,7 +31,7 @@ export class OverviewService {
       this.prisma.tenant.findMany({ where: { ...live, trialEndsAt: { gt: now, lte: soon } }, orderBy: { trialEndsAt: 'asc' }, take: 10, select: { id: true, name: true, code: true, trialEndsAt: true } }),
       this.prisma.tenant.findMany({ where: live, orderBy: { createdAt: 'desc' }, take: 6, select: { id: true, name: true, code: true, createdAt: true, signupSource: true, trialEndsAt: true } }),
       this.prisma.feedback.findMany({ where: { status: 'new' }, orderBy: { lastAt: 'desc' }, take: 6, select: { id: true, kind: true, text: true, userName: true, lastAt: true, tenant: company } }),
-      this.prisma.tenant.findMany({ where: { ...live, supportAccessUntil: { gt: now } }, orderBy: { supportAccessGiven: 'desc' }, take: 10, select: { id: true, name: true, code: true, supportAccessUntil: true, supportAccessByName: true, supportAccessReason: true } }),
+      this.prisma.tenant.findMany({ where: { ...live, supportAccessUntil: { gt: now } }, orderBy: { supportAccessGiven: 'desc' }, take: 10, select: { id: true, name: true, code: true, supportAccessUntil: true, supportAccessByName: true, supportAccessReason: true, supportAccessMode: true } }),
     ]);
     const calls = latestNotes.filter((n) => n.nextCallAt && n.nextCallAt <= dayEnd).sort((a, b) => a.nextCallAt!.getTime() - b.nextCallAt!.getTime());
     return {
@@ -68,7 +68,7 @@ export class OverviewService {
       select: {
         id: true, name: true, code: true, slug: true, status: true, planTier: true, maxUsers: true, isInternal: true, deletedAt: true, createdAt: true,
         signupSource: true, trialEndsAt: true, email: true, phone: true, address: true, city: true, state: true, gstin: true, businessTypes: true,
-        supportAccessUntil: true, supportAccessGiven: true, supportAccessByName: true, supportAccessReason: true,
+        supportAccessUntil: true, supportAccessGiven: true, supportAccessByName: true, supportAccessReason: true, supportAccessMode: true,
         _count: { select: { users: true, leads: true, quotations: true, orders: true, invoices: true, skus: true, projects: true } },
         users: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, email: true, phone: true, role: true, employeeCode: true, isActive: true, lastLoginAt: true } },
       },

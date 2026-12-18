@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Building2, Search } from 'lucide-react';
+import { ArrowLeft, Bot, Building2, CalendarClock, MessageSquare, Search } from 'lucide-react';
 import { PageHeader } from '../components/platform/PageHeader';
 import { useCompanyPanel } from '../components/platform/CompanyPanel';
 import { ChatComposer, ChatMessage, ChatThread, Inbox, useLive } from '../components/feedback/Chat';
@@ -15,20 +15,28 @@ import { serverMessage } from '../utils/billTotals';
 import { ROLE_LABELS } from '../config/roles-permissions';
 import { platformFeedbackApi } from '../services/api';
 import { feedbackChanged } from '../hooks/useFeedbackNews';
+import PlatformBookings from '../components/feedback/PlatformBookings';
+import TeamNotes, { isDue } from '../components/feedback/TeamNotes';
+import { HELP_ANSWERS } from '../config/helpContent';
+import { platformBookingsApi } from '../services/api';
 
 interface Row {
   id: string; kind: string; text: string; page: string | null; status: string; userName: string; userRole: string; createdAt: string; lastAt: string;
-  waitsForUs: boolean; unread: number; last: { text: string; fromPlatform: boolean; at: string }; tenant: { id: string; name: string; code: string };
+  waitsForUs: boolean; unread: number; urgent?: boolean; solvedAt?: string | null; teamNext?: string | null; teamNextAt?: string | null; last: { text: string; fromPlatform: boolean; at: string }; tenant: { id: string; name: string; code: string };
 }
 interface Full {
   id: string; kind: string; text: string; page: string | null; status: string; userName: string; userRole: string; userEmail: string | null; device: string | null; photo: string | null;
-  createdAt: string; userReadAt: string | null; tenant: { id: string; name: string; code: string }; messages: (Message & { internal?: boolean })[];
+  createdAt: string; userReadAt: string | null; urgent?: boolean; helperAsked?: string | null; solvedAt?: string | null;
+  teamSummary?: string | null; teamNext?: string | null; teamNextAt?: string | null; teamNotesBy?: string | null; teamNotesAt?: string | null; tenant: { id: string; name: string; code: string }; messages: (Message & { internal?: boolean })[];
 }
 interface List { items: Row[]; total: number; pages: number; counts: Record<string, number> }
 
 const TABS = [['new', 'New'], ['working', 'Working'], ['solved', 'Solved'], ['all', 'All']] as const;
 const role = (r: string) => ROLE_LABELS[r] || r.replace(/_/g, ' ');
 const short = (d: string) => { const x = new Date(d); return x.toDateString() === new Date().toDateString() ? x.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : x.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }); };
+const urgentTag = <span className="rounded-full bg-rose-600 px-2 text-xs font-bold leading-5 text-white">Urgent</span>;
+const answerTitle = (k: string) => HELP_ANSWERS.find((a) => a.key === k)?.q || k;
+const helperOf = (raw?: string | null): { asked: string[]; shown: string[] } | null => { try { const x = JSON.parse(raw || ''); return x?.asked?.length ? x : null; } catch { return null; } };
 const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
 
 export default function PlatformFeedbackPage() {
@@ -44,6 +52,9 @@ export default function PlatformFeedbackPage() {
   const [list, setList] = useState<List | null>(null);
   const [open, setOpen] = useState<Full | null>(null);
   const [error, setError] = useState('');
+  const view = params.get('view') === 'bookings' ? 'bookings' : 'chats';
+  const [booked, setBooked] = useState<number | null>(null);
+  useEffect(() => { platformBookingsApi.list('upcoming').then((r) => setBooked(r.data.upcoming)).catch(() => undefined); }, []);
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -95,7 +106,7 @@ export default function PlatformFeedbackPage() {
                   <span className="flex items-baseline gap-2"><span className={`truncate text-sm ${r.unread ? 'font-black' : 'font-semibold'} text-slate-900 dark:text-white`}>{r.userName}</span><span className={`ml-auto shrink-0 text-xs ${r.unread ? 'font-bold text-crm-blue' : 'text-slate-500 dark:text-slate-400'}`}>{short(r.last.at)}</span></span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{r.tenant.name}</span>
                   <span className={`mt-0.5 block truncate text-sm ${r.unread ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>{r.last.fromPlatform ? 'Team: ' : ''}{r.last.text}</span>
-                  <span className="mt-1 flex items-center gap-1.5"><Kind kind={r.kind} /><StatusTag status={r.status} words={TEAM_STATUS} />{r.unread > 0 && <span className="ml-auto rounded-full bg-crm-blue px-2 text-xs font-bold leading-5 text-white" aria-label={`${r.unread} new`}>{r.unread}</span>}</span>
+                  <span className="mt-1 flex items-center gap-1.5"><Kind kind={r.kind} /><StatusTag status={r.status} words={TEAM_STATUS} />{r.urgent && r.status !== 'solved' && urgentTag}{r.teamNextAt && <span className={`rounded-full px-2 text-xs font-bold leading-5 ${isDue(r.teamNextAt) ? 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300'}`} title={r.teamNext || ''}>Next {new Date(r.teamNextAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>}{r.unread > 0 && <span className="ml-auto rounded-full bg-crm-blue px-2 text-xs font-bold leading-5 text-white" aria-label={`${r.unread} new`}>{r.unread}</span>}</span>
                 </span>
               </button>
             </li>
@@ -130,6 +141,7 @@ export default function PlatformFeedbackPage() {
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Kind kind={open.kind} />
+          {open.urgent && open.status !== 'solved' && urgentTag}
           {(['new', 'working', 'solved'] as const).map((s) => (
             <button key={s} type="button" aria-pressed={open.status === s} onClick={() => void move(s)}
               className={`rounded-full px-3 py-1 text-xs font-bold ${open.status === s ? 'bg-crm-blue text-white' : 'border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-[#2A3042] dark:text-slate-300 dark:hover:bg-white/5'}`}>{TEAM_STATUS[s]}</button>
@@ -137,7 +149,18 @@ export default function PlatformFeedbackPage() {
           <button type="button" onClick={() => set({ company: open.tenant.id, id: '', status: 'all' })} className="ml-auto text-xs font-semibold text-crm-blue hover:underline">All of this company</button>
         </div>
       </div>
-      <ChatThread messages={messages} top={open.photo ? <div className="flex justify-start"><img src={open.photo} alt="The picture sent with the feedback" className="max-h-56 w-auto rounded-xl border border-slate-200 dark:border-[#2A3042]" /></div> : undefined} />
+      <TeamNotes chat={open} onSaved={(c) => { setOpen(c); loadList(); }} />
+      {open.status === 'solved' && <p className="border-b border-slate-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900 dark:border-[#2A3042] dark:bg-emerald-500/10 dark:text-emerald-200">Solved: closed for the person (they cannot write in it any more), and it leaves their list {open.solvedAt ? `on ${new Date(new Date(open.solvedAt).getTime() + 7 * 86400000).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}` : '7 days after it was solved'}. You keep it. Set it back to "Working on it" to open it for them again.</p>}
+      <ChatThread messages={messages} top={<>
+        {helperOf(open.helperAsked) && (
+          <div className="mx-auto mb-2 max-w-[90%] rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 dark:border-[#2A3042] dark:bg-[#1E2230] dark:text-slate-300">
+            <p className="mb-1 flex items-center gap-1 font-bold"><Bot size={13} aria-hidden="true" /> Before writing, they asked the helper:</p>
+            <ul className="list-disc pl-4">{helperOf(open.helperAsked)!.asked.map((q, i) => <li key={i}>{q}</li>)}</ul>
+            {helperOf(open.helperAsked)!.shown.length > 0 && <p className="mt-1 text-slate-500">Answers it showed, which did not solve it: {helperOf(open.helperAsked)!.shown.map(answerTitle).join(' · ')}</p>}
+          </div>
+        )}
+        {open.photo && <div className="flex justify-start"><img src={open.photo} alt="The picture sent with the feedback" className="max-h-56 w-auto rounded-xl border border-slate-200 dark:border-[#2A3042]" /></div>}
+      </>} />
       <ChatComposer onSend={write} placeholder={`Answer ${open.userName}`} note />
     </>
   );
@@ -145,7 +168,16 @@ export default function PlatformFeedbackPage() {
   return (
     <div className="space-y-4">
       {/* on a phone an open chat gets the whole screen */}
-      <div className={openId ? 'hidden md:block' : ''}><PageHeader title="Feedback" text="Chats with the people who use the CRM. Their company admin does not see them. New messages appear by themselves." /></div>
+      <div className={openId && view === 'chats' ? 'hidden md:block' : ''}><PageHeader title="Feedback" text="Chats with the people who use the CRM, and the times they booked with you. Their company admin does not see them." /></div>
+      <nav aria-label="Feedback" className={`gap-1 border-b border-slate-200 dark:border-[#2A3042] ${openId && view === 'chats' ? 'hidden md:flex' : 'flex'}`}>
+        {([['chats', 'Chats', MessageSquare, null], ['bookings', 'Bookings', CalendarClock, booked]] as const).map(([k, l, I, n]) => (
+          <button key={k} type="button" aria-current={view === k ? 'page' : undefined} onClick={() => setParams(k === 'bookings' ? { view: 'bookings' } : {}, { replace: true })}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-bold ${view === k ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>
+            <I size={16} aria-hidden="true" /> {l}{n ? <span className="rounded-full bg-crm-blue px-1.5 text-xs leading-5 text-white">{n}</span> : null}
+          </button>
+        ))}
+      </nav>
+      {view === 'bookings' ? <PlatformBookings onCount={setBooked} /> : (<>
       <div className={`flex-wrap items-center gap-2 ${openId ? 'hidden md:flex' : 'flex'}`}>
         <nav aria-label="Status" className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-[#2A3042] dark:bg-[#181B26]">
           {TABS.map(([key, label]) => (
@@ -172,6 +204,7 @@ export default function PlatformFeedbackPage() {
       )}
       {error && <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-400">{error}</p>}
       <Inbox list={listPane} chat={chatPane} showChat={Boolean(openId)} />
+      </>)}
     </div>
   );
 }

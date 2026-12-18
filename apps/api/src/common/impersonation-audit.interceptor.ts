@@ -22,6 +22,12 @@ export class ImpersonationAuditInterceptor implements NestInterceptor {
     if ((req.user?.isImpersonating || tokenSaysInside(req)) && isPrivateAction((req.method || 'GET').toUpperCase(), String(req.path || req.originalUrl || req.url || '').split('?')[0].toLowerCase(), req.body)) {
       throw new ForbiddenException({ statusCode: 403, code: 'NOT_WHILE_INSIDE', message: 'The CRM team cannot do this inside your company: passwords, two-step sign-in, email, phone and signing people out stay with your own people.' });
     }
+    // "Look only": nothing may change, except leaving, error reports and the page log
+    const method0 = (req.method || 'GET').toUpperCase();
+    const path0 = String(req.path || req.originalUrl || req.url || '').split('?')[0].toLowerCase().replace(/^\/api\/v1/, '');
+    if (req.user?.isImpersonating && req.user?.supportLookOnly && !['GET', 'HEAD', 'OPTIONS'].includes(method0) && !/^\/(auth|inside|client-errors)(\/|$)/.test(path0)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'LOOK_ONLY', message: 'This company gave the CRM team look-only access: you can see, but not change anything.' });
+    }
 
     return next.handle().pipe(
       tap(async () => {
@@ -29,7 +35,7 @@ export class ImpersonationAuditInterceptor implements NestInterceptor {
           const user = req.user;
           if (user && user.isImpersonating) {
             const method = (req.method || 'GET').toUpperCase();
-            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/\/api\/v1\/inside\//.test(req.originalUrl || req.url || '')) {
               const url = req.originalUrl || req.url || '';
               const actorId = user.id || user.sub;
               const platformAdminId = user.impersonatorAdminId || 'platform-admin';

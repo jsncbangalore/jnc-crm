@@ -58,6 +58,8 @@ import PlatformReportsPage from './pages/PlatformReportsPage';
 import PlatformAutomationsPage from './pages/PlatformAutomationsPage';
 import PlatformCompanyPage from './pages/PlatformCompanyPage';
 import HelpChatPage from './pages/HelpChatPage';
+import HelpBookPage from './pages/HelpBookPage';
+import { HelpFrame, ToSupport } from './components/feedback/HelpHeader';
 import HelpHomePage from './pages/HelpHomePage';
 import SupportAccessPage from './pages/SupportAccessPage';
 import PlatformLoginPage from './pages/PlatformLoginPage';
@@ -339,6 +341,11 @@ function AppRoutes() {
         <Route path="/analytics/orders" element={<TeamPageGuard pageKey={['dashboard', 'orders']}><CrmRouteGuard><OrdersAnalyticsPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/analytics/receivables" element={<TeamPageGuard pageKey={['dashboard', 'invoices']}><CrmRouteGuard><ReceivablesAnalyticsPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/analytics/overdue" element={<TeamPageGuard pageKey={['dashboard', 'invoices']}><CrmRouteGuard><OverdueAnalyticsPage /></CrmRouteGuard></TeamPageGuard>} />
+        {/* Help: its own page, out of Settings (Settings has one Help button) */}
+        <Route path="/support" element={<CompanyOnly><HelpFrame><HelpHomePage /></HelpFrame></CompanyOnly>} />
+        <Route path="/support/chat" element={<CompanyOnly><HelpFrame><HelpChatPage /></HelpFrame></CompanyOnly>} />
+        <Route path="/support/book" element={<CompanyOnly><HelpFrame><HelpBookPage /></HelpFrame></CompanyOnly>} />
+        <Route path="/support/access" element={<CompanyOnly><HelpFrame><SupportAccessPage /></HelpFrame></CompanyOnly>} />
         <Route path="/analytics/activity" element={<TeamPageGuard pageKey={['dashboard', 'daily_activities']}><CrmRouteGuard><ActivityAnalyticsPage /></CrmRouteGuard></TeamPageGuard>} />
       </Route>
 
@@ -387,7 +394,7 @@ function AppRoutes() {
         {PROJECTS_ON && <Route path="/projects" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
         {PROJECTS_ON && <Route path="/projects/:id" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
         <Route path="/daily-activities" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><DailyActivitiesPage /></CrmRouteGuard></TeamPageGuard>} />
-        <Route path="/feedback" element={<CompanyOnly><Navigate to="/settings/help/chat" replace /></CompanyOnly>} />
+        <Route path="/feedback" element={<CompanyOnly><Navigate to="/support/chat" replace /></CompanyOnly>} />
         {/* Settings hub: one place, inside the normal app layout */}
         <Route element={<SettingsLayout />}>
           <Route path="/settings" element={null} />
@@ -396,9 +403,8 @@ function AppRoutes() {
           <Route path="/users" element={<TeamPageGuard pageKey={["users", "teams"]}><CrmRouteGuard><UsersPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/settings/branding" element={<TeamPageGuard pageKey="branding"><CrmRouteGuard><BrandingSettingsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/start-setup" element={<TeamPageGuard pageKey="lead_setup"><CrmRouteGuard><StartSetupPage /></CrmRouteGuard></TeamPageGuard>} />
-          <Route path="/settings/help" element={<CompanyOnly><HelpHomePage /></CompanyOnly>} />
-          <Route path="/settings/help/chat" element={<CompanyOnly><HelpChatPage /></CompanyOnly>} />
-          <Route path="/settings/help/access" element={<CompanyOnly><SupportAccessPage /></CompanyOnly>} />
+          {/* Help moved to its own full page (/support); old links still work */}
+          <Route path="/settings/help/*" element={<ToSupport />} />
           <Route path="/settings/mail" element={<TeamPageGuard pageKey="mail_settings"><CrmRouteGuard><MailAccountsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/audit-logs" element={<TeamPageGuard pageKey="audit_logs"><CrmRouteGuard><AuditLogsPage /></CrmRouteGuard></TeamPageGuard>} />
         </Route>
