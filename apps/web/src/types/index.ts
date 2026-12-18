@@ -92,6 +92,8 @@ export interface User {
   phoneVerifiedAt?: string | null;
   photoUrl?: string;
   role: Role;
+  /** platform team only: what this person may do (see utils/platformAccess.ts) */
+  platformAccess?: 'owner' | 'support' | 'sales' | 'technical';
   teamId?: string;
   team?: string;
   teamRef?: { id: string; name: string; allowedPages?: string };

@@ -104,6 +104,10 @@ export class RolesGuard implements CanActivate {
       );
     }
 
+    if (user.isImpersonating && isPrivateAction((req.method || 'GET').toUpperCase(), (req.path || req.url || '').toLowerCase(), req.body)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'NOT_WHILE_INSIDE', message: 'The CRM team cannot do this inside your company: passwords, two-step sign-in, email, phone and signing people out stay with your own people.' });
+    }
+
     // Impersonation restriction: Cannot call platform administration endpoints while impersonating
     if (user.isImpersonating) {
       const path = (req.path || req.url || '').toLowerCase();
@@ -236,4 +240,19 @@ export class RolesGuard implements CanActivate {
 
     return true;
   }
+}
+
+/**
+ * What the CRM team may not do inside a company (Login As): anything with passwords, two-step sign-in,
+ * email or phone of an account, signing people out, switching off or deleting people, and the support access itself.
+ */
+export function isPrivateAction(method: string, path: string, body: any): boolean {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const p = path.replace(/^\/api\/v1/, '');
+  if (/^\/auth\/(change-password|2fa\/|profile\/(email|phone)|sessions|security-alert|logout-all)/.test(p)) return true;
+  if (/^\/users\/[^/]+\/(reset-credentials|send-reset-code|revoke-sessions|reset-2fa|extend-2fa-grace|toggle-active|unlock)$/.test(p)) return true;
+  if (method === 'DELETE' && /^\/users\/[^/]+$/.test(p)) return true;
+  if (method === 'PATCH' && /^\/users\/[^/]+$/.test(p) && body && ['password', 'email', 'phone'].some((k) => k in body)) return true;
+  if (/^\/support-access/.test(p)) return true;
+  return false;
 }

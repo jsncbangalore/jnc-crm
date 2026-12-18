@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { PAGE_NEEDS, PlatformCan, accessOf, platformCan } from '../utils/platformAccess';
 import { useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -41,7 +42,14 @@ import {
   Mail,
   HardDriveDownload,
   BookOpen,
+  MessageSquare,
+  UserPlus,
+  Home,
+  ShieldAlert,
   LucideIcon,
+  Bug,
+  BarChart3,
+  Bot,
 } from 'lucide-react';
 
 export const PAGE_ICON_MAP: Record<string, LucideIcon> = {
@@ -65,9 +73,16 @@ export const PAGE_ICON_MAP: Record<string, LucideIcon> = {
   branding: Building2,
   mail_settings: Mail,
   platform_companies: Building2,
+  platform_errors: Bug,
   platform_admins: Shield,
   platform_backup: HardDriveDownload,
   platform_audit_logs: History,
+  platform_home: Home,
+  platform_checks: ShieldAlert,
+  platform_signups: UserPlus,
+  platform_reports: BarChart3,
+  platform_automations: Bot,
+  platform_feedback: MessageSquare,
 };
 
 export const PAGE_SUB_ITEMS: Record<string, { label: string; to: string; isAction?: boolean }[]> = {
@@ -140,6 +155,11 @@ export function useAllowedPages() {
   const isPlatform = Boolean(
     isPlatformOwner(user) || (user?.role === 'platform_super_admin' && !user?.tenantId)
   );
+  /** Platform team: owner may do everything; support reads and answers */
+  const isOwner = isPlatform && accessOf(user) === 'owner';
+  /** May this platform team member do this? (always true outside the platform) */
+  const can = (what: PlatformCan | 'owner') => !isPlatform || platformCan(user, what);
+  const pageAllowed = (key: string) => !PAGE_NEEDS[key] || can(PAGE_NEEDS[key]);
 
   // Derive canonical effective access using the unified resolution engine (Requirement D)
   const effectiveAccess = useMemo(() => {
@@ -169,7 +189,7 @@ export function useAllowedPages() {
   const mayOpen = (key: string): boolean => {
     if (!user) return false;
     if (isPlatform) {
-      return key in PLATFORM_PAGE_REGISTRY || key.startsWith('platform');
+      return (key in PLATFORM_PAGE_REGISTRY || key.startsWith('platform')) && pageAllowed(key);
     }
     return canAccessPage(effectiveAccess, key, 'view');
   };
@@ -216,7 +236,7 @@ export function useAllowedPages() {
   // Structured navigation items ready for rendering (Sidebar only shows pages user can open)
   const navItems = useMemo<AllowedNavItem[]>(() => {
     if (isPlatform) {
-      return Object.keys(PLATFORM_PAGE_REGISTRY).map((k) => {
+      return Object.keys(PLATFORM_PAGE_REGISTRY).filter((k) => pageAllowed(k)).map((k) => {
         const def = PLATFORM_PAGE_REGISTRY[k];
         return {
           key: def.key,
@@ -249,7 +269,9 @@ export function useAllowedPages() {
     }
 
     return items;
-  }, [isPlatform, allowedKeys, hiddenPages]);
+    // pageAllowed only changes with the person's platform access
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlatform, user?.platformAccess, allowedKeys, hiddenPages]);
 
   const mobilePrimaryTabs = useMemo<AllowedNavItem[]>(() => {
     return navItems.slice(0, 4);
@@ -269,7 +291,7 @@ export function useAllowedPages() {
   }, [navItems]);
 
   const homePageKey = useMemo<string | null>(() => {
-    if (isPlatform) return 'platform_companies';
+    if (isPlatform) return 'platform_home';
     if (!user) return null;
     if (user.homePage && hasPage(user.homePage)) return user.homePage;
     const roleDefaultHome = getDefaultHomePageForRole(user.role);
@@ -279,7 +301,7 @@ export function useAllowedPages() {
   }, [isPlatform, user, allowedKeys]);
 
   const homePageRoute = useMemo<string>(() => {
-    if (isPlatform) return '/platform/companies';
+    if (isPlatform) return '/platform/home';
     if (!user) return '/login';
     if (user.homePage && hasPage(user.homePage) && PAGE_KEY_TO_ROUTE[user.homePage]) {
       return PAGE_KEY_TO_ROUTE[user.homePage];
@@ -305,6 +327,8 @@ export function useAllowedPages() {
   return {
     user,
     isPlatform,
+    isOwner,
+    can,
     allowedKeys,
     allowedPages,
     navItems,

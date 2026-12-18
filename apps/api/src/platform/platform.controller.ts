@@ -26,6 +26,7 @@ import {
 import { PlatformService, CreateTenantDto, UpdateTenantDto } from './platform.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuthGuard } from '@nestjs/passport';
+import { Throttle } from '@nestjs/throttler';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { PageAccess } from '../auth/page-access.decorator';
@@ -35,10 +36,13 @@ import {
   CreatePlatformAdminDto,
   TogglePlatformAdminActiveDto,
   PermanentDeleteTenantDto,
+  AddTenantUserDto,
+  PlatformAccessDto,
 } from './dto/platform-admin.dto';
 import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlatformAuditService } from './platform-audit.service';
+import { PlatformNeeds, PlatformOwnerGuard } from './platform-owner.guard';
 
 function extractStepUpToken(req: any, body?: any): string | undefined {
   return (
@@ -48,7 +52,8 @@ function extractStepUpToken(req: any, body?: any): string | undefined {
 }
 
 @Controller('platform/tenants')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, PlatformOwnerGuard)
+@PlatformNeeds('owner', { reads: true })
 @Roles('platform_super_admin')
 @PageAccess('platform_companies')
 export class PlatformController {
@@ -79,6 +84,7 @@ export class PlatformController {
   }
 
   @Put(':id')
+  @PlatformNeeds('update')
   async updateTenant(
     @Param('id') id: string,
     @Body() dto: UpdateTenantDto,
@@ -111,6 +117,7 @@ export class PlatformController {
   }
 
   @Delete(':id/permanent')
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 10 : 100, ttl: 900000 } })
   @Roles('platform_super_admin')
   async permanentDeleteTenant(
     @Param('id') id: string,
@@ -120,7 +127,7 @@ export class PlatformController {
   ) {
     const token = extractStepUpToken(req, dto) || dto.twoFactorCode || dto.stepUpToken;
     if (!token || !token.trim()) {
-      throw new UnauthorizedException('Two-step verification code is required for permanent deletion.');
+      throw new BadRequestException('Enter your password or your 2-step code.');
     }
     await this.authService.validateStepUpOr2Fa(user, token.trim());
     const ip = req?.ip || req?.connection?.remoteAddress || '127.0.0.1';
@@ -128,6 +135,7 @@ export class PlatformController {
   }
 
   @Post(':id/impersonate')
+  @PlatformNeeds('impersonate')
   async impersonateTenant(
     @Param('id') id: string,
     @CurrentUser() user: any,
@@ -150,6 +158,7 @@ export class PlatformController {
   }
 
   @Post(':id/reset-admin-password')
+  @PlatformNeeds('reset_password')
   async resetTenantAdminPassword(
     @Param('id') id: string,
     @Body() dto: ResetTenantAdminPasswordDto,
@@ -171,10 +180,11 @@ export class PlatformController {
   @HttpCode(HttpStatus.CREATED)
   async addTenantUser(
     @Param('id') id: string,
-    @Body() dto: { name: string; email: string; phone?: string; role?: string; employeeCode?: string; password?: string },
+    @Body() dto: AddTenantUserDto,
     @CurrentUser() user: any,
     @Req() req: any,
   ) {
+    await this.authService.validateStepUp(user, extractStepUpToken(req));
     const ip = req?.ip || req?.connection?.remoteAddress || '127.0.0.1';
     return this.platformService.addTenantUser(id, dto, user, ip);
   }
@@ -186,13 +196,15 @@ export class PlatformController {
     @CurrentUser() user: any,
     @Req() req: any,
   ) {
+    await this.authService.validateStepUp(user, extractStepUpToken(req));
     const ip = req?.ip || req?.connection?.remoteAddress || '127.0.0.1';
     return this.platformService.deleteTenantUser(id, userId, user, ip);
   }
 }
 
 @Controller('platform/admins')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, PlatformOwnerGuard)
+@PlatformNeeds('owner')
 @Roles('platform_super_admin')
 @PageAccess('platform_admins')
 export class PlatformAdminsController {
@@ -232,12 +244,25 @@ export class PlatformAdminsController {
     return this.platformService.togglePlatformAdminActive(id, body?.isActive, actor, ip);
   }
 
+  @Patch(':id/access')
+  async setAccess(
+    @Param('id') id: string,
+    @Body() body: PlatformAccessDto,
+    @CurrentUser() actor: any,
+    @Req() req: any,
+  ) {
+    await this.authService.validateStepUp(actor, extractStepUpToken(req, body));
+    const ip = req?.ip || req?.connection?.remoteAddress || '127.0.0.1';
+    return this.platformService.setPlatformAccess(id, body.access, actor, ip);
+  }
+
   @Post(':id/reset-password')
   async resetPassword(
     @Param('id') id: string,
     @CurrentUser() actor: any,
     @Req() req: any,
   ) {
+    await this.authService.validateStepUp(actor, extractStepUpToken(req));
     const ip = req?.ip || req?.connection?.remoteAddress || '127.0.0.1';
     return this.platformService.resetPlatformAdminUserPassword(id, actor, ip);
   }
@@ -256,7 +281,8 @@ export class PlatformAdminsController {
 }
 
 @Controller('platform')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, PlatformOwnerGuard)
+@PlatformNeeds('owner')
 @Roles('platform_super_admin')
 @PageAccess('platform_companies')
 export class PlatformMailTestController {

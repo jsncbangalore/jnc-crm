@@ -59,7 +59,7 @@ export function isAdminUser(user?: { role?: string; tenantId?: string | null } |
 export function getRoleRedirectPath(user?: { role?: string; tenantId?: string | null; effectivePages?: string[]; homePage?: string | null } | null): string {
   if (!user) return '/login';
   if (isPlatformOwner(user)) {
-    return '/platform/companies';
+    return '/platform/home';
   }
 
   // If user has effectivePages defined, validate landing path strictly against granted pages

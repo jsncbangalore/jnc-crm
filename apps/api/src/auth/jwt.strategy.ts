@@ -39,6 +39,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         name: true,
         email: true,
         role: true,
+        platformAccess: true,
         team: true,
         teamId: true,
         warehouseId: true,
@@ -62,6 +63,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             logoUrl: true,
             currency: true,
             deletedAt: true,
+            supportAccessUntil: true,
           },
         },
       },
@@ -83,6 +85,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     if (payload.isImpersonating) {
+      if (!user.tenant?.supportAccessUntil || user.tenant.supportAccessUntil <= new Date()) {
+        throw new UnauthorizedException('The company stopped the access of the CRM team, or its time is up.');
+      }
       (user as any).isImpersonating = true;
       (user as any).impersonatorAdminId = payload.impersonatorAdminId || payload.impersonatedByPlatformAdminId || 'platform-admin';
       (user as any).impersonatedTenantName = payload.impersonatedTenantName;

@@ -13,7 +13,13 @@ import {
   MinLength,
   MaxLength,
   Matches,
+  IsIn,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsValidContactName, IsValidPhone, SanitizeText, cleanPhoneNumber } from '../../common/validation.transformers';
+import { ROLE_RANKS } from '../../common/roles-permissions';
+
+const COMPANY_ROLES = Object.keys(ROLE_RANKS).filter((r) => !r.startsWith('platform') && r !== 'super_admin');
 
 export class ResetTenantAdminPasswordDto {
   @IsOptional()
@@ -44,11 +50,49 @@ export class ResetTenantAdminPasswordDto {
   adminPhone?: string;
 }
 
-export class CreatePlatformAdminDto {
-  @IsEmail()
+/** A person added to a company from the platform. Platform roles are never given inside a company. */
+export class AddTenantUserDto {
+  @SanitizeText()
+  @IsString()
+  @MaxLength(60)
+  @IsValidContactName(60)
+  name: string;
+
+  @SanitizeText()
+  @IsEmail({}, { message: 'Enter a whole email address, for example name@company.com.' })
+  @MaxLength(254)
   email: string;
 
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() ? cleanPhoneNumber(value) : undefined))
+  @IsOptional()
+  @IsValidPhone()
+  phone?: string;
+
+  @IsOptional()
+  @IsIn(COMPANY_ROLES, { message: 'Choose a role of this company.' })
+  role?: string;
+
+  @SanitizeText()
+  @IsOptional()
   @IsString()
+  @MaxLength(40)
+  employeeCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  password?: string;
+}
+
+export class CreatePlatformAdminDto {
+  @IsEmail({}, { message: 'Enter a whole email address, for example name@company.com.' })
+  @MaxLength(254)
+  email: string;
+
+  @SanitizeText()
+  @IsString()
+  @MaxLength(60)
+  @IsValidContactName(60)
   name: string;
 
   @IsOptional()
@@ -59,9 +103,15 @@ export class CreatePlatformAdminDto {
   @IsString()
   phone?: string;
 
+  /** Only this role can sign in to the platform */
   @IsOptional()
-  @IsString()
+  @IsIn(['platform_super_admin'], { message: 'A platform administrator has the role Platform Super Admin.' })
   role?: string;
+
+  /** owner: everything; support: feedback, sign-ups, errors and reading companies */
+  @IsOptional()
+  @IsIn(['owner', 'support', 'sales', 'technical'], { message: 'Choose Owner, Support, Sales or Technical.' })
+  access?: string;
 
   @IsOptional()
   @IsString()
@@ -85,4 +135,13 @@ export class PermanentDeleteTenantDto {
   @IsOptional()
   @IsString()
   twoFactorCode?: string;
+}
+
+export class PlatformAccessDto {
+  @IsIn(['owner', 'support', 'sales', 'technical'], { message: 'Choose Owner, Support, Sales or Technical.' })
+  access: 'owner' | 'support' | 'sales' | 'technical';
+
+  @IsOptional()
+  @IsString()
+  stepUpToken?: string;
 }

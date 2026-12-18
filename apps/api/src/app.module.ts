@@ -33,6 +33,9 @@ import { FlowsModule } from './flows/flows.module';
 import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { LeadSourcesModule } from './lead-sources/lead-sources.module';
 import { RememberModule } from './remember/remember.module';
+import { FeedbackModule } from './feedback/feedback.module';
+import { SupportAccessModule } from './support-access/support-access.module';
+import { PlatformAutomationsModule } from './platform-automations/automations.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAuditModule } from './platform/platform-audit.module';
 import { LedgerModule } from './ledger/ledger.module';
@@ -72,6 +75,9 @@ import { ClientErrorsController } from './common/client-errors.controller';
     LeadSourcesModule,
     WhatsAppModule,
     RememberModule,
+    FeedbackModule,
+    SupportAccessModule,
+    PlatformAutomationsModule,
     PlatformModule,
     PlatformAuditModule,
     LedgerModule,

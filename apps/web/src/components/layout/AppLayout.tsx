@@ -1,3 +1,4 @@
+import { CompanyPanelProvider } from '../platform/CompanyPanel';
 import React, { useState, useEffect } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import Navbar from './Navbar';
@@ -25,9 +26,12 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
   const { hasZeroPages } = useAllowedPages();
   const { inSettings } = useNavModel();
   const { pathname, search } = useLocation();
+  /** Pages that use the whole screen: no main menu, only their own way back */
+  const fullPage = pathname === '/platform/checks';
+  const onPlatform = pathname.startsWith('/platform/') && !isImpersonating;
 
   useEffect(() => {
-    if (inSettings) return;
+    if (inSettings || pathname === '/feedback') return;
     try { sessionStorage.setItem(BEFORE_SETTINGS_KEY, pathname + search); } catch { /* ignore */ }
   }, [inSettings, pathname, search]);
 
@@ -125,7 +129,7 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
         sessionStorage.setItem('crm_portal', 'platform');
       }
     }
-    navigate('/platform/companies');
+    navigate('/platform/home');
   };
 
   // When user has zero pages, hide all navigation surfaces (desktop navbar, mobile dock, footer, top bar)
@@ -139,9 +143,10 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
   }
 
   return (
+    <CompanyPanelProvider>
     <div className="min-h-screen flex bg-slate-50 dark:bg-[#0F1117] text-slate-900 dark:text-slate-100">
       {/* ─── SIDE MENU (tablet: icons, desktop: full). Settings is a page of its own: the top bar has "Back to CRM" there ───── */}
-      {!inSettings && <SideNav />}
+      {!inSettings && !fullPage && <SideNav />}
 
       <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
       {/* ─── SESSION EXPIRED BANNER ───── */}
@@ -186,7 +191,7 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
       {!isImpersonating && <WelcomeTour />}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full">
         <div className="p-3 sm:p-5 lg:p-6 w-full min-w-0 overflow-x-hidden">
-          {children || <Outlet />}
+          {onPlatform ? <div className="mx-auto w-full max-w-7xl">{children || <Outlet />}</div> : (children || <Outlet />)}
         </div>
       </main>
 
@@ -197,7 +202,7 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
       </div>
 
       {/* ─── NATIVE SMARTPHONE BOTTOM NAVIGATION DOCK ─────────────────────── */}
-      <MobileDock />
+      {!fullPage && <MobileDock />}
 
       {/* ─── MANDATORY FORCED PASSWORD RESET MODAL ───────────────────────── */}
       <AnimatePresence>
@@ -292,5 +297,6 @@ export default function AppLayout({ children }: { children?: React.ReactNode } =
         )}
       </AnimatePresence>
     </div>
+    </CompanyPanelProvider>
   );
 }

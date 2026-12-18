@@ -935,7 +935,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     return {
       ...data.user,
-      redirectPath: data.redirectPath || '/platform/companies',
+      redirectPath: data.redirectPath || '/platform/home',
     } as User & { redirectPath?: string };
   };
 
@@ -1039,7 +1039,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     return {
       ...data.user,
-      redirectPath: data.redirectPath || '/platform/companies',
+      redirectPath: data.redirectPath || '/platform/home',
     } as User & { redirectPath?: string };
   };
 

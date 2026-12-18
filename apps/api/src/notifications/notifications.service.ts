@@ -653,6 +653,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       'user_invite',
       'test_mail',
       'mail_test',
+      'platform_notice', // platform automations: trial reminders, team summaries, feedback replies
     ]);
 
     const isSystemMail = Boolean(options.purpose && SYSTEM_ALLOWED_PURPOSES.has(options.purpose));

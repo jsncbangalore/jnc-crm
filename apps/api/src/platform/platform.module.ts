@@ -9,6 +9,13 @@ import { Module } from '@nestjs/common';
 import { PlatformService } from './platform.service';
 import { PlatformController, PlatformAdminsController, PlatformMailTestController } from './platform.controller';
 import { PlatformAuditController } from './platform-audit.controller';
+import { SignupsController } from './signups.controller';
+import { OverviewController } from './overview.controller';
+import { ReportsController } from './reports.controller';
+import { ReportsService } from './reports.service';
+import { OverviewService } from './overview.service';
+import { InsightsService } from './insights.service';
+import { SignupsService } from './signups.service';
 import { PlatformAuditModule } from './platform-audit.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
@@ -21,8 +28,11 @@ import { NotificationsModule } from '../notifications/notifications.module';
     PlatformAdminsController,
     PlatformMailTestController,
     PlatformAuditController,
+    SignupsController,
+    OverviewController,
+    ReportsController,
   ],
-  providers: [PlatformService],
+  providers: [PlatformService, SignupsService, OverviewService, ReportsService, InsightsService],
   exports: [PlatformService, PlatformAuditModule],
 })
 export class PlatformModule {}

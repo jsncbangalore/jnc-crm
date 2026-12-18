@@ -853,7 +853,7 @@ export default function MyAccountPage() {
           <PageTitle title="Password and devices" text="Keep your account safe." />
           <div className="flex gap-1 overflow-x-auto scrollbar-none border-b border-slate-200 dark:border-[#2A3042]">
             {[['security', 'Password'], ['devices', 'Devices'], ['activity', 'Sign-ins']].map(([key, label]) => (
-              <Link key={key} to={`/account?tab=${key}`} aria-current={activeTab === key ? 'page' : undefined} className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-bold ${activeTab === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>{label}</Link>
+              <Link key={key} to={`?tab=${key}`} aria-current={activeTab === key ? 'page' : undefined} className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-bold ${activeTab === key ? 'border-crm-blue text-crm-blue' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}>{label}</Link>
             ))}
           </div>
         </>
@@ -946,7 +946,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Full Name
                     </label>
-                    <input
+                    <input aria-label="Full Name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
@@ -958,7 +958,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Link to your photo
                     </label>
-                    <input
+                    <input aria-label="Link to your photo"
                       type="url"
                       value={photoUrl}
                       onChange={(e) => setPhotoUrl(e.target.value)}
@@ -1037,7 +1037,7 @@ export default function MyAccountPage() {
                     Email Address
                   </label>
                   <div className="flex items-center gap-2">
-                    <input
+                    <input aria-label="Email Address"
                       type="email"
                       disabled
                       value={user?.email || ''}
@@ -1177,7 +1177,7 @@ export default function MyAccountPage() {
                   Current Password
                 </label>
                 <div className="relative">
-                  <input
+                  <input aria-label="Current Password"
                     type={showCurrentPass ? 'text' : 'password'}
                     required
                     value={currentPass}
@@ -1188,6 +1188,7 @@ export default function MyAccountPage() {
                   <button
                     type="button"
                     onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    aria-label={showCurrentPass ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     {showCurrentPass ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -1201,7 +1202,7 @@ export default function MyAccountPage() {
                   New Password
                 </label>
                 <div className="relative">
-                  <input
+                  <input aria-label="New Password"
                     type={showNewPass ? 'text' : 'password'}
                     required
                     value={newPass}
@@ -1212,6 +1213,7 @@ export default function MyAccountPage() {
                   <button
                     type="button"
                     onClick={() => setShowNewPass(!showNewPass)}
+                    aria-label={showNewPass ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     {showNewPass ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -1225,7 +1227,7 @@ export default function MyAccountPage() {
                   Confirm New Password
                 </label>
                 <div className="relative">
-                  <input
+                  <input aria-label="Confirm New Password"
                     type={showConfirmPass ? 'text' : 'password'}
                     required
                     value={confirmPass}
@@ -1236,6 +1238,7 @@ export default function MyAccountPage() {
                   <button
                     type="button"
                     onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    aria-label={showConfirmPass ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     {showConfirmPass ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -1752,7 +1755,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Current Password
                     </label>
-                    <input
+                    <input aria-label="Current Password"
                       type="password"
                       required
                       value={currentPasswordForEmail}
@@ -1767,7 +1770,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       New Email Address
                     </label>
-                    <input
+                    <input aria-label="New Email Address"
                       type="email"
                       required
                       value={newEmail}
@@ -1878,7 +1881,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Current Password
                     </label>
-                    <input
+                    <input aria-label="Current Password"
                       type="password"
                       required
                       value={currentPasswordForPhone}
@@ -2184,7 +2187,7 @@ export default function MyAccountPage() {
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Current Password
                         </label>
-                        <input
+                        <input aria-label="Current Password"
                           type="password"
                           required
                           value={setupPassword}
@@ -2384,7 +2387,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Current Password
                     </label>
-                    <input
+                    <input aria-label="Current Password"
                       type="password"
                       required
                       value={regenPassword}
@@ -2398,7 +2401,7 @@ export default function MyAccountPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Authenticator Code (6 Digits)
                     </label>
-                    <input
+                    <input aria-label="Authenticator Code (6 Digits)"
                       type="text"
                       required
                       inputMode="numeric"
@@ -2471,7 +2474,7 @@ export default function MyAccountPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Current Password
                   </label>
-                  <input
+                  <input aria-label="Current Password"
                     type="password"
                     required
                     value={disablePassword}
@@ -2485,7 +2488,7 @@ export default function MyAccountPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Authenticator Code (6 Digits)
                   </label>
-                  <input
+                  <input aria-label="Authenticator Code (6 Digits)"
                     type="text"
                     required
                     inputMode="numeric"

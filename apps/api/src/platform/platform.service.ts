@@ -439,6 +439,7 @@ export class PlatformService {
       data: {
         ...(name !== undefined ? { name: name.trim() } : {}),
         ...(status !== undefined ? { status } : {}),
+        ...(status === 'active' ? { deletedAt: null } : {}), // a deactivated company comes back when it is switched on
         ...(planTier !== undefined ? { planTier } : {}),
         ...(maxUsers !== undefined ? { maxUsers: Number(maxUsers) } : {}),
         ...(phone !== undefined ? { phone: phone?.trim() } : {}),
@@ -923,6 +924,10 @@ export class PlatformService {
     if (!targetUser) {
       throw new BadRequestException('No active user accounts found in this company workspace.');
     }
+    // The company decides: an administrator gives the CRM team access in Settings > Help, for a time
+    if (!tenant.supportAccessUntil || tenant.supportAccessUntil <= new Date()) {
+      throw new ForbiddenException({ statusCode: 403, code: 'NO_SUPPORT_ACCESS', message: `${tenant.name} has not given the CRM team access. Ask an administrator of the company: Settings, Help, Give the CRM team access.` });
+    }
 
     const payload = {
       sub: targetUser.id,
@@ -1388,6 +1393,7 @@ export class PlatformService {
         lastLoginAt: true,
         mustResetPassword: true,
         createdAt: true,
+        platformAccess: true,
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -1397,7 +1403,7 @@ export class PlatformService {
    * Create a new platform super administrator account
    */
   async createPlatformAdmin(
-    dto: { name: string; email: string; phone?: string; role?: string },
+    dto: { name: string; email: string; phone?: string; role?: string; access?: string },
     actor?: any,
     ipAddress?: string,
   ) {
@@ -1430,6 +1436,7 @@ export class PlatformService {
         phone: dto.phone?.trim() || null,
         employeeCode,
         role: newUserRole,
+        platformAccess: ['support', 'sales', 'technical'].includes(dto.access || '') ? dto.access! : 'owner',
         tenantId: null,
         passwordHash,
         isActive: true,
@@ -1565,12 +1572,14 @@ export class PlatformService {
     const nextState = requestedState !== undefined ? requestedState : !target.isActive;
 
     if (!nextState) {
+      if (id === (actor?.id || actor?.sub)) throw new BadRequestException('You cannot switch off your own account. Ask another platform administrator.');
       const activeCount = await this.prisma.user.count({
-        where: { role: 'platform_super_admin', tenantId: null, isActive: true },
+        where: { role: 'platform_super_admin', tenantId: null, isActive: true, deletedAt: null },
       });
       if (activeCount <= 1) {
         throw new BadRequestException('Cannot deactivate the last active Platform Administrator.');
       }
+      if (target.platformAccess === 'owner') await this.mustKeepAnOwner(id);
     }
 
     const updated = await this.prisma.user.update({
@@ -1752,18 +1761,51 @@ export class PlatformService {
   /**
    * Delete a platform administrator account
    */
+  /** Someone who may do everything has to be left */
+  private async mustKeepAnOwner(exceptId: string) {
+    const owners = await this.prisma.user.count({
+      where: { id: { not: exceptId }, role: 'platform_super_admin', tenantId: null, deletedAt: null, isActive: true, platformAccess: 'owner' },
+    });
+    if (owners < 1) throw new BadRequestException('At least one platform owner who can sign in must remain.');
+  }
+
+  /** Owner or Support. The person is signed out, so the new access counts at once. */
+  async setPlatformAccess(id: string, access: 'owner' | 'support' | 'sales' | 'technical', actor?: any, ipAddress?: string) {
+    const target = await this.prisma.user.findFirst({ where: { id, role: 'platform_super_admin', tenantId: null, deletedAt: null } });
+    if (!target) throw new NotFoundException('Platform administrator not found');
+    if (id === (actor?.id || actor?.sub)) throw new BadRequestException('You cannot change your own access. Ask another platform owner.');
+    if (target.platformAccess === access) return { id, platformAccess: access };
+    if (access !== 'owner' && target.platformAccess === 'owner') await this.mustKeepAnOwner(id);
+    await this.prisma.user.update({ where: { id }, data: { platformAccess: access, tokenVersion: { increment: 1 } } });
+    await this.prisma.refreshSession.updateMany({ where: { userId: id, isRevoked: false }, data: { isRevoked: true } });
+    await this.auditService.recordLog(this.prisma, {
+      actor,
+      action: 'CHANGE_PLATFORM_ACCESS',
+      targetType: 'PlatformAdmin',
+      targetId: id,
+      summary: `Changed the access of ${target.name} (${target.employeeCode}) to ${access.charAt(0).toUpperCase() + access.slice(1)}`,
+      details: { from: target.platformAccess, to: access },
+      outcome: 'success',
+      ipAddress,
+    }).catch(() => undefined);
+    return { id, platformAccess: access };
+  }
+
   async deletePlatformAdmin(id: string, actor?: any, ipAddress?: string) {
     const target = await this.prisma.user.findFirst({
       where: { id, role: 'platform_super_admin', tenantId: null },
     });
     if (!target) throw new NotFoundException('Platform administrator not found');
 
-    const totalAdmins = await this.prisma.user.count({
-      where: { role: 'platform_super_admin', tenantId: null, deletedAt: null },
+    if (id === (actor?.id || actor?.sub)) throw new BadRequestException('You cannot delete your own account. Ask another platform administrator.');
+    // Someone who can still sign in has to be left
+    const othersActive = await this.prisma.user.count({
+      where: { id: { not: id }, role: 'platform_super_admin', tenantId: null, deletedAt: null, isActive: true },
     });
-    if (totalAdmins <= 1) {
+    if (othersActive < 1) {
       throw new BadRequestException('Cannot delete the last remaining Platform Administrator.');
     }
+    if (target.platformAccess === 'owner') await this.mustKeepAnOwner(id);
 
     await this.prisma.user.delete({ where: { id } }).catch(async () => {
       await this.prisma.user.update({

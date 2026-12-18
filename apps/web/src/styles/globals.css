@@ -366,3 +366,18 @@ html:not(.dark) .text-amber-600:not(:hover) {
 html.dark .text-crm-blue:not(:hover) {
   color: rgb(110 145 255);
 }
+
+/* A wide table on a phone: each row becomes a card, with the column name before each value */
+@media (max-width: 767px) {
+  .stack-table, .stack-table tbody, .stack-table tr { display: block; }
+  .stack-table thead { display: none; }
+  .stack-table tr { padding: 0.75rem 1rem; }
+  .stack-table td { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.25rem 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .stack-table td[colspan] { display: block; text-align: center; }
+  .stack-table td[data-label]::before { content: attr(data-label); flex-shrink: 0; font-weight: 600; opacity: 0.7; }
+  .stack-table td[data-label]:first-child { display: block; text-align: left; }
+  .stack-table td[data-label]:first-child::before { content: none; }
+  .stack-table td[data-label="Actions"] { display: block; padding-top: 0.5rem; }
+  .stack-table td[data-label="Actions"]::before { content: none; }
+  .stack-table td[data-label="Actions"] > div { flex-wrap: wrap; justify-content: flex-start; }
+}

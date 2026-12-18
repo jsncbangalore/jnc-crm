@@ -75,8 +75,15 @@ const PHONE_PRIORITY: Record<string, string[]> = {
 };
 const DEFAULT_PHONE_PRIORITY = ['leads', 'quotations', 'orders', 'invoices', 'inventory', 'daily_activities'];
 
+/** The platform menu in three groups; a page the person may not open is left out */
+const PLATFORM_GROUPS: [string, string[]][] = [
+  ['Today', ['platform_home']],
+  ['Customers', ['platform_companies', 'platform_signups', 'platform_feedback', 'platform_reports']],
+  ['Run it', ['platform_automations', 'platform_errors', 'platform_admins', 'platform_audit_logs']],
+];
+
 /** Paths that are shown inside the Settings page */
-export const SETTINGS_PATHS = ['/settings', '/account', '/users', '/settings/branding', '/settings/mail', '/start-setup', '/audit-logs'];
+export const SETTINGS_PATHS = ['/settings', '/account', '/platform/account', '/users', '/settings/branding', '/settings/mail', '/start-setup', '/audit-logs'];
 
 /** The CRM page that was open before Settings: "Back to CRM" returns there */
 export const BEFORE_SETTINGS_KEY = 'crm_before_settings';
@@ -91,7 +98,9 @@ export function useNavModel() {
 
   const groups = useMemo<NavGroup[]>(() => {
     if (isPlatform) {
-      return [{ title: 'Platform', items: navItems.map((n) => ({ key: n.key, label: n.label, to: n.to, icon: n.icon })) }];
+      const item = (key: string) => navItems.find((n) => n.key === key);
+      return PLATFORM_GROUPS.map(([title, keys]) => ({ title, items: keys.map(item).filter((n): n is NonNullable<typeof n> => Boolean(n)).map((n) => ({ key: n.key, label: n.label, to: n.to, icon: n.icon, ...(n.key === 'platform_home' ? { match: ['/platform/insights', '/platform/checks'] } : {}) })) }))
+        .filter((g) => g.items.length > 0);
     }
     return COMPANY_GROUPS.map((g) => ({
       title: g.title,
@@ -120,7 +129,7 @@ export function useNavModel() {
 
   const inSettings = SETTINGS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const current = allItems.find((i) => isActivePath(pathname, i));
-  const pageTitle = ['/start-setup', '/settings/mail'].includes(pathname) ? 'Leads and email' : inSettings ? 'Settings' : current?.label || (pathname.startsWith('/notifications') ? 'Notifications' : '');
+  const pageTitle = pathname === '/feedback' ? 'Feedback' : ['/start-setup', '/settings/mail'].includes(pathname) ? 'Leads and email' : inSettings ? 'Settings' : current?.label || (pathname.startsWith('/notifications') ? 'Notifications' : '');
 
   return { groups, allItems, phoneBar, inSettings, current, pageTitle, isActive: (i: NavLinkItem) => isActivePath(pathname, i) };
 }

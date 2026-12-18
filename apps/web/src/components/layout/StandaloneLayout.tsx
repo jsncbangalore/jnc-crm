@@ -141,7 +141,7 @@ export default function StandaloneLayout({ children }: { children?: React.ReactN
         sessionStorage.setItem('crm_portal', 'platform');
       }
     }
-    navigate('/platform/companies');
+    navigate('/platform/home');
   };
 
   const handleLogout = async () => {

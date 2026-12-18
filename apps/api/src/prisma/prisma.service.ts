@@ -51,6 +51,7 @@ const PRE_MIGRATION_USER_COLUMNS: Record<string, boolean> = {
   updatedAt: true,
   deletedAt: true,
   isDemo: true,
+  platformAccess: true, // platform team: owner or support; the menu needs it right after sign-in
 };
 
 const PRE_MIGRATION_MAIL_ACCOUNT_COLUMNS: Record<string, boolean> = {
@@ -114,6 +115,11 @@ const PRE_MIGRATION_TENANT_COLUMNS: Record<string, boolean> = {
   deletedAt: true,
   scheduledDeletionDate: true,
   deletionConfirmToken: true,
+  // the company's access for the CRM team (Settings > Help); Login As checks it
+  supportAccessUntil: true,
+  supportAccessGiven: true,
+  supportAccessByName: true,
+  supportAccessReason: true,
 };
 
 const PRE_MIGRATION_REFRESH_SESSION_COLUMNS: Record<string, boolean> = {

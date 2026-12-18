@@ -436,7 +436,7 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
       }
 
       const user = result as any;
-      const destination = user.redirectPath || (isPlatform ? '/platform/companies' : getRoleRedirectPath(user));
+      const destination = user.redirectPath || (isPlatform ? '/platform/home' : getRoleRedirectPath(user));
       finishSignIn(destination, { replace: true });
     } catch (err: any) {
       signInExitHeld = false;
@@ -502,7 +502,7 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
       }
 
       const user = result as any;
-      const destination = user.redirectPath || (isPlatform ? '/platform/companies' : getRoleRedirectPath(user));
+      const destination = user.redirectPath || (isPlatform ? '/platform/home' : getRoleRedirectPath(user));
       finishSignIn(destination, { replace: true });
     } catch (err: any) {
       signInExitHeld = false;
@@ -915,8 +915,8 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
           )}
         </div>
 
-        {/* Keep Me Signed In Checkbox */}
-        <div className="pt-0.5">
+        {/* Keep Me Signed In Checkbox. The platform always ends with the browser, at most after 8 hours */}
+        {!isPlatform && <div className="pt-0.5">
           <label className="inline-flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -929,7 +929,7 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
               Keep me signed in on this device
             </span>
           </label>
-        </div>
+        </div>}
 
         {/* Submit Button */}
         <div className="pt-1.5">
@@ -968,9 +968,9 @@ export default function AuthLoginForm({ portal, initialIdentifier }: AuthLoginFo
         </div>
       )}
 
-      {import.meta.env.DEV && DevLoginPanel && !isPlatform && (
+      {import.meta.env.DEV && DevLoginPanel && (
         <React.Suspense fallback={null}>
-          <DevLoginPanel />
+          <DevLoginPanel platform={isPlatform} />
         </React.Suspense>
       )}
 

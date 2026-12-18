@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Settings, ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
+import { Settings, ChevronsLeft, ChevronsRight, Menu, MessageSquare, X } from 'lucide-react';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { useNavModel, useMinWidth, NavLinkItem } from '../../hooks/useNavModel';
+import { useFeedbackNews } from '../../hooks/useFeedbackNews';
+
+const Badge = ({ n, small }: { n: number; small?: boolean }) =>
+  n > 0 ? <span aria-label={`${n} new`} className={`${small ? 'absolute -right-1 -top-1' : 'ml-auto'} inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-[18px] text-white`}>{n > 99 ? '99+' : n}</span> : null;
+
 
 const COLLAPSE_KEY = 'crm_sidenav_collapsed';
 
@@ -19,6 +24,7 @@ export default function SideNav() {
   const { groups, inSettings, isActive } = useNavModel();
   const { isPlatform, hasPage, homePageRoute } = useAllowedPages();
   const isDesktop = useMinWidth(1024);
+  const news = useFeedbackNews();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
@@ -29,7 +35,7 @@ export default function SideNav() {
   useEffect(() => { if (isDesktop) setOverlayOpen(false); }, [isDesktop]);
 
   const showLabels = isDesktop && !collapsed;
-  const homeTo = isPlatform ? '/platform/companies' : hasPage('dashboard') ? '/dashboard' : homePageRoute;
+  const homeTo = isPlatform ? '/platform/home' : hasPage('dashboard') ? '/dashboard' : homePageRoute;
 
   const toggle = () => {
     if (!isDesktop) return setOverlayOpen(true);
@@ -53,10 +59,11 @@ export default function SideNav() {
     const active = isActive(item);
     const Icon = item.icon;
     return (
-      <NavLink key={item.key} to={item.to} onClick={onClick} title={labels ? undefined : item.label} aria-label={item.label} className={linkClass(active, labels)} aria-current={active ? 'page' : undefined}>
-        <Icon size={18} className={`shrink-0 ${active ? 'text-crm-blue' : 'opacity-80'}`} />
+      <Link key={item.key} to={item.to} onClick={onClick} title={labels ? undefined : item.label} aria-label={item.label} className={linkClass(active, labels)} aria-current={active ? 'page' : undefined}>
+        <span className="relative shrink-0"><Icon size={18} className={active ? 'text-crm-blue' : 'opacity-80'} />{!labels && item.key === 'platform_feedback' && <Badge n={news} small />}</span>
         {labels && <span className="truncate">{item.label}</span>}
-      </NavLink>
+        {labels && item.key === 'platform_feedback' && <Badge n={news} />}
+      </Link>
     );
   };
 
@@ -75,8 +82,15 @@ export default function SideNav() {
           </React.Fragment>
         ))}
       </nav>
-      <div className={`border-t border-slate-200 dark:border-[#2A3042] flex shrink-0 flex-col py-2 ${labels ? 'px-3' : 'px-2'}`}>
-        <NavLink to="/settings" onClick={onClick} title={labels ? undefined : 'Settings'} aria-label="Settings" className={linkClass(inSettings, labels)}>
+      <div className={`border-t border-slate-200 dark:border-[#2A3042] flex shrink-0 flex-col gap-0.5 py-2 ${labels ? 'px-3' : 'px-2'}`}>
+        {!isPlatform && (
+          <Link to="/feedback" onClick={onClick} title={labels ? undefined : 'Feedback'} aria-label="Feedback" aria-current={location.pathname === '/feedback' ? 'page' : undefined} className={linkClass(location.pathname === '/feedback', labels)}>
+            <span className="relative shrink-0"><MessageSquare size={18} className={location.pathname === '/feedback' ? 'text-crm-blue' : 'opacity-80'} />{!labels && <Badge n={news} small />}</span>
+            {labels && <span>Feedback</span>}
+            {labels && <Badge n={news} />}
+          </Link>
+        )}
+        <NavLink to={isPlatform ? '/platform/account' : '/settings'} onClick={onClick} title={labels ? undefined : 'Settings'} aria-label="Settings" className={linkClass(inSettings, labels)}>
           <Settings size={18} className={`shrink-0 ${inSettings ? 'text-crm-blue' : 'opacity-80'}`} />
           {labels && <span>Settings</span>}
         </NavLink>

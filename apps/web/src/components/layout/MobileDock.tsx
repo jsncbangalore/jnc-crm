@@ -11,7 +11,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { useNavModel } from '../../hooks/useNavModel';
-import { Menu, X, LogOut, Settings, User, Cookie } from 'lucide-react';
+import { Menu, X, LogOut, Settings, User, Cookie, MessageSquare } from 'lucide-react';
+import { useFeedbackNews } from '../../hooks/useFeedbackNews';
+
+const Dot = ({ n, small }: { n: number; small?: boolean }) =>
+  n > 0 ? <span aria-label={`${n} new`} className={`${small ? 'absolute -right-1 -top-1' : 'ml-auto'} inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-[18px] text-white`}>{n > 99 ? '99+' : n}</span> : null;
+
 import BrandLogo from '../common/BrandLogo';
 import InstallAppButton from '../common/InstallAppButton';
 import { PRODUCT_NAME, BRAND } from '../../config/brand';
@@ -22,12 +27,13 @@ import { openCookiePreferencesPanel } from '../../utils/cookieConsent';
  * More opens a sheet with every other allowed page (grouped), Settings, My account and sign out.
  */
 export default function MobileDock() {
-  const { user, hasZeroPages } = useAllowedPages();
+  const { user, hasZeroPages, isPlatform } = useAllowedPages();
   const { groups, phoneBar, inSettings, isActive } = useNavModel();
   const { logout } = useAuth();
   const location = useLocation();
   const [open, setOpen] = useState(false);
 
+  const news = useFeedbackNews();
   useEffect(() => setOpen(false), [location.pathname]);
 
   if (hasZeroPages || !user || phoneBar.length === 0) return null;
@@ -54,15 +60,17 @@ export default function MobileDock() {
           const Icon = item.icon;
           return (
             <NavLink key={item.key} to={item.to} className={tab(active)} aria-current={active ? 'page' : undefined}>
-              <span className={`p-1 rounded-lg ${active ? 'bg-crm-blue/15' : ''}`}>
+              <span className={`relative p-1 rounded-lg ${active ? 'bg-crm-blue/15' : ''}`}>
                 <Icon size={20} />
+                {item.key === 'platform_feedback' && <Dot n={news} small />}
               </span>
               <span className="text-[11px] leading-none truncate max-w-full px-1">{item.label}</span>
             </NavLink>
           );
         })}
         <button type="button" onClick={() => setOpen(true)} className={tab(moreActive || open)} aria-haspopup="dialog" aria-expanded={open}>
-          <span className={`p-1 rounded-lg ${moreActive || open ? 'bg-crm-blue/15' : ''}`}>
+          <span className={`relative p-1 rounded-lg ${moreActive || open ? 'bg-crm-blue/15' : ''}`}>
+            {!isPlatform && <Dot n={news} small />}
             <Menu size={20} />
           </span>
           <span className="text-[11px] leading-none">More</span>
@@ -118,12 +126,17 @@ export default function MobileDock() {
                 ))}
 
                 <div className="rounded-2xl border border-slate-200 dark:border-[#2A3042] divide-y divide-slate-100 dark:divide-[#2A3042] overflow-hidden">
-                  <NavLink to="/settings" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  <NavLink to={isPlatform ? '/platform/account' : '/settings'} className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
                     <Settings size={17} className="text-crm-blue" /> Settings
                   </NavLink>
                   <NavLink to="/account" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
                     <User size={17} className="text-crm-blue" /> My account
                   </NavLink>
+                  {!isPlatform && (
+                    <NavLink to="/feedback" className="flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      <MessageSquare size={17} className="text-crm-blue" /> Feedback <Dot n={news} />
+                    </NavLink>
+                  )}
                   <InstallAppButton className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left" />
                   <button type="button" onClick={() => { setOpen(false); openCookiePreferencesPanel(); }} className="w-full flex items-center gap-3 px-4 h-12 text-sm font-semibold text-slate-800 dark:text-slate-100 text-left">
                     <Cookie size={17} className="text-amber-500" /> Privacy and cookies

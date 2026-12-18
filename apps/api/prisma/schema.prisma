@@ -67,6 +67,12 @@ model Tenant {
   termsAcceptedAt DateTime?
 
   businessTypes String[] @default([]) // "products" | "it" | "marketing"; empty = not asked yet
+  // The company lets the CRM team in (Login As) until this time, for this problem; set and stopped by its administrators
+  supportAccessUntil  DateTime?
+  supportAccessGiven  DateTime?
+  supportAccessByName String?
+  supportAccessReason String?
+
   inventoryMode String   @default("full") // "full" | "stock" (names and numbers only) | "make" (the same, and products made from them)
   hiddenPages   String[] @default([]) // pages left out of the menu; they still open
 
@@ -121,6 +127,8 @@ model Tenant {
   webhookDeliveries    WebhookDelivery[]
   bankAccounts         CompanyBankAccount[]
   clientErrors         ClientError[]
+  feedback             Feedback[]
+  platformNotes        TenantNote[]
   whatsAppAccount      WhatsAppAccount?
   whatsAppMessages     WhatsAppMessage[]
   whatsAppStops        WhatsAppStop[]
@@ -177,6 +185,7 @@ model User {
   lastPasswordChangeAt DateTime?
   photoUrl             String?
   lastLoginAt          DateTime?
+  platformAccess       String    @default("owner") // platform team only: owner | support | sales | technical (see platform-owner.guard.ts)
   failedLoginAttempts  Int       @default(0)
   lockoutUntil         DateTime?
   tokenVersion         Int       @default(0)
@@ -232,6 +241,7 @@ model User {
   pageAccess                  UserPageAccess?
   passwordResetFlows          PasswordResetFlow[]  @relation("UserPasswordResetFlows")
   clientErrors                ClientError[]
+  feedback                    Feedback[]
   whatsApp                    WhatsAppMessage[]
 
   @@unique([tenantId, email])
@@ -2205,4 +2215,105 @@ model WhatsAppStop {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, phone])
+}
+
+/// What a CRM user told the makers of the CRM. Only that person and the platform team can read it, never their own company admin.
+model Feedback {
+  id         String   @id @default(uuid())
+  tenantId   String
+  userId     String?
+  userName   String // kept, also when the account is deleted later
+  userEmail  String?
+  userRole   String
+  kind       String // problem | idea | question
+  text       String
+  page       String? // the CRM page the person was on, without search words
+  device     String?
+  photo      String? // data:image, made small in the browser
+  status     String   @default("new") // new | working | solved
+  userUnread Boolean  @default(false) // the platform team answered and the person has not looked yet
+  lastAt     DateTime @default(now()) // newest message from either side
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages FeedbackMessage[]
+
+  @@index([status, lastAt])
+  @@index([tenantId])
+  @@index([userId, lastAt])
+}
+
+model FeedbackMessage {
+  id           String   @id @default(uuid())
+  feedbackId   String
+  fromPlatform Boolean
+  internal     Boolean  @default(false) // a note of the platform team; the person never gets it
+  authorId     String?
+  authorName   String
+  text         String
+  createdAt    DateTime @default(now())
+
+  feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackId, createdAt])
+}
+
+/// What the platform team noted about a company, for example after a call. The company never sees it.
+model TenantNote {
+  id         String    @id @default(uuid())
+  tenantId   String
+  authorId   String?
+  authorName String
+  text       String
+  nextCallAt DateTime? // when to call again
+  createdAt  DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+/// A ready-made automation of the platform team. All start switched off.
+model PlatformAutomation {
+  key           String   @id // trial_reminders | call_reminders | quiet_companies | feedback_reply
+  enabled       Boolean  @default(false)
+  settings      String? // JSON, for example {"days":7}
+  updatedById   String?
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+}
+
+/// Every email an automation sent; dedupeKey makes sure the same email never goes twice
+model PlatformAutomationSend {
+  id        String   @id @default(uuid())
+  key       String
+  dedupeKey String   @unique
+  tenantId  String?
+  to        String
+  subject   String
+  status    String // sent | failed | test
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
+/// A "when this happens, do that" rule of the platform team. Starts switched off.
+model PlatformRule {
+  id            String    @id @default(uuid())
+  name          String
+  enabled       Boolean   @default(false)
+  enabledAt     DateTime? // new companies count only from here, so switching on does not touch old ones
+  trigger       String // company_created | trial_ends_in | trial_ended | quiet | feedback
+  days          Int?
+  onlyIf        String? // JSON: {"source":"website"} or {"kind":"problem"}
+  actions       String // JSON list, see rules.service.ts
+  createdById   String?
+  createdByName String
+  updatedByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
 }

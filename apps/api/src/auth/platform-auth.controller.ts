@@ -1,7 +1,9 @@
 import {
+  BadRequestException,
   Controller,
   Post,
   Get,
+  Delete,
   Body,
   Req,
   Res,
@@ -411,6 +413,21 @@ export class PlatformAuthController {
     };
   }
 
+  /** My account: where this administrator is signed in. Here and not under /auth, because only this address gets the platform cookie */
+  @UseGuards(AuthGuard('jwt'))
+  @Get('sessions')
+  async getSessions(@CurrentUser() user: any, @Req() req: Request) {
+    return this.authService.getUserSessions(user.id, (req as any).cookies?.[PLATFORM_REFRESH_COOKIE_NAME]);
+  }
+
+  /** Signs out every other device and keeps this one */
+  @UseGuards(AuthGuard('jwt'))
+  @Delete('sessions')
+  async revokeOtherSessions(@CurrentUser() user: any, @Req() req: Request) {
+    enforceCsrf(req);
+    return this.authService.revokeOtherSessions(user.id, (req as any).cookies?.[PLATFORM_REFRESH_COOKIE_NAME], req.ip || req.socket?.remoteAddress);
+  }
+
   /** Platform logout — revokes server-side refresh token and clears cookie */
   @HttpCode(HttpStatus.OK)
   @Post('logout')
@@ -518,6 +535,7 @@ export class PlatformAuthController {
   }
 
   /** Platform step-up authentication endpoint (re-enter password to receive 5-minute step-up token) */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 10 : 100, ttl: 900000 } })
   @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.OK)
   @Post('step-up')
@@ -529,7 +547,7 @@ export class PlatformAuthController {
       throw new ForbiddenException('Step-up authentication is only valid for platform administrators.');
     }
     if (!body?.password || typeof body.password !== 'string' || body.password.trim().length === 0) {
-      throw new UnauthorizedException('Password is required for step-up verification.');
+      throw new BadRequestException('Enter your password.');
     }
     try {
       const res = await this.authService.verifyPlatformStepUp(user.id, body.password);

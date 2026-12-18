@@ -28,7 +28,7 @@ export default function PlatformLoginPage() {
     if (!hasConflictBanner) {
       const dest =
         (isPlatformOwner(user) || user.role === 'platform_super_admin')
-          ? '/platform/companies'
+          ? '/platform/home'
           : '/dashboard';
       return <Navigate to={dest} replace />;
     }

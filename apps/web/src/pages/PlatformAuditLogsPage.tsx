@@ -5,8 +5,10 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { PageHeader } from '../components/platform/PageHeader';
+import { format } from 'date-fns';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -107,7 +109,8 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export default function PlatformAuditLogsPage() {
-  const { showAlert } = usePopup();
+  const { showAlert: popup } = usePopup();
+  const showAlert = (title: string, message: string, type?: Parameters<typeof popup>[2]) => popup(message, title, type);
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'audit_trail' | 'security_events' | 'company_activity' | 'integrity' | 'email_delivery'>('audit_trail');
@@ -129,10 +132,11 @@ export default function PlatformAuditLogsPage() {
   const [totalPages, setTotalPages] = useState(1);
 
   // Filters
-  const [search, setSearch] = useState('');
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(() => params.get('search') || '');
   const [actionFilter, setActionFilter] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('');
-  const [tenantFilter, setTenantFilter] = useState('');
+  const [tenantFilter, setTenantFilter] = useState(() => params.get('company') || ''); // from "Please check"
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -152,7 +156,6 @@ export default function PlatformAuditLogsPage() {
 
   // Export State
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [exportStepUpToken, setExportStepUpToken] = useState('');
   const [exporting, setExporting] = useState(false);
 
   // Fetch logs
@@ -232,10 +235,6 @@ export default function PlatformAuditLogsPage() {
   // Run export
   const handleExport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!exportStepUpToken.trim()) {
-      showAlert('2-Step Required', 'Please enter your 2-step verification code to export audit logs.', 'warning');
-      return;
-    }
     setExporting(true);
     try {
       const category =
@@ -251,7 +250,6 @@ export default function PlatformAuditLogsPage() {
           search: search.trim() || undefined,
           category,
         },
-        exportStepUpToken.trim(),
       );
 
       // Download file
@@ -267,12 +265,11 @@ export default function PlatformAuditLogsPage() {
 
       showAlert('Export Completed', 'Platform audit logs exported to CSV successfully.', 'success');
       setExportModalOpen(false);
-      setExportStepUpToken('');
       fetchLogs();
     } catch (err: any) {
       showAlert(
         'Export Failed',
-        err?.response?.data?.message || 'Step-up verification failed. Please verify your 2-step verification code.',
+        err?.response?.data?.message || 'The list could not be exported. Please try again.',
         'error',
       );
     } finally {
@@ -300,47 +297,7 @@ export default function PlatformAuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Platform Navigation Tabs */}
-      <div className="border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-6 overflow-x-auto">
-          <NavLink
-            to="/platform/companies"
-            className="pb-3 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap transition-colors"
-          >
-            <Building2 size={14} />
-            <span>Client Companies</span>
-          </NavLink>
-          <NavLink
-            to="/platform/admins"
-            className="pb-3 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap transition-colors"
-          >
-            <Users size={14} />
-            <span>Platform Administrators</span>
-          </NavLink>
-          <NavLink
-            to="/platform/audit-logs"
-            className="pb-3 text-xs font-bold text-crm-blue border-b-2 border-crm-blue flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <ShieldAlert size={14} />
-            <span>Security & Audit Logs</span>
-          </NavLink>
-        </div>
-      </div>
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            <span>Security & Audit Logs</span>
-            <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              Immutable Chain
-            </span>
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Tamper-evident platform audit trail, cryptographic integrity verification, and sensitive operations monitor.
-          </p>
-        </div>
-
+      <PageHeader title="Audit log" text="Everything the platform team did, in a chain that cannot be changed afterwards.">
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button type="button"
             onClick={() => setExportModalOpen(true)}
@@ -360,7 +317,7 @@ export default function PlatformAuditLogsPage() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
-      </div>
+      </PageHeader>
 
       {/* Critical Verification Delivery Alert Banner */}
       {mailStatus?.hasFailedVerificationAlert && (
@@ -383,7 +340,7 @@ export default function PlatformAuditLogsPage() {
       )}
 
       {/* Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button type="button"
           onClick={() => {
             setActiveTab('audit_trail');
@@ -644,7 +601,7 @@ export default function PlatformAuditLogsPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="stack-table w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-[#181B26] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="py-3 px-4">Timestamp</th>
@@ -665,16 +622,16 @@ export default function PlatformAuditLogsPage() {
                   ) : (
                     mailStatus.recentFailures.map((f: any) => (
                       <tr key={f.id || f.createdAt} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
-                        <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                        <td data-label="Time" className="py-3 px-4 text-slate-500 whitespace-nowrap">
                           {new Date(f.createdAt).toLocaleString()}
                         </td>
-                        <td className="py-3 px-4 font-mono text-[11px]">{f.purpose || 'notification'}</td>
-                        <td className="py-3 px-4 uppercase font-semibold text-[11px]">{f.provider}</td>
-                        <td className="py-3 px-4 font-mono text-crm-blue">{f.recipient}</td>
-                        <td className="py-3 px-4 text-rose-600 dark:text-rose-400 font-medium">
+                        <td data-label="Purpose" className="py-3 px-4 font-mono text-[11px]">{f.purpose || 'notification'}</td>
+                        <td data-label="Provider" className="py-3 px-4 uppercase font-semibold text-[11px]">{f.provider}</td>
+                        <td data-label="To" className="py-3 px-4 font-mono text-crm-blue">{f.recipient}</td>
+                        <td data-label="Reason" className="py-3 px-4 text-rose-600 dark:text-rose-400 font-medium">
                           {f.reason || 'delivery failure'}
                         </td>
-                        <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
+                        <td data-label="Request ID" className="py-3 px-4 text-slate-400 font-mono text-[11px]">
                           {f.reqId || '-'}
                         </td>
                       </tr>
@@ -697,7 +654,7 @@ export default function PlatformAuditLogsPage() {
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="stack-table w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-[#181B26] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="py-3 px-4">Company Code</th>
@@ -717,9 +674,9 @@ export default function PlatformAuditLogsPage() {
                 ) : (
                   companySummary.map((c) => (
                     <tr key={c.code} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
-                      <td className="py-3 px-4 font-mono font-bold text-crm-blue">{c.code}</td>
-                      <td className="py-3 px-4 font-medium">{c.total}</td>
-                      <td className="py-3 px-4">
+                      <td data-label="Company" className="py-3 px-4 font-mono font-bold text-crm-blue">{c.code}</td>
+                      <td data-label="Total actions" className="py-3 px-4 font-medium">{c.total}</td>
+                      <td data-label="High risk" className="py-3 px-4">
                         {c.risky > 0 ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400">
                             {c.risky} Risky
@@ -728,10 +685,10 @@ export default function PlatformAuditLogsPage() {
                           <span className="text-slate-400">0</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                      <td data-label="Latest action" className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
                         {c.lastAction}
                       </td>
-                      <td className="py-3 px-4 text-slate-500 text-[11px]">
+                      <td data-label="Last activity" className="py-3 px-4 text-slate-500 text-[11px]">
                         {new Date(c.lastSeen).toLocaleString()}
                       </td>
                     </tr>
@@ -869,10 +826,10 @@ export default function PlatformAuditLogsPage() {
       {(activeTab === 'audit_trail' || activeTab === 'security_events') && (
         <div className="card overflow-hidden p-0 rounded-2xl bg-white dark:bg-[#12151F] border border-slate-200 dark:border-[#222838] shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="stack-table w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-[#181B26] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="py-3 px-4 whitespace-nowrap">Timestamp (UTC)</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Date and time</th>
                   <th className="py-3 px-4 whitespace-nowrap">Action</th>
                   <th className="py-3 px-4 whitespace-nowrap">Outcome</th>
                   <th className="py-3 px-4 whitespace-nowrap">Actor</th>
@@ -909,12 +866,12 @@ export default function PlatformAuditLogsPage() {
                         }`}
                       >
                         {/* Timestamp */}
-                        <td className="py-3 px-4 whitespace-nowrap text-slate-500 dark:text-slate-400 font-mono text-[11px]">
-                          {new Date(record.timestamp).toISOString().replace('T', ' ').substring(0, 19)}
+                        <td data-label="Date and time" className="py-3 px-4 whitespace-nowrap text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+                          {format(new Date(record.timestamp), 'dd MMM yyyy, HH:mm:ss')}
                         </td>
 
                         {/* Action */}
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td data-label="Action" className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             {isDangerous && (
                               <AlertTriangle size={13} className="text-rose-600 dark:text-rose-400 shrink-0" />
@@ -932,7 +889,7 @@ export default function PlatformAuditLogsPage() {
                         </td>
 
                         {/* Outcome */}
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td data-label="Outcome" className="py-3 px-4 whitespace-nowrap">
                           {record.outcome === 'success' ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400">
                               <CheckCircle2 size={11} /> Success
@@ -949,7 +906,7 @@ export default function PlatformAuditLogsPage() {
                         </td>
 
                         {/* Actor */}
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td data-label="Who" className="py-3 px-4 whitespace-nowrap">
                           <div className="font-semibold text-slate-900 dark:text-white">
                             {record.actorName || 'System'}
                           </div>
@@ -957,7 +914,7 @@ export default function PlatformAuditLogsPage() {
                         </td>
 
                         {/* Target */}
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td data-label="Target" className="py-3 px-4 whitespace-nowrap">
                           {record.targetTenantCode ? (
                             <span className="font-mono font-semibold text-crm-blue">
                               {record.targetTenantCode}
@@ -970,10 +927,10 @@ export default function PlatformAuditLogsPage() {
                         </td>
 
                         {/* Summary */}
-                        <td className="py-3 px-4 text-slate-700 dark:text-slate-300">{record.summary}</td>
+                        <td data-label="Summary" className="py-3 px-4 text-slate-700 dark:text-slate-300">{record.summary}</td>
 
                         {/* Detail Button */}
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td data-label="Actions" className="py-3 px-4 text-right whitespace-nowrap">
                           <button type="button"
                             onClick={() => setSelectedRecord(record)}
                             className="btn btn-secondary text-xs p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -1165,29 +1122,13 @@ export default function PlatformAuditLogsPage() {
           <div className="max-w-md w-full bg-white dark:bg-[#12151F] rounded-2xl border border-slate-200 dark:border-[#222838] shadow-2xl p-6 space-y-4">
             <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold text-sm">
               <Lock size={16} className="text-crm-blue" />
-              <h3 id="export-audit-modal-title">Authorized Audit Export</h3>
+              <h3 id="export-audit-modal-title">Export the audit log</h3>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Exporting the platform audit trail contains privileged organizational telemetry and requires elevated
-              step-up authentication. Enter your 6-digit 2-step verification code to authorize export.
+              The file has who did what and when, for the filters you chose, at most 10,000 rows. You are asked for your password first.
             </p>
 
             <form onSubmit={handleExport} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Two-Step Verification Code
-                </label>
-                <input
-                  type="text"
-                  placeholder="6-digit code or step-up token"
-                  value={exportStepUpToken}
-                  onChange={(e) => setExportStepUpToken(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181B26] border border-slate-200 dark:border-[#2A3042] text-slate-900 dark:text-white font-mono"
-                  autoFocus
-                  required
-                />
-              </div>
-
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1198,11 +1139,11 @@ export default function PlatformAuditLogsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={exporting || !exportStepUpToken.trim()}
+                  disabled={exporting}
                   className="btn btn-primary text-xs px-4 py-2 flex items-center gap-1.5"
                 >
                   {exporting ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />}
-                  <span>{exporting ? 'Exporting...' : 'Authorize & Download CSV'}</span>
+                  <span>{exporting ? 'Exporting...' : 'Download CSV'}</span>
                 </button>
               </div>
             </form>

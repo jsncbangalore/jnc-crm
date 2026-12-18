@@ -5,11 +5,12 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
-import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler, ForbiddenException } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service';
 import { extractClientIp } from '../audit/audit.service';
+import { isPrivateAction } from '../auth/roles.guard';
 
 @Injectable()
 export class ImpersonationAuditInterceptor implements NestInterceptor {
@@ -17,6 +18,10 @@ export class ImpersonationAuditInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const req = context.switchToHttp().getRequest();
+    // Runs for every request, also where RolesGuard is not used (for example change-password)
+    if ((req.user?.isImpersonating || tokenSaysInside(req)) && isPrivateAction((req.method || 'GET').toUpperCase(), String(req.path || req.originalUrl || req.url || '').split('?')[0].toLowerCase(), req.body)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'NOT_WHILE_INSIDE', message: 'The CRM team cannot do this inside your company: passwords, two-step sign-in, email, phone and signing people out stay with your own people.' });
+    }
 
     return next.handle().pipe(
       tap(async () => {
@@ -56,5 +61,20 @@ export class ImpersonationAuditInterceptor implements NestInterceptor {
         }
       }),
     );
+  }
+}
+
+/**
+ * Some addresses read the sign-in token themselves (no sign-in check before them). The token says whether it is
+ * a visit of the CRM team; it is only read here to refuse, never to allow, so it need not be checked again.
+ */
+function tokenSaysInside(req: any): boolean {
+  const h = String(req.headers?.authorization || '');
+  if (!h.startsWith('Bearer ')) return false;
+  try {
+    const part = h.slice(7).split('.')[1];
+    return Boolean(JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')).isImpersonating);
+  } catch {
+    return false;
   }
 }

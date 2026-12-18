@@ -220,16 +220,65 @@ export interface PlatformPageDefinition {
 }
 
 export const PLATFORM_PAGE_REGISTRY: Record<string, PlatformPageDefinition> = {
+  platform_home: {
+    key: 'platform_home',
+    label: 'Home',
+    frontendRoutes: ['/platform/home'],
+    controllers: ['platform/overview'],
+    description: 'What needs the platform team today',
+  },
   platform_companies: {
     key: 'platform_companies',
-    label: 'Client Companies',
+    label: 'Companies',
     frontendRoutes: ['/platform/companies'],
     controllers: ['platform'],
     description: 'Tenant provisioning, licensing limits, and subscription status',
   },
+  platform_checks: {
+    key: 'platform_checks',
+    label: 'Please check',
+    frontendRoutes: ['/platform/checks'],
+    controllers: ['platform-audit-logs'],
+    description: 'Important actions of the last 7 days: who did them and how to fix them',
+  },
+  platform_signups: {
+    key: 'platform_signups',
+    label: 'Sign-ups',
+    frontendRoutes: ['/platform/signups'],
+    controllers: ['platform/signups'],
+    description: 'New companies, their free trial, call notes and website demo requests',
+  },
+  platform_reports: {
+    key: 'platform_reports',
+    label: 'Reports',
+    frontendRoutes: ['/platform/reports'],
+    controllers: ['platform/reports'],
+    description: 'How the companies use the CRM, how the platform grows, feedback and errors',
+  },
+  platform_feedback: {
+    key: 'platform_feedback',
+    label: 'Feedback',
+    frontendRoutes: ['/platform/feedback'],
+    controllers: ['platform/feedback'],
+    description: 'What the people who use the CRM tell us: problems, ideas and questions',
+  },
+  platform_errors: {
+    key: 'platform_errors',
+    label: 'Errors',
+    frontendRoutes: ['/platform/errors'],
+    controllers: ['admin/system-errors'],
+    description: 'Problems people saw in the CRM: when, in which company and on which page',
+  },
+  platform_automations: {
+    key: 'platform_automations',
+    label: 'Automations',
+    frontendRoutes: ['/platform/automations'],
+    controllers: ['platform/automations'],
+    description: 'Ready-made emails: trial reminders, call reminders, quiet companies and feedback replies',
+  },
   platform_admins: {
     key: 'platform_admins',
-    label: 'Platform Administrators',
+    label: 'Platform team',
     frontendRoutes: ['/platform/admins'],
     controllers: ['platform'],
     description: 'Platform super administrator accounts and system authority',
@@ -243,7 +292,7 @@ export const PLATFORM_PAGE_REGISTRY: Record<string, PlatformPageDefinition> = {
   },
   platform_audit_logs: {
     key: 'platform_audit_logs',
-    label: 'Security & Audit Logs',
+    label: 'Audit log',
     frontendRoutes: ['/platform/audit-logs'],
     controllers: ['platform-audit-logs', 'platform'],
     description: 'Tamper-evident platform audit trail, security events, company activity, and cryptographic integrity verification',
@@ -361,6 +410,13 @@ export const OLD_TO_NEW_PAGE_KEY_MAP: Record<string, string> = {
 
   // platform keys
   platform_companies: 'platform_companies',
+  platform_home: 'platform_home',
+  platform_checks: 'platform_checks',
+  platform_signups: 'platform_signups',
+  platform_reports: 'platform_reports',
+  platform_feedback: 'platform_feedback',
+  platform_errors: 'platform_errors',
+  platform_automations: 'platform_automations',
   platform_admins: 'platform_admins',
   platform_backup: 'platform_backup',
 };

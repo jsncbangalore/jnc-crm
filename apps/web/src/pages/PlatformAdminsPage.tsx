@@ -5,6 +5,9 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { PageHeader } from '../components/platform/PageHeader';
+import { ACCESS, PlatformAccess, accessOf } from '../utils/platformAccess';
+import { useAuth } from '../contexts/AuthContext';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, RefreshCw, KeyRound, Power, X, Check, Copy, Trash2 } from 'lucide-react';
@@ -14,7 +17,9 @@ import { usePopup } from '../contexts/PopupContext';
 import { format } from 'date-fns';
 
 export default function PlatformAdminsPage() {
-  const { showAlert, showConfirm } = usePopup();
+  const { showAlert: popup, showConfirm } = usePopup();
+  const showAlert = (title: string, message: string, type?: Parameters<typeof popup>[2]) => popup(message, title, type);
+  const { user } = useAuth();
   const [admins, setAdmins] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -27,6 +32,7 @@ export default function PlatformAdminsPage() {
     email: '',
     phone: '',
     role: 'platform_super_admin',
+    access: 'owner' as PlatformAccess,
   });
 
   // Success result modal
@@ -69,6 +75,7 @@ export default function PlatformAdminsPage() {
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
         role: form.role,
+        access: form.access,
       });
       setShowCreateModal(false);
       setCreatedResult(data);
@@ -97,6 +104,25 @@ export default function PlatformAdminsPage() {
       },
       `${nextState ? 'Activate' : 'Deactivate'} Administrator`,
       nextState ? 'Activate' : 'Deactivate'
+    );
+  };
+
+  /** One of the four kinds of access. The person is signed out so the change counts at once. */
+  const handleAccess = (admin: User, next: PlatformAccess) => {
+    const to = ACCESS.find((a) => a.key === next)!;
+    showConfirm(
+      `${admin.name} becomes ${to.label}: ${to.text.charAt(0).toLowerCase() + to.text.slice(1)}. They are signed out and sign in again with the new access.`,
+      async () => {
+        try {
+          await platformApi.setAdminAccess(admin.id, next);
+          showAlert('Access changed', `${admin.name} is now ${to.label}.`, 'success');
+        } catch (err: any) {
+          showAlert('Not changed', err?.response?.data?.message || 'The access could not be changed.', 'error');
+        }
+        fetchAdmins();
+      },
+      `Make ${admin.name} ${to.label}`,
+      `Make ${to.label}`
     );
   };
 
@@ -158,28 +184,18 @@ export default function PlatformAdminsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Platform Admins
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Manage platform super administrators who have access to manage client companies.
-          </p>
-        </div>
-
+      <PageHeader title="Platform team" text="The people who run the platform, and what each may do: Owner, Support, Sales or Technical.">
         <button type="button"
           onClick={() => {
-            setForm({ name: '', email: '', phone: '', role: 'platform_super_admin' });
+            setForm({ name: '', email: '', phone: '', role: 'platform_super_admin', access: 'owner' });
             setShowCreateModal(true);
           }}
           className="btn btn-primary flex items-center gap-2"
         >
           <Plus size={16} />
-          <span>Add Platform Admin</span>
+          <span>Add a person</span>
         </button>
-      </div>
+      </PageHeader>
 
       {/* Filter / Search Bar */}
       <div className="flex items-center justify-between gap-3">
@@ -206,12 +222,12 @@ export default function PlatformAdminsPage() {
       {/* Table */}
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="stack-table w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-[#1E2230] border-b border-slate-200 dark:border-[#2A3042] text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4">Admin Name & Email</th>
                 <th className="py-3 px-4">User ID</th>
-                <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Access</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Last Login</th>
                 <th className="py-3 px-4">Created On</th>
@@ -235,7 +251,7 @@ export default function PlatformAdminsPage() {
               ) : (
                 filtered.map((admin) => (
                   <tr key={admin.id} className="hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3.5 px-4">
+                    <td data-label="Administrator" className="py-3.5 px-4">
                       <div>
                         <div className="font-bold text-slate-900 dark:text-white text-sm">
                           {admin.name}
@@ -246,27 +262,21 @@ export default function PlatformAdminsPage() {
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 font-mono font-medium text-slate-700 dark:text-slate-300">
+                    <td data-label="User ID" className="py-3.5 px-4 font-mono font-medium text-slate-700 dark:text-slate-300">
                       {admin.employeeCode}
                     </td>
 
-                    <td className="py-3.5 px-4">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                        admin.role === 'platform_super_admin'
-                          ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
-                          : admin.role === 'platform_admin'
-                          ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                          : admin.role === 'platform_billing'
-                          ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
-                      }`}>
-                        {(admin.role || 'platform_super_admin')
-                          .replace(/_/g, ' ')
-                          .replace(/\b\w/g, (l) => l.toUpperCase())}
-                      </span>
+                    <td data-label="Access" className="py-3.5 px-4">
+                      {admin.id === user?.id ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300">{ACCESS.find((a) => a.key === accessOf(admin))?.label} (you)</span>
+                      ) : (
+                        <select aria-label={`Access of ${admin.name}`} value={accessOf(admin)} onChange={(e) => handleAccess(admin, e.target.value as PlatformAccess)} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900 dark:border-[#2A3042] dark:bg-[#141722] dark:text-white">
+                          {ACCESS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+                        </select>
+                      )}
                     </td>
 
-                    <td className="py-3.5 px-4">
+                    <td data-label="Status" className="py-3.5 px-4">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold capitalize ${
                           admin.isActive
@@ -278,15 +288,15 @@ export default function PlatformAdminsPage() {
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-4 text-slate-500 text-[11px]">
+                    <td data-label="Last sign-in" className="py-3.5 px-4 text-slate-500 text-[11px]">
                       {admin.lastLoginAt ? format(new Date(admin.lastLoginAt), 'dd MMM yyyy, HH:mm') : 'Never'}
                     </td>
 
-                    <td className="py-3.5 px-4 text-slate-500 text-[11px]">
+                    <td data-label="Created on" className="py-3.5 px-4 text-slate-500 text-[11px]">
                       {admin.createdAt ? format(new Date(admin.createdAt), 'dd MMM yyyy') : 'N/A'}
                     </td>
 
-                    <td className="py-3.5 px-4 text-right">
+                    <td data-label="Actions" className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <button type="button"
                           onClick={() => handleResetCredentials(admin)}
@@ -297,6 +307,7 @@ export default function PlatformAdminsPage() {
                           <span>Reset Password</span>
                         </button>
 
+                        {admin.id !== user?.id && <>
                         <button type="button"
                           onClick={() => handleToggleActive(admin)}
                           className={`btn p-1.5 rounded-lg text-xs font-semibold ${
@@ -316,6 +327,7 @@ export default function PlatformAdminsPage() {
                         >
                           <Trash2 size={14} />
                         </button>
+                        </>}
                       </div>
                     </td>
                   </tr>
@@ -338,7 +350,7 @@ export default function PlatformAdminsPage() {
             >
               <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-[#2A3042] bg-slate-50 dark:bg-[#1E2230]">
                 <h2 className="font-bold text-slate-900 dark:text-white text-base">
-                  Add Platform Administrator
+                  Add a person to the platform team
                 </h2>
                 <button type="button"
                   onClick={() => setShowCreateModal(false)}
@@ -385,21 +397,17 @@ export default function PlatformAdminsPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="label">Platform Role / Job Designation *</label>
-                  <select
-                    className="input text-xs font-medium"
-                    value={form.role}
-                    onChange={(e) => setForm({ ...form, role: e.target.value })}
-                    required
-                  >
-                    <option value="platform_super_admin">Platform Super Admin (Full Platform Access)</option>
-                    <option value="platform_admin">Platform Administrator (Company & User Management)</option>
-                    <option value="platform_support">Platform Support Specialist (Client Diagnostics)</option>
-                    <option value="platform_billing">Platform Billing Manager (Subscriptions & Billing)</option>
-                    <option value="platform_developer">Platform Developer Lead (API & System Integrations)</option>
-                  </select>
-                </div>
+                <fieldset>
+                  <legend className="label">Access</legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {ACCESS.map(({ key: k, label: t, text: d }) => (
+                      <label key={k} className={`flex cursor-pointer gap-2 rounded-lg border p-2.5 text-xs ${form.access === k ? 'border-crm-blue bg-crm-blue/5' : 'border-slate-300 dark:border-[#2A3042]'}`}>
+                        <input type="radio" name="access" checked={form.access === k} onChange={() => setForm({ ...form, access: k })} className="mt-0.5" />
+                        <span><span className="block font-bold text-slate-900 dark:text-white">{t}</span><span className="text-slate-600 dark:text-slate-400">{d}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
 
                 <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-[#2A3042]">
                   <button
@@ -415,7 +423,7 @@ export default function PlatformAdminsPage() {
                     className="btn btn-primary text-xs flex items-center gap-1.5"
                   >
                     {creating ? <RefreshCw size={14} className="animate-spin" /> : <Plus size={14} />}
-                    <span>{creating ? 'Creating...' : 'Create Platform Admin'}</span>
+                    <span>{creating ? 'Adding' : 'Add the person'}</span>
                   </button>
                 </div>
               </form>

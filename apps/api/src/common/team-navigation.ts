@@ -87,7 +87,7 @@ export function resolveTeamNavigation(user: any, pageKey: string): NavigationDec
     if (pageKey.startsWith('platform')) {
       return { action: 'allow' };
     }
-    return { action: 'redirect', targetRoute: '/platform/companies' };
+    return { action: 'redirect', targetRoute: '/platform/home' };
   }
 
   // Tenant admin / Administrator has full access to all company pages

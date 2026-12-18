@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { getApiErrorMessage } from '../../services/api';
 
-const LOCAL_DEMO_PASSWORD = 'Local-Demo-Only-1!';
+export const LOCAL_DEMO_PASSWORD = 'Local-Demo-Only-1!';
 
 const ACCOUNTS = [
   ['admin@demo.test', 'Admin'],
@@ -18,9 +18,10 @@ const ACCOUNTS = [
   ['pm@demo.test', 'Project manager'],
   ['developer@demo.test', 'Developer'],
 ] as const;
+const PLATFORM_ACCOUNTS = [['platform_owner@demo.test', 'Platform admin']] as const;
 
-export default function DevLoginPanel() {
-  const { login } = useAuth();
+export default function DevLoginPanel({ platform = false }: { platform?: boolean }) {
+  const { login, platformLogin } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -31,12 +32,12 @@ export default function DevLoginPanel() {
     setBusy(email);
     setError('');
     try {
-      const result: any = await login(email, LOCAL_DEMO_PASSWORD);
+      const result: any = await (platform ? platformLogin : login)(email, LOCAL_DEMO_PASSWORD);
       if (result?.requiresTwoFactor || result?.requiresTwoFactorSetup) {
         setError('This account asks for 2-step verification. Run the local start script again.');
         return;
       }
-      navigate(result?.redirectPath || '/dashboard', { replace: true });
+      navigate(platform ? '/platform/home' : result?.redirectPath || '/dashboard', { replace: true });
     } catch (err) {
       setError(`${getApiErrorMessage(err)} Is the local test server running?`);
     } finally {
@@ -48,7 +49,7 @@ export default function DevLoginPanel() {
     <section aria-label="Dev login" className="rounded-xl border border-dashed border-amber-500 p-3">
       <p className="mb-2 text-xs font-bold text-amber-700 dark:text-amber-300">Dev login (this computer only)</p>
       <div className="grid grid-cols-3 gap-1.5">
-        {ACCOUNTS.map(([email, label]) => (
+        {(platform ? PLATFORM_ACCOUNTS : ACCOUNTS).map(([email, label]) => (
           <button
             key={email}
             type="button"

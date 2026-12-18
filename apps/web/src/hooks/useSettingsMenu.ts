@@ -2,8 +2,7 @@
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap,
-} from 'lucide-react';
+  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap, MessageSquare, LifeBuoy } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 
 export interface SettingsLink {
@@ -27,7 +26,7 @@ export interface SettingsGroup {
   links: SettingsLink[];
 }
 
-type Entry = SettingsLink & { needs?: string[] };
+type Entry = SettingsLink & { needs?: string[]; companyOnly?: boolean };
 const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
   {
     key: 'you', title: 'You', icon: User,
@@ -66,6 +65,10 @@ const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
       { key: 'mail', label: 'Mail accounts', short: 'Mail', to: '/settings/mail', icon: Mail, words: 'email smtp gmail outlook send', needs: ['mail_settings'] },
     ],
   },
+  { key: 'help', title: 'Help', icon: LifeBuoy, links: [
+    { key: 'help', label: 'Help', to: '/settings/help', icon: LifeBuoy, words: 'support guide question contact problem', companyOnly: true },
+    { key: 'access', label: 'Give the CRM team access', to: '/settings/help/access', icon: KeyRound, words: 'support access login as enter look inside problem team', companyOnly: true },
+  ] },
   { key: 'safety', title: 'Safety', icon: History, links: [{ key: 'audit', label: 'Activity log', to: '/audit-logs', icon: History, words: 'audit security who did what history sign-in', needs: ['audit_logs'] }] },
 ];
 
@@ -77,7 +80,7 @@ export function useSettingsMenu() {
 
   const groups = useMemo<SettingsGroup[]>(
     () =>
-      GROUPS.map((g) => ({ ...g, links: g.links.filter((l) => !l.needs || (!isPlatform && hasAnyPage(l.needs))) })).filter((g) => g.links.length > 0),
+      GROUPS.map((g) => ({ ...g, links: g.links.filter((l) => (!l.needs || (!isPlatform && hasAnyPage(l.needs))) && !(isPlatform && l.companyOnly)).map((l) => (isPlatform ? { ...l, to: `/platform${l.to}` } : l)) })).filter((g) => g.links.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isPlatform, user],
   );

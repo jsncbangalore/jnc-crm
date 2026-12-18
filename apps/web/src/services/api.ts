@@ -101,6 +101,35 @@ if (typeof window !== 'undefined') {
   (window as any).api = api;
 }
 
+// Dangerous platform actions: the server answers PASSWORD_NEEDED, the window asks, and the same request goes again
+let passwordOk: { token: string; until: number } | null = null;
+let asking: Promise<boolean> | null = null;
+const platformAction = (url?: string) => Boolean(url && (url.startsWith('/platform/') || url.startsWith('/system/backup')));
+api.interceptors.request.use((config) => {
+  if (passwordOk && passwordOk.until > Date.now() && platformAction(config.url) && !config.headers['x-step-up-token']) config.headers['x-step-up-token'] = passwordOk.token;
+  return config;
+});
+api.interceptors.response.use(undefined, async (err) => {
+  const { config, response } = err || {};
+  if (response?.status !== 403 || !platformAction(config?.url) || config.askedPassword) throw err;
+  const data = response.data instanceof Blob ? JSON.parse(await response.data.text().catch(() => '{}')) : response.data;
+  if (data?.code !== 'PASSWORD_NEEDED') throw err;
+  passwordOk = null;
+  const { askPassword } = await import('../components/common/PasswordDialog');
+  asking ||= askPassword(async (password) => {
+    const { data: ok } = await api.post('/platform-auth/step-up', { password });
+    passwordOk = { token: ok.stepUpToken, until: Date.now() + 4.5 * 60000 };
+  }).finally(() => (asking = null));
+  const entered = await asking;
+  const token = (passwordOk as { token: string } | null)?.token;
+  if (!entered || !token) {
+    response.data = { ...data, message: 'Nothing was changed, because the password was not entered.' };
+    throw err;
+  }
+  config.headers['x-step-up-token'] = token;
+  return api({ ...config, askedPassword: true } as any);
+});
+
 /**
  * Maps API errors to safe, friendly plain sentences without any technical jargon or UUIDs:
  * - login failure on server error = 'We could not sign you in right now. Please try again in a few minutes.'
@@ -607,7 +636,7 @@ api.interceptors.request.use((config) => {
     sessionStorage.getItem('crm_tab_impersonating') === 'true' ||
     getImpersonationAccessToken() !== null
   );
-  if (isImpersonatingTab && (config.url?.startsWith('/platform') || config.url?.startsWith('/platform-auth')) && !config.url?.includes('/impersonate')) {
+  if (isImpersonatingTab && (config.url?.startsWith('/platform') || config.url?.startsWith('/platform-auth')) && !config.url?.includes('/impersonate') && config.url !== '/platform-auth/step-up') {
     const err = new Error('Cannot access platform administration endpoints while impersonating a company workspace. Exit impersonation first.');
     (err as any).response = { status: 403, data: { statusCode: 403, message: err.message, code: 'FORBIDDEN' } };
     return Promise.reject(err);
@@ -1380,6 +1409,9 @@ export const signupApi = {
   }) => api.post('/auth/signup', body, { timeout: 60000 }),
 };
 
+/** Platform administrators have their own session, with its own cookie: My account asks the platform side for it */
+const authBase = () => (isPlatformPath() ? '/platform-auth' : '/auth');
+
 export const authApi = {
   getHealth: () => api.get('/health'),
   getPlatformHealth: () => api.get('/health/platform'),
@@ -1445,9 +1477,9 @@ export const authApi = {
     });
   },
   getRecentSignIns: () => api.get('/auth/recent-signins'),
-  getSessions: () => api.get('/auth/sessions'),
+  getSessions: () => api.get(`${authBase()}/sessions`),
   revokeSession: (id: string) => api.delete(`/auth/sessions/${id}`),
-  revokeOtherSessions: () => api.delete('/auth/sessions'),
+  revokeOtherSessions: () => api.delete(`${authBase()}/sessions`),
   getActivity: () => api.get('/auth/activity'),
   reportSuspiciousActivity: () => api.post('/auth/security-alert/signout-and-reset', {}),
   requestEmailChangeOtp: (currentPassword: string, newEmail: string) =>
@@ -1483,10 +1515,10 @@ export const authApi = {
     api.post('/auth/login/verify-2fa', data),
   sendTwoFactorEmail: (data: { loginTicket: string }) =>
     api.post('/auth/login/send-2fa-email', data),
-  getTwoFactorStatus: () => api.get('/auth/2fa/status'),
+  getTwoFactorStatus: () => api.get(`${authBase()}/2fa/status`),
   setupTwoFactor: (data?: { currentPassword?: string; setupToken?: string }) => {
     const token = data?.setupToken;
-    return api.post('/auth/2fa/setup', data || {}, {
+    return api.post(`${authBase()}/2fa/setup`, data || {}, {
       headers: token ? { 'x-setup-token': token } : undefined,
     });
   },
@@ -1503,7 +1535,7 @@ export const authApi = {
   },
   enableTwoFactor: (data: { code: string; setupToken?: string; trustDevice?: boolean }) => {
     const token = data?.setupToken;
-    return api.post('/auth/2fa/enable', data, {
+    return api.post(`${authBase()}/2fa/enable`, data, {
       headers: token ? { 'x-setup-token': token } : undefined,
     });
   },
@@ -1592,6 +1624,7 @@ export const platformApi = {
   toggleAdminActive: (id: string, isActive?: boolean) => api.patch(`/platform/admins/${id}/toggle-active`, { isActive }),
   resetAdminUserPassword: (id: string) => api.post(`/platform/admins/${id}/reset-password`),
   deleteAdmin: (id: string) => api.delete(`/platform/admins/${id}`),
+  setAdminAccess: (id: string, access: 'owner' | 'support' | 'sales' | 'technical') => api.patch(`/platform/admins/${id}/access`, { access }),
   getSystemInfo: () => api.get('/platform/system-info'),
   getMailStatus: () => api.get('/platform/mail-status'),
   sendMailTest: () => api.post('/platform/mail-test'),
@@ -2392,10 +2425,40 @@ export const bankAccountsApi = {
 };
 
 export const systemErrorsApi = {
-  getErrors: (params?: { page?: number; limit?: number; search?: string }) =>
+  getErrors: (params?: { page?: number; limit?: number; search?: string; tenantId?: string }) =>
     api.get('/admin/system-errors', { params }),
   reportClientError: (data: any) =>
     api.post('/client-errors', data),
 };
 
+/** Feedback to the makers of the CRM: people read only their own; the platform team reads all */
+export const feedbackApi = {
+  mine: () => api.get('/feedback'),
+  unread: () => api.get('/feedback/unread', { isBackground: true } as any),
+  open: (id: string) => api.get(`/feedback/${id}`),
+  send: (data: { kind: string; text: string; page?: string; photo?: string }) => api.post('/feedback', data),
+  answer: (id: string, text: string) => api.post(`/feedback/${id}/messages`, { text }),
+};
 
+export const platformFeedbackApi = {
+  list: (params: { status?: string; kind?: string; tenantId?: string; search?: string; page?: number }) => api.get('/platform/feedback', { params }),
+  newCount: () => api.get('/platform/feedback/new-count', { isBackground: true } as any),
+  read: (id: string) => api.get(`/platform/feedback/${id}`),
+  write: (id: string, text: string, internal: boolean) => api.post(`/platform/feedback/${id}/messages`, { text, internal }),
+  setStatus: (id: string, status: string) => api.patch(`/platform/feedback/${id}`, { status }),
+};
+
+/** New companies, trials, call notes and website demo requests (platform team) */
+export const signupsApi = {
+  list: (days: number) => api.get('/platform/signups', { params: { days } }),
+  demoRequests: (days: number) => api.get('/platform/signups/demo-requests', { params: { days } }),
+  notes: (tenantId: string) => api.get(`/platform/signups/${tenantId}/notes`),
+  addNote: (tenantId: string, data: { text: string; nextCallAt?: string }) => api.post(`/platform/signups/${tenantId}/notes`, data),
+};
+
+/** The platform Home page and the page of one company */
+export const overviewApi = {
+  home: () => { const d = new Date(); d.setHours(0, 0, 0, 0); return api.get('/platform/overview', { params: { dayStart: d.toISOString() } }); },
+  company: (id: string) => api.get(`/platform/overview/companies/${id}`),
+  search: (q: string) => api.get('/platform/overview/search', { params: { q } }),
+};

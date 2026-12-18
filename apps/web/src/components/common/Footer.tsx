@@ -83,6 +83,7 @@ export const Footer: React.FC<FooterProps> = ({
     >
       <div className="flex items-center gap-3 flex-wrap">
         <span data-testid="footer-copyright-text">{BRAND.copyright}</span>
+        {showBuildIds && <span className="font-semibold">Syntra platform · for the platform team only</span>}
         {showBuildIds && (
           <>
             <span aria-hidden="true" className="opacity-40">•</span>

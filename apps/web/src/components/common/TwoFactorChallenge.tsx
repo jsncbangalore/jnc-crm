@@ -570,7 +570,7 @@ export default function TwoFactorChallenge({
     try {
       const verifyFn = portal === 'platform' ? verifyPlatformTwoFactor : verifyTwoFactor;
       const user = await verifyFn(loginTicket, finalCode, trustDevice);
-      const destination = (user as any).redirectPath || (portal === 'platform' ? '/platform/companies' : getRoleRedirectPath(user));
+      const destination = (user as any).redirectPath || (portal === 'platform' ? '/platform/home' : getRoleRedirectPath(user));
       onSuccess(destination);
     } catch (err: any) {
       setError(mapTwoFactorError(err));
@@ -595,7 +595,7 @@ export default function TwoFactorChallenge({
     try {
       const verifyFn = portal === 'platform' ? verifyPlatformTwoFactor : verifyTwoFactor;
       const user = await verifyFn(loginTicket, clean, trustDevice);
-      const destination = (user as any).redirectPath || (portal === 'platform' ? '/platform/companies' : getRoleRedirectPath(user));
+      const destination = (user as any).redirectPath || (portal === 'platform' ? '/platform/home' : getRoleRedirectPath(user));
       onSuccess(destination);
     } catch (err: any) {
       setError(mapTwoFactorError(err));
@@ -659,7 +659,7 @@ export default function TwoFactorChallenge({
         setCompletionAuthData(data);
       } else {
         completeForcedSetup(data, portal);
-        onSuccess(portal === 'platform' ? '/platform/companies' : getRoleRedirectPath(data.user));
+        onSuccess(portal === 'platform' ? '/platform/home' : getRoleRedirectPath(data.user));
       }
     } catch (err: any) {
       setError(mapTwoFactorError(err));
@@ -675,7 +675,7 @@ export default function TwoFactorChallenge({
     if (completionAuthData) {
       completeForcedSetup(completionAuthData, portal);
     }
-    const destination = completionAuthData?.redirectPath || (portal === 'platform' ? '/platform/companies' : getRoleRedirectPath(completionAuthData?.user));
+    const destination = completionAuthData?.redirectPath || (portal === 'platform' ? '/platform/home' : getRoleRedirectPath(completionAuthData?.user));
     onSuccess(destination);
   };
 

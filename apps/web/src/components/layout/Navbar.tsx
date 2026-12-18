@@ -16,7 +16,7 @@ import {
   FileText, Bell, ShieldCheck, X,
   Receipt, ClipboardList, Search, Plus,
   Sparkles, UserPlus, Sliders, User, Mail, Database, BookOpen,
-  ArrowRight, BarChart3,
+  ArrowRight, BarChart3, MessageSquare,
 } from 'lucide-react';
 import { useQuickCreate, type CreateKind } from '../../contexts/QuickCreateContext';
 import DropdownPortal from '../common/DropdownPortal';
@@ -24,6 +24,9 @@ import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { PROJECTS_ON } from '../../utils/business';
 import { canSeeWork } from '../../pages/daily/dailyHelpers';
 import { BEFORE_SETTINGS_KEY, useNavModel } from '../../hooks/useNavModel';
+import { useFeedbackNews } from '../../hooks/useFeedbackNews';
+import { PlatformSearch } from '../platform/PlatformSearch';
+import { ACCESS, accessOf } from '../../utils/platformAccess';
 import { LAYERS } from '../../constants/layers';
 import BrandLogo from '../common/BrandLogo';
 import { PRODUCT_NAME } from '../../config/brand';
@@ -58,6 +61,7 @@ export default function Navbar() {
 
   const isPlatformOwner = isPlatform;
   const { pageTitle, inSettings } = useNavModel();
+  const feedbackNews = useFeedbackNews();
 
   // Dropdown states
   const [profileOpen, setProfileOpen] = useState(false);
@@ -333,7 +337,7 @@ export default function Navbar() {
   const backToCrm = () => {
     let to = '';
     try { to = sessionStorage.getItem(BEFORE_SETTINGS_KEY) || ''; } catch { /* ignore */ }
-    return to || (isPlatformOwner ? '/platform/companies' : hasPage('dashboard') ? '/dashboard' : homePageRoute);
+    return to || (isPlatformOwner ? '/platform/home' : hasPage('dashboard') ? '/dashboard' : homePageRoute);
   };
 
   return (
@@ -349,7 +353,7 @@ export default function Navbar() {
         {/* Left: phone shows the logo + page title; tablet/desktop show the page title (the logo is in the side menu) */}
         <div className={`flex items-center gap-2.5 min-w-0 shrink ${inSettings ? 'md:shrink-0' : 'md:w-48 lg:w-56'}`}>
           <NavLink
-            to={isPlatformOwner ? '/platform/companies' : (hasPage('dashboard') ? '/dashboard' : homePageRoute)}
+            to={isPlatformOwner ? '/platform/home' : (hasPage('dashboard') ? '/dashboard' : homePageRoute)}
             className="md:hidden shrink-0"
             aria-label={`${PRODUCT_NAME} home`}
           >
@@ -439,7 +443,7 @@ export default function Navbar() {
             </AnimatePresence>
           </div>
         ) : (
-          <div className="flex-1" />
+          <PlatformSearch />
         )}
 
         {/* Right: Global Utility Actions (Notification Bell, '+', Theme, Avatar) */}
@@ -551,12 +555,14 @@ export default function Navbar() {
               }`}
               title={`Signed in as ${user?.name || 'User'}`}
             >
-              <div className="w-8 h-8 rounded-full bg-crm-blue flex items-center justify-center text-white font-bold text-xs shadow-xs shrink-0">
+              <div className="relative w-8 h-8 rounded-full bg-crm-blue flex items-center justify-center text-white font-bold text-xs shadow-xs shrink-0">
                 {user?.name?.charAt(0).toUpperCase() || 'U'}
+                {!isPlatformOwner && feedbackNews > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white dark:ring-[#181B26]" aria-label="New answer to your feedback" />}
               </div>
               <span className="hidden lg:block text-xs font-bold tracking-tight max-w-[110px] truncate text-slate-800 dark:text-slate-200">
                 {user?.name || 'User'}
               </span>
+              {isPlatformOwner && <span className="hidden rounded-md bg-crm-blue/10 px-1.5 py-0.5 text-[11px] font-bold text-crm-blue dark:text-blue-300 sm:inline">{ACCESS.find((a) => a.key === accessOf(user))?.label}</span>}
             </button>
 
             <DropdownPortal
@@ -602,6 +608,18 @@ export default function Navbar() {
                 <User size={13} className="text-crm-blue shrink-0" />
                 <span>My account</span>
               </NavLink>
+              {!isPlatformOwner && (
+                <NavLink
+                  role="menuitem"
+                  to="/feedback"
+                  onClick={() => setProfileOpen(false)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors mb-1"
+                >
+                  <MessageSquare size={13} className="text-crm-blue shrink-0" />
+                  <span>Send feedback</span>
+                  {feedbackNews > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-4 text-white">{feedbackNews} new</span>}
+                </NavLink>
+              )}
 
               {/* Logout Session */}
               <button

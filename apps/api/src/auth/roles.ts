@@ -37,7 +37,7 @@ export function isPlatformOwner(user?: { role?: string; tenantId?: string | null
 export function getRoleRedirectPath(user?: { role?: string; tenantId?: string | null } | null): string {
   if (!user) return '/login';
   if (isPlatformOwner(user)) {
-    return '/platform/companies';
+    return '/platform/home';
   }
 
   const norm = normalizeRole(user.role);

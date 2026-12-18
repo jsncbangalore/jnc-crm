@@ -127,6 +127,8 @@ export function formatAuthUser(user: any, effectivePages?: string[], homePage?: 
     phoneStatusLabel: user.phoneVerified ? 'Confirmed by email' : 'Not verified',
     photoUrl: user.photoUrl ?? null,
     role: user.role,
+    // platform team only: owner | support
+    ...(user.role === 'platform_super_admin' && !user.tenantId && user.platformAccess ? { platformAccess: user.platformAccess } : {}),
     mustResetPassword: Boolean(user.mustResetPassword),
     isDemo: Boolean(user.isDemo || user.tenant?.isDemo),
     lastPasswordChangeAt: user.lastPasswordChangeAt ?? null,
@@ -999,6 +1001,7 @@ export class AuthService {
         employeeCode: true,
         phone: true,
         role: true,
+        platformAccess: true,
         isActive: true,
         tenantId: true,
         tenant: { select: { id: true, code: true, name: true, status: true, isDemo: true } },
@@ -1780,6 +1783,7 @@ export class AuthService {
         id: true,
         name: true,
         role: true,
+        platformAccess: true,
         tenant: { select: { name: true, code: true } },
       },
     });
@@ -2789,6 +2793,7 @@ export class AuthService {
           select: {
             id: true,
             role: true,
+            platformAccess: true,
             tenantId: true,
             tenant: { select: { id: true, name: true, code: true } },
           },
@@ -2838,6 +2843,7 @@ export class AuthService {
         select: {
           id: true,
           role: true,
+          platformAccess: true,
           tenantId: true,
           tenant: { select: { id: true, name: true, code: true } },
         },
@@ -3444,6 +3450,7 @@ export class AuthService {
                 phoneVerifiedAt: true,
                 photoUrl: true,
                 role: true,
+                platformAccess: true,
                 teamId: true,
                 teamRef: { select: { id: true, name: true, allowedPages: true } },
                 warehouseId: true,
@@ -3519,7 +3526,7 @@ export class AuthService {
               const homePage = await this.getHomePage(user);
               return {
                 user: formatAuthUser(user, effectivePages, homePage),
-                redirectPath: isPlatformUser ? '/platform/companies' : await this.getRedirectPath(user, homePage, effectivePages),
+                redirectPath: isPlatformUser ? '/platform/home' : await this.getRedirectPath(user, homePage, effectivePages),
                 accessToken,
                 refreshToken: undefined,
               };
@@ -3583,6 +3590,7 @@ export class AuthService {
         phoneVerifiedAt: true,
         photoUrl: true,
         role: true,
+        platformAccess: true,
         teamId: true,
         teamRef: { select: { id: true, name: true, allowedPages: true } },
         warehouseId: true,
@@ -3708,7 +3716,7 @@ export class AuthService {
     const homePage = await this.getHomePage(user);
     return {
       user: formatAuthUser(user, effectivePages, homePage),
-      redirectPath: isPlatformUser ? '/platform/companies' : await this.getRedirectPath(user, homePage, effectivePages),
+      redirectPath: isPlatformUser ? '/platform/home' : await this.getRedirectPath(user, homePage, effectivePages),
       accessToken: newTokens.accessToken,
       refreshToken: newTokens.refreshToken,
     };
@@ -3796,6 +3804,7 @@ export class AuthService {
         phoneVerifiedAt: true,
         photoUrl: true,
         role: true,
+        platformAccess: true,
         teamId: true,
         teamRef: { select: { id: true, name: true, allowedPages: true } },
         warehouseId: true,
@@ -3880,7 +3889,7 @@ export class AuthService {
 
     const isMatch = await bcrypt.compare(currentPass, user.passwordHash);
     if (!isMatch) {
-      throw new UnauthorizedException('Current password does not match');
+      throw new BadRequestException('Current password does not match');
     }
 
     const passwordHash = await bcrypt.hash(newPass, 12);
@@ -4129,6 +4138,7 @@ export class AuthService {
         phoneVerifiedAt: true,
         photoUrl: true,
         role: true,
+        platformAccess: true,
         teamId: true,
         teamRef: { select: { id: true, name: true, allowedPages: true } },
         warehouseId: true,
@@ -4297,7 +4307,7 @@ export class AuthService {
 
     const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!isMatch) {
-      throw new UnauthorizedException('Current password is incorrect.');
+      throw new BadRequestException('Current password is incorrect.');
     }
 
     const lower = (newEmail || '').trim().toLowerCase();
@@ -4467,7 +4477,7 @@ export class AuthService {
   async getRedirectPath(user: any, homePage?: string | null, effectivePages?: string[]): Promise<string> {
     const isPlatform = user.role === 'platform_super_admin' && !user.tenantId;
     if (isPlatform) {
-      return '/platform/companies';
+      return '/platform/home';
     }
 
     const pages = effectivePages !== undefined ? effectivePages : await this.getEffectivePages(user);
@@ -4809,7 +4819,7 @@ export class AuthService {
 
     return {
       user: formatAuthUser(resolvedUser, effectivePages, homePage),
-      redirectPath: portal === 'platform' ? '/platform/companies' : await this.getRedirectPath(resolvedUser, homePage, effectivePages),
+      redirectPath: portal === 'platform' ? '/platform/home' : await this.getRedirectPath(resolvedUser, homePage, effectivePages),
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       ...gracePeriodInfo,
@@ -4868,7 +4878,7 @@ export class AuthService {
     }
     const ok = await bcrypt.compare(password, user.passwordHash);
     if (!ok) {
-      throw new UnauthorizedException('Invalid password for step-up authentication.');
+      throw new BadRequestException('This password is not right.'); // not a 401: that means "signed out" to the page
     }
     const stepUpToken = this.jwtService.sign(
       {
@@ -4898,21 +4908,11 @@ export class AuthService {
         }
         return true;
       } catch {
-        throw new UnauthorizedException('Invalid or expired step-up authentication token.');
+        // Too old or not from this person: the page asks for the password again
       }
     }
-
-    // If step-up is strictly required by config, enforce it
-    if (process.env.ENFORCE_PLATFORM_STEP_UP === 'true') {
-      throw new ForbiddenException('Step-up authentication required: x-step-up-token must be provided.');
-    }
-
-    // Authenticated platform super admin is authorized
-    if (actor && (actor.role === 'platform_super_admin' || actor.isPlatformAdmin || actor.role === 'super_admin')) {
-      return true;
-    }
-
-    throw new ForbiddenException('Step-up authentication required: x-step-up-token must be provided.');
+    // Being signed in is not enough: someone else may be sitting at this computer
+    throw new ForbiddenException({ statusCode: 403, code: 'PASSWORD_NEEDED', message: 'Enter your password again to do this.' });
   }
 
   /**
@@ -4921,7 +4921,7 @@ export class AuthService {
    */
   async validateStepUpOr2Fa(actor: any, code?: string): Promise<boolean> {
     if (!code || !code.trim()) {
-      throw new UnauthorizedException('Two-step verification code is required.');
+      throw new BadRequestException('Enter your password or your 2-step code.');
     }
 
     const cleanCode = code.trim();
@@ -4970,7 +4970,7 @@ export class AuthService {
       }
     }
 
-    throw new UnauthorizedException('Invalid two-step verification code.');
+    throw new BadRequestException('This password or 2-step code is not right.');
   }
 
   /** Adds ~200–400 ms of artificial delay to make timing attacks harder */
@@ -5585,7 +5585,7 @@ export class AuthService {
       if (currentPassword && !isSetupToken) {
         const passOk = await bcrypt.compare(currentPassword, user.passwordHash);
         if (!passOk) {
-          throw new UnauthorizedException('Current password does not match.');
+          throw new BadRequestException('Current password does not match.');
         }
       }
       try {
@@ -5609,7 +5609,7 @@ export class AuthService {
       }
       const passOk = await bcrypt.compare(currentPassword, user.passwordHash);
       if (!passOk) {
-        throw new UnauthorizedException('Current password does not match.');
+        throw new BadRequestException('Current password does not match.');
       }
     }
 
@@ -6144,11 +6144,11 @@ export class AuthService {
 
     const currentPassword = dto.currentPassword || (dto as any)?.currentPass || (dto as any)?.password;
     if (!currentPassword) {
-      throw new UnauthorizedException('Current password is required.');
+      throw new BadRequestException('Current password is required.');
     }
     const passOk = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!passOk) {
-      throw new UnauthorizedException('Current password does not match.');
+      throw new BadRequestException('Current password does not match.');
     }
 
     const cleanCode = (dto.code || '').trim().replace(/\s+/g, '');
@@ -6200,11 +6200,11 @@ export class AuthService {
 
     const currentPassword = dto.currentPassword || (dto as any)?.currentPass || (dto as any)?.password;
     if (!currentPassword) {
-      throw new UnauthorizedException('Current password is required.');
+      throw new BadRequestException('Current password is required.');
     }
     const passOk = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!passOk) {
-      throw new UnauthorizedException('Current password does not match.');
+      throw new BadRequestException('Current password does not match.');
     }
 
     const twoFa = user.twoFactor;

@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { PlatformNeeds, PlatformOwnerGuard } from './platform-owner.guard';
 import {
   Controller,
   Get,
@@ -29,6 +30,12 @@ import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Response, Request } from 'express';
 
+/** What a second person should look at: the "Please check" box on the Client Companies page */
+const RISK_ACTIONS = [
+  'IMPERSONATION_START', 'RESET_TENANT_ADMIN_PASSWORD', 'SUSPEND_TENANT', 'DELETE_TENANT', 'PERMANENT_DELETE_TENANT', 'DELETE_TENANT_USER',
+  'CREATE_PLATFORM_ADMIN', 'DELETE_PLATFORM_ADMIN', 'TOGGLE_PLATFORM_ADMIN_ACTIVE', 'RESET_PLATFORM_ADMIN_PASSWORD', 'PLATFORM_AUDIT_EXPORT', 'CHANGE_PLATFORM_ACCESS',
+];
+
 function extractStepUpToken(req: any): string | undefined {
   return (
     (req?.headers?.['x-step-up-token'] as string) ||
@@ -38,7 +45,8 @@ function extractStepUpToken(req: any): string | undefined {
 }
 
 @Controller('platform/audit-logs')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, PlatformOwnerGuard)
+@PlatformNeeds('owner')
 @Roles('platform_super_admin')
 @PageAccess('platform_audit_logs')
 export class PlatformAuditController {
@@ -75,9 +83,6 @@ export class PlatformAuditController {
     @Query('category') category?: string,
   ) {
     const token = extractStepUpToken(req);
-    if (!token) {
-      throw new ForbiddenException('Step-up authentication required: x-step-up-token must be provided.');
-    }
     await this.authService.validateStepUp(user, token);
 
     const where: any = {};
@@ -136,6 +141,8 @@ export class PlatformAuditController {
             'PLATFORM_SESSION_CONFLICT',
           ],
         };
+      } else if (category === 'risk') {
+        where.action = { in: RISK_ACTIONS };
       } else if (category === 'company') {
         where.action = {
           in: [
@@ -299,6 +306,8 @@ export class PlatformAuditController {
             'PLATFORM_SESSION_CONFLICT',
           ],
         };
+      } else if (category === 'risk') {
+        where.action = { in: RISK_ACTIONS };
       } else if (category === 'company') {
         where.action = {
           in: [

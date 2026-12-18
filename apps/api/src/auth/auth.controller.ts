@@ -72,7 +72,9 @@ import { RolesGuard } from './roles.guard';
 import {
   AUTH_COOKIE_PATH,
   REFRESH_COOKIE_NAME,
+  PLATFORM_AUTH_COOKIE_PATH,
   PLATFORM_REFRESH_COOKIE_NAME,
+  PLATFORM_SESSION_ACTIVE_COOKIE_NAME,
   SESSION_ACTIVE_COOKIE_NAME,
   TRUSTED_DEVICE_COOKIE_NAME,
   getRefreshCookieOptions,
@@ -573,6 +575,13 @@ export class AuthController {
       body.logoutOthers ?? true,
     );
 
+    if (result?.refreshToken && user.role === 'platform_super_admin' && !user.tenantId) {
+      // The platform session has its own cookie; without this the administrator is signed out after the change
+      res.cookie(PLATFORM_REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(PLATFORM_AUTH_COOKIE_PATH, false, req));
+      res.cookie(PLATFORM_SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(false, req));
+      const { refreshToken, ...rest } = result;
+      return rest;
+    }
     if (result && result.refreshToken) {
       res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(AUTH_COOKIE_PATH, staysSignedIn(result.refreshToken), req));
       res.cookie(SESSION_ACTIVE_COOKIE_NAME, '1', getSessionIndicatorCookieOptions(staysSignedIn(result.refreshToken), req));

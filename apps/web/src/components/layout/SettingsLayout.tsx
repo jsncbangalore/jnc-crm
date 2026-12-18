@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, LayoutGrid, Search, X } from 'lucide-react';
 import { SettingsGroup, SettingsLink, findSettings, useSettingsMenu } from '../../hooks/useSettingsMenu';
 import { Facts, useSettingsFacts } from '../../hooks/useSettingsFacts';
+import { useAllowedPages } from '../../hooks/useAllowedPages';
 import ThemeChoice from '../settings/ThemeChoice';
 
 /**
@@ -17,6 +18,7 @@ const card = 'rounded-2xl border border-slate-200 bg-white dark:border-[#2A3042]
 
 export default function SettingsLayout() {
   const { groups, here, openGroup } = useSettingsMenu();
+  const { isPlatform } = useAllowedPages(); // the platform team has no company settings: its way back is Home
   const { pathname } = useLocation();
   const atIndex = pathname.replace(/\/$/, '') === '/settings';
   const facts = useSettingsFacts(groups, atIndex);
@@ -69,9 +71,9 @@ export default function SettingsLayout() {
         <div role="status">{found.length ? found.map((l) => item(l)) : <p className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">Nothing found for "{find.trim()}".</p>}</div>
       ) : (
         <nav aria-label="Settings">
-          <Link to="/settings" aria-current={atIndex ? 'page' : undefined} className={`hidden min-h-[36px] items-center gap-3 rounded-lg px-3 text-sm font-semibold lg:flex ${atIndex ? 'bg-crm-blue text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'}`}>
+          {!isPlatform && <Link to="/settings" aria-current={atIndex ? 'page' : undefined} className={`hidden min-h-[36px] items-center gap-3 rounded-lg px-3 text-sm font-semibold lg:flex ${atIndex ? 'bg-crm-blue text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'}`}>
             <LayoutGrid size={16} aria-hidden="true" /> Overview
-          </Link>
+          </Link>}
           {groups.map((g) => {
             if (g.onePage) {
               const on = !atIndex && openGroup === g.key;
@@ -133,7 +135,7 @@ export default function SettingsLayout() {
         ) : (
           <>
             <div className={inside ? 'mb-5 sm:flex sm:items-center sm:gap-2' : ''}>
-              <Link to="/settings" className={`inline-flex h-10 shrink-0 items-center gap-1 pr-3 text-sm font-bold text-crm-blue ${inside ? '' : 'mb-2 lg:hidden'}`}><ChevronLeft size={18} aria-hidden="true" /> Settings</Link>
+              <Link to={isPlatform ? '/platform/home' : '/settings'} className={`inline-flex h-10 shrink-0 items-center gap-1 pr-3 text-sm font-bold text-crm-blue ${inside ? '' : 'mb-2 lg:hidden'}`}><ChevronLeft size={18} aria-hidden="true" /> {isPlatform ? 'Home' : 'Settings'}</Link>
               {inside && (
                 <nav aria-label={inside.title} className="grid min-w-0 grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-[#2A3042] dark:bg-[#181B26] sm:flex sm:overflow-x-auto">
                   {inside.links.map((l) => {

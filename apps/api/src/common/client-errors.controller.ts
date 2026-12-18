@@ -5,6 +5,7 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { mustBeAllowed } from '../platform/platform-owner.guard';
 import {
   Controller,
   Post,
@@ -193,17 +194,21 @@ export class ClientErrorsController {
     @Query('search') search?: string,
     @Query('page') pageStr?: string,
     @Query('limit') limitStr?: string,
+    @Query('tenantId') tenantId?: string,
   ) {
     const user = (req as any).user;
     if (!user || (!['admin', 'administrator', 'tenant_admin', 'super_admin', 'platform_super_admin', 'platform_admin'].includes(user.role) && !user.isPlatformAdmin)) {
       throw new ForbiddenException('Admin access required to view system errors');
     }
+    mustBeAllowed(user, 'errors'); // Sales in the platform team does not see errors
 
     const page = Math.max(1, parseInt(pageStr || '1', 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(limitStr || '25', 10) || 25));
     const skip = (page - 1) * limit;
 
     const where: any = {};
+    // The platform team may look at one company
+    if (!user.tenantId && user.role === 'platform_super_admin' && tenantId && /^[A-Za-z0-9_-]{1,80}$/.test(tenantId)) where.tenantId = tenantId;
     if (user.tenantId && user.role !== 'platform_super_admin') {
       where.OR = [
         { tenantId: user.tenantId },
@@ -218,6 +223,7 @@ export class ClientErrorsController {
         { message: { contains: q, mode: 'insensitive' } },
         { route: { contains: q, mode: 'insensitive' } },
         { page: { contains: q, mode: 'insensitive' } },
+        { componentStack: { contains: q, mode: 'insensitive' } }, // the support code people read out on the phone
       ];
       where.AND = [{ OR: searchConditions }];
     }
@@ -247,7 +253,7 @@ export class ClientErrorsController {
         buildVersion: err.buildVersion,
         createdAt: err.createdAt.toISOString(),
         user: err.user ? { name: err.user.name, code: err.user.employeeCode } : null,
-        tenant: err.tenant ? { name: err.tenant.name, code: err.tenant.code } : null,
+        tenant: err.tenant ? { id: err.tenant.id, name: err.tenant.name, code: err.tenant.code } : null,
       })),
       total,
       page,

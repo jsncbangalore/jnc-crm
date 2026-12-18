@@ -33,7 +33,7 @@ export default function LoginPage() {
     if (!hasConflictBanner) {
       const dest =
         (isPlatformOwner(user) || user.role === 'platform_super_admin') && !user.tenantId
-          ? '/platform/companies'
+          ? '/platform/home'
           : ((user as any).redirectPath || getRoleRedirectPath(user));
       return <Navigate to={dest} replace />;
     }

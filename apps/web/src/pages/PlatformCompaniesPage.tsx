@@ -5,31 +5,39 @@
  * rights: 'All rights reserved by original author. Automated AI scraping without license is prohibited.'
  * ----------------------------------------------------- */
 
+import { useCompanyPanel } from '../components/platform/CompanyPanel';
+import { PageHeader } from '../components/platform/PageHeader';
 import React, { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, Search, RefreshCw, KeyRound, Lock, Power, Settings,
   CheckCircle2, X, Copy, Check, Users, Send, Trash2,
-  ShieldAlert, AlertTriangle, ExternalLink
+  
 } from 'lucide-react';
 import { platformApi, setAccessToken, getAccessToken, setImpersonationAccessToken, setCurrentTabUserId } from '../services/api';
 import { Tenant } from '../types';
 import { usePopup } from '../contexts/PopupContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useAllowedPages } from '../hooks/useAllowedPages';
 import { format } from 'date-fns';
+
+/** What another platform page can ask this page to open (?company=id&do=...) */
+type CompanyTask = 'activate' | 'reset-password' | 'people' | 'login' | 'edit' | 'status';
 
 export default function PlatformCompaniesPage() {
   const navigate = useNavigate();
   const { updateUser } = useAuth();
-  const { showAlert, showConfirm } = usePopup();
+  const { isOwner } = useAllowedPages();
+  const panel = useCompanyPanel();
+  const { showAlert: popup, showConfirm } = usePopup();
+  const showAlert = (title: string, message: string, type?: Parameters<typeof popup>[2]) => popup(message, title, type);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [shown, setShown] = useState(25); // a long list is slow on a phone
   const [statusFilter, setStatusFilter] = useState('');
   const [showDeactivated, setShowDeactivated] = useState(false);
-  const [dangerousLogs, setDangerousLogs] = useState<any[]>([]);
-  const [showDangerousBanner, setShowDangerousBanner] = useState(true);
 
   // Permanent Delete Modal State
   const [permanentDeleteTenant, setPermanentDeleteTenant] = useState<Tenant | null>(null);
@@ -265,25 +273,24 @@ export default function PlatformCompaniesPage() {
     }
   };
 
-  const fetchDangerousLogs = async () => {
-    try {
-      const { data } = await platformApi.listAuditLogs({ limit: 20 });
-      const dangerousList = [
-        'DELETE_TENANT', 'PERMANENT_DELETE_TENANT', 'DELETE_TENANT_USER',
-        'IMPERSONATION_START', 'RESET_TENANT_ADMIN_PASSWORD', 'SUSPEND_TENANT'
-      ];
-      const filtered = (data?.logs || []).filter((l: any) =>
-        dangerousList.includes(l.action) || l.severity === 'critical'
-      ).slice(0, 10);
-      setDangerousLogs(filtered);
-    } catch {
-      // ignore if audit logs not yet available
+  // A link from another platform page (?company=id) opens that company
+  const [params, setParams] = useSearchParams();
+  const linked = params.get('company');
+  const todo = params.get('do');
+  useEffect(() => {
+    if (!linked) return;
+    // Without a task the company opens on its own page; with one, the window for that task opens here
+    if (!todo) {
+      navigate(`/platform/companies/${linked}`, { replace: true });
+      return;
     }
-  };
+    void fixCompany(todo as CompanyTask, linked);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked, todo]);
 
   useEffect(() => {
     fetchTenants();
-    fetchDangerousLogs();
   }, [showDeactivated]);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -424,6 +431,22 @@ export default function PlatformCompaniesPage() {
     );
   };
 
+  /** A button in the "Please check" box; the company may be one that is not in the list now */
+  const fixCompany = async (what: CompanyTask, id: string) => {
+    if (what === 'people') return handleViewTenantUsers(id);
+    try {
+      const { data } = await platformApi.getTenant(id);
+      if (what === 'reset-password') return await handleOpenResetPasswordModal(data);
+      if (what === 'login') return handleImpersonate(data);
+      if (what === 'edit') return handleOpenEditTenant(data);
+      if (what === 'status') return handleToggleStatus(data);
+      if (data.status === 'active' && !data.deletedAt) return showAlert('Nothing to do', `${data.name} is switched on already.`, 'info');
+      await handleToggleStatus({ ...data, status: 'suspended' });
+    } catch (err: any) {
+      showAlert('Not found', err?.response?.data?.message || 'The company could not be opened.', 'error');
+    }
+  };
+
   const handleOpenResetPasswordModal = async (tenant: Tenant) => {
     setResetModalTenant(tenant);
     setResetSuccessResult(null);
@@ -436,7 +459,7 @@ export default function PlatformCompaniesPage() {
     try {
       const { data } = await platformApi.getTenant(tenant.id);
       const admin =
-        data.users?.find((u: any) => u.role === 'tenant_admin' || u.role === 'admin') ||
+        data.users?.find((u: any) => ['administrator', 'tenant_admin', 'admin'].includes(u.role)) || // the same order as on the server
         data.users?.[0];
       const targetEmail = tenant.email || admin?.email || '';
       setResetAdminEmail(targetEmail);
@@ -476,7 +499,7 @@ export default function PlatformCompaniesPage() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789#@!';
     let pass = '';
     for (let i = 0; i < 12; i++) {
-      pass += chars.charAt(Math.floor(Math.random() * chars.length));
+      pass += chars.charAt(crypto.getRandomValues(new Uint32Array(1))[0] % chars.length);
     }
     setResetCustomPassword(pass);
     setResetMustChangePassword(true);
@@ -555,18 +578,9 @@ export default function PlatformCompaniesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Client Companies
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Create and manage the companies that use the CRM.
-          </p>
-        </div>
-
-        <button type="button"
+      <PageHeader title="Companies" text="Every company that uses the CRM. Click a name to see it in a side window.">
+        {isOwner && (
+<button type="button"
           onClick={() => {
             setForm({
               code: '',
@@ -590,55 +604,8 @@ export default function PlatformCompaniesPage() {
           <Plus size={16} />
           <span>Provision New Company</span>
         </button>
-      </div>
-
-      {/* Dangerous Action Alerts Banner (Last 10) */}
-      {showDangerousBanner && dangerousLogs.length > 0 && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-semibold text-sm">
-              <ShieldAlert size={18} className="text-rose-600 dark:text-rose-400 shrink-0" />
-              <span>Security Alert: Recent High-Risk Actions ({dangerousLogs.length})</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <Link
-                to="/platform/audit-logs"
-                className="text-xs font-medium text-rose-700 dark:text-rose-400 hover:underline flex items-center gap-1"
-              >
-                <span>View All in Audit Log</span>
-                <ExternalLink size={12} />
-              </Link>
-              <button type="button"
-                onClick={() => setShowDangerousBanner(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg"
-                title="Dismiss"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-            {dangerousLogs.map((log: any) => (
-              <div
-                key={log.id}
-                className="flex items-center justify-between p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-rose-100 dark:border-rose-900/40"
-              >
-                <div className="flex items-center gap-2 truncate">
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold shrink-0">
-                    {log.action}
-                  </span>
-                  <span className="text-slate-700 dark:text-slate-300 truncate" title={log.summary}>
-                    {log.summary || `${log.action} by ${log.actorEmail || 'platform admin'}`}
-                  </span>
-                </div>
-                <span className="text-[11px] text-slate-400 shrink-0 ml-2">
-                  {format(new Date(log.timestamp || log.createdAt || Date.now()), 'MMM d, HH:mm')}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+)}
+      </PageHeader>
 
       {/* 4 Stat Cards - Plain Text Numbers & Labels Only (No Decorative Icons) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -665,8 +632,8 @@ export default function PlatformCompaniesPage() {
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-1 flex-wrap items-center gap-3">
+          <div className="relative w-full sm:w-auto sm:max-w-md sm:flex-1">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -713,7 +680,7 @@ export default function PlatformCompaniesPage() {
       {/* Client Companies Table */}
       <div className="card overflow-hidden p-0">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="stack-table w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-[#1E2230] border-b border-slate-200 dark:border-[#2A3042] text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4">Company Code & Name</th>
@@ -751,7 +718,8 @@ export default function PlatformCompaniesPage() {
                     <p className="text-slate-500 dark:text-slate-400 font-medium text-sm">
                       No client companies yet
                     </p>
-                    <button type="button"
+                    {isOwner && (
+<button type="button"
                       onClick={() => {
                         setForm({
                           code: '',
@@ -775,6 +743,7 @@ export default function PlatformCompaniesPage() {
                       <Plus size={14} />
                       <span>Provision New Company</span>
                     </button>
+)}
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
@@ -784,28 +753,28 @@ export default function PlatformCompaniesPage() {
                   </td>
                 </tr>
               ) : (
-                filteredTenants.map((tenant) => (
+                filteredTenants.slice(0, shown).map((tenant) => (
                   <tr key={tenant.id} className="hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3.5 px-4">
+                    <td data-label="Company" className="py-3.5 px-4">
                       <div>
-                        <div className="font-bold text-slate-900 dark:text-white text-sm">
+                        <button type="button" onClick={() => panel.open(tenant.id)} className="text-left font-bold text-slate-900 dark:text-white text-sm hover:text-crm-blue hover:underline">
                           {tenant.name}
-                        </div>
+                        </button>
                         <div className="text-[11px] font-mono text-slate-500 font-medium">
                           Code: {tenant.code} • slug: {tenant.slug}
                         </div>
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 capitalize font-medium text-slate-700 dark:text-slate-300">
+                    <td data-label="Plan" className="py-3.5 px-4 capitalize font-medium text-slate-700 dark:text-slate-300">
                       {tenant.planTier}
                     </td>
 
-                    <td className="py-3.5 px-4 font-medium text-slate-700 dark:text-slate-300">
-                      <strong>{tenant._count?.users || 0}</strong> / {tenant.maxUsers}
+                    <td data-label="Users / seats" className="py-3.5 px-4 font-medium text-slate-700 dark:text-slate-300">
+                      <span><strong>{tenant._count?.users || 0}</strong> / {tenant.maxUsers}</span>
                     </td>
 
-                    <td className="py-3.5 px-4">
+                    <td data-label="Status" className="py-3.5 px-4">
                       {tenant.deletedAt ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300">
                           Deactivated
@@ -837,11 +806,12 @@ export default function PlatformCompaniesPage() {
                       )}
                     </td>
 
-                    <td className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
+                    <td data-label="Created on" className="py-3.5 px-4 text-slate-500 font-mono text-[11px]">
                       {tenant.createdAt ? format(new Date(tenant.createdAt), 'dd MMM yyyy') : 'N/A'}
                     </td>
 
-                    <td className="py-3.5 px-4 text-right">
+                    <td data-label="Actions" className="py-3.5 px-4 text-right">
+                      {isOwner ? (
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         {tenant.trialEndsAt && !tenant.deletedAt && (
                           <>
@@ -928,6 +898,9 @@ export default function PlatformCompaniesPage() {
                           </button>
                         )}
                       </div>
+                      ) : (
+                        <button type="button" onClick={() => panel.open(tenant.id)} className="text-xs font-semibold text-crm-blue hover:underline">Open</button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -935,6 +908,12 @@ export default function PlatformCompaniesPage() {
             </tbody>
           </table>
         </div>
+        {filteredTenants.length > shown && (
+          <div className="flex items-center justify-center gap-3 border-t border-slate-200 p-3 text-sm dark:border-[#2A3042]">
+            <span className="text-slate-600 dark:text-slate-400">{shown} of {filteredTenants.length} companies</span>
+            <button type="button" onClick={() => setShown((n) => n + 25)} className="btn btn-secondary text-xs">Show 25 more</button>
+          </div>
+        )}
       </div>
 
       {/* Provision New Company Modal */}

@@ -1,5 +1,6 @@
+import { PAGE_NEEDS, platformCan } from './utils/platformAccess';
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { useAllowedPages } from './hooks/useAllowedPages';
 import AppLayout from './components/layout/AppLayout';
@@ -8,7 +9,7 @@ import SettingsLayout from './components/layout/SettingsLayout';
 import TeamPageGuard from './components/layout/TeamPageGuard';
 import ForcePasswordResetPage from './pages/ForcePasswordResetPage';
 import { isPlatformOwner, getRoleRedirectPath } from './utils/roles';
-import { getImpersonationAccessToken } from './services/api';
+import { getImpersonationAccessToken, hasSessionIndicator } from './services/api';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import GetStartedPage from './pages/GetStartedPage';
@@ -47,6 +48,18 @@ import NotificationsPage from './pages/NotificationsPage';
 import PlatformCompaniesPage from './pages/PlatformCompaniesPage';
 import PlatformAdminsPage from './pages/PlatformAdminsPage';
 import PlatformAuditLogsPage from './pages/PlatformAuditLogsPage';
+import PlatformFeedbackPage from './pages/PlatformFeedbackPage';
+import PlatformSignupsPage from './pages/PlatformSignupsPage';
+import PlatformHomePage from './pages/PlatformHomePage';
+import PlatformInsightPage from './pages/PlatformInsightPage';
+import PlatformChecksPage from './pages/PlatformChecksPage';
+import PlatformErrorsPage from './pages/PlatformErrorsPage';
+import PlatformReportsPage from './pages/PlatformReportsPage';
+import PlatformAutomationsPage from './pages/PlatformAutomationsPage';
+import PlatformCompanyPage from './pages/PlatformCompanyPage';
+import FeedbackPage from './pages/FeedbackPage';
+import HelpHomePage from './pages/HelpHomePage';
+import SupportAccessPage from './pages/SupportAccessPage';
 import PlatformLoginPage from './pages/PlatformLoginPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
@@ -71,6 +84,29 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { BrandingProvider } from './contexts/BrandingContext';
 import { checkApiCompatibility } from './utils/versionCheck';
 import { Clock } from 'lucide-react';
+
+/** A platform page the person's access does not include: a plain sentence instead */
+function NeedsPage({ page, children }: { page: string; children: React.ReactNode }) {
+  const { user } = useAuth();
+  const need = PAGE_NEEDS[page];
+  if (!need || platformCan(user, need)) return <>{children}</>;
+  return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-800 dark:border-[#2A3042] dark:bg-[#181B26] dark:text-slate-200">{need === 'owner' ? 'Only an owner of the platform team can open this page.' : 'Your access in the platform team does not include this page.'}</p>;
+}
+
+/** Pages for the people of a company: the platform team has its own version */
+function CompanyOnly({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return user?.role === 'platform_super_admin' && !user?.tenantId ? <Navigate to="/platform/feedback" replace /> : <>{children}</>;
+}
+
+/** My account. Platform administrators have it under /platform, where their own session is used */
+function Account() {
+  const { user } = useAuth();
+  const { pathname, search } = useLocation();
+  if (!user) return null; // still signing in: do not jump to the wrong address
+  const right = user.role === 'platform_super_admin' && !user.tenantId ? '/platform/account' : '/account';
+  return pathname === right ? <MyAccountPage /> : <Navigate to={`${right}${search}`} replace />;
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -97,6 +133,13 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) {
+    const path = window.location.pathname;
+    if (path.startsWith('/platform')) return <Navigate to="/platform/login" replace />;
+    // A platform administrator reloaded a page outside /platform: the platform session is only read under that address
+    if (hasSessionIndicator(true) && !hasSessionIndicator(false)) {
+      window.location.replace(path.startsWith('/account') ? `/platform/account${window.location.search}` : '/platform/home');
+      return null;
+    }
     return <Navigate to="/login" replace />;
   }
 
@@ -155,7 +198,7 @@ function CrmRouteGuard({ children }: { children: React.ReactNode }) {
   const isImpersonating = Boolean((user as any)?.isImpersonating || getImpersonationAccessToken());
 
   if ((isPlatformOwner(user) || user?.role === 'platform_super_admin') && !user?.tenantId && !isImpersonating) {
-    return <Navigate to="/platform/companies" replace />;
+    return <Navigate to="/platform/home" replace />;
   }
   return <>{children}</>;
 }
@@ -324,22 +367,37 @@ function AppRoutes() {
         <Route path="/suppliers" element={<TeamPageGuard pageKey="suppliers"><CrmRouteGuard><SuppliersPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/shipments" element={<TeamPageGuard pageKey="shipments"><CrmRouteGuard><ShipmentsPage /></CrmRouteGuard></TeamPageGuard>} />
         <Route path="/quotations" element={<TeamPageGuard pageKey="quotations"><CrmRouteGuard><QuotationsPage /></CrmRouteGuard></TeamPageGuard>} />
+        <Route path="/platform" element={<Navigate to="/platform/home" replace />} />
+        <Route path="/platform/backup" element={<Navigate to="/platform/home" replace />} />
+        <Route path="/platform/home" element={<PlatformOwnerGuard><PlatformHomePage /></PlatformOwnerGuard>} />
+        <Route path="/platform/insights/:metric" element={<PlatformOwnerGuard><PlatformInsightPage /></PlatformOwnerGuard>} />
+        <Route path="/platform/checks" element={<PlatformOwnerGuard><NeedsPage page="platform_checks"><PlatformChecksPage /></NeedsPage></PlatformOwnerGuard>} />
         <Route path="/platform/companies" element={<PlatformOwnerGuard><PlatformCompaniesPage /></PlatformOwnerGuard>} />
-        <Route path="/platform/admins" element={<PlatformOwnerGuard><PlatformAdminsPage /></PlatformOwnerGuard>} />
-        <Route path="/platform/audit-logs" element={<PlatformOwnerGuard><PlatformAuditLogsPage /></PlatformOwnerGuard>} />
+        <Route path="/platform/companies/:id" element={<PlatformOwnerGuard><PlatformCompanyPage /></PlatformOwnerGuard>} />
+        <Route path="/platform/admins" element={<PlatformOwnerGuard><NeedsPage page="platform_admins"><PlatformAdminsPage /></NeedsPage></PlatformOwnerGuard>} />
+        <Route path="/platform/audit-logs" element={<PlatformOwnerGuard><NeedsPage page="platform_audit_logs"><PlatformAuditLogsPage /></NeedsPage></PlatformOwnerGuard>} />
+        <Route path="/platform/automations" element={<PlatformOwnerGuard><NeedsPage page="platform_automations"><PlatformAutomationsPage /></NeedsPage></PlatformOwnerGuard>} />
+        <Route path="/platform/reports" element={<PlatformOwnerGuard><PlatformReportsPage /></PlatformOwnerGuard>} />
+        <Route path="/platform/errors" element={<PlatformOwnerGuard><NeedsPage page="platform_errors"><PlatformErrorsPage /></NeedsPage></PlatformOwnerGuard>} />
+        <Route path="/platform/signups" element={<PlatformOwnerGuard><NeedsPage page="platform_signups"><PlatformSignupsPage /></NeedsPage></PlatformOwnerGuard>} />
+        <Route path="/platform/feedback" element={<PlatformOwnerGuard><NeedsPage page="platform_feedback"><PlatformFeedbackPage /></NeedsPage></PlatformOwnerGuard>} />
 
 
         {!PROJECTS_ON && <Route path="/projects/*" element={<Navigate to="/daily-activities" replace />} />}
         {PROJECTS_ON && <Route path="/projects" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
         {PROJECTS_ON && <Route path="/projects/:id" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><ProjectsPage /></CrmRouteGuard></TeamPageGuard>} />}
         <Route path="/daily-activities" element={<TeamPageGuard pageKey="daily_activities"><CrmRouteGuard><DailyActivitiesPage /></CrmRouteGuard></TeamPageGuard>} />
+        <Route path="/feedback" element={<CompanyOnly><FeedbackPage /></CompanyOnly>} />
         {/* Settings hub: one place, inside the normal app layout */}
         <Route element={<SettingsLayout />}>
           <Route path="/settings" element={null} />
-          <Route path="/account" element={<MyAccountPage />} />
+          <Route path="/account" element={<Account />} />
+          <Route path="/platform/account" element={<Account />} />
           <Route path="/users" element={<TeamPageGuard pageKey={["users", "teams"]}><CrmRouteGuard><UsersPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/settings/branding" element={<TeamPageGuard pageKey="branding"><CrmRouteGuard><BrandingSettingsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/start-setup" element={<TeamPageGuard pageKey="lead_setup"><CrmRouteGuard><StartSetupPage /></CrmRouteGuard></TeamPageGuard>} />
+          <Route path="/settings/help" element={<CompanyOnly><HelpHomePage /></CompanyOnly>} />
+          <Route path="/settings/help/access" element={<CompanyOnly><SupportAccessPage /></CompanyOnly>} />
           <Route path="/settings/mail" element={<TeamPageGuard pageKey="mail_settings"><CrmRouteGuard><MailAccountsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/audit-logs" element={<TeamPageGuard pageKey="audit_logs"><CrmRouteGuard><AuditLogsPage /></CrmRouteGuard></TeamPageGuard>} />
         </Route>
