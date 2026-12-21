@@ -6,6 +6,7 @@
  * ----------------------------------------------------- */
 
 import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards, Res, UseInterceptors, UploadedFile, BadRequestException, NotFoundException } from '@nestjs/common';
+import { makeDocumentLink } from './document-link';
 import { PageAccess } from '../auth/page-access.decorator';
 import { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
@@ -264,6 +265,15 @@ export class InvoicingController {
     @CurrentUser() user: ScopedUser,
   ) {
     return this.invoicingService.linkCustomer(id, customerId, user);
+  }
+
+  /** A link to a purchase order's PDF that the supplier can open for 30 days (sent on WhatsApp) */
+  @Post(':id/share-link')
+  async shareLink(@Param('id') id: string, @CurrentUser() user: ScopedUser) {
+    const doc = await this.invoicingService.findOne(id, user);
+    if (doc.docType !== 'purchase_order') throw new BadRequestException('Only a purchase order can be sent as a link.');
+    const { token, expiresAt } = makeDocumentLink(doc.id, doc.tenantId);
+    return { path: `/api/v1/public/documents/${token}`, expiresAt, number: doc.invoiceNumber, phone: doc.customerPhone || '' };
   }
 
   @Post(':id/email')

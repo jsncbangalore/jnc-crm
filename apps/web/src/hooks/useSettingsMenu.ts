@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap, LifeBuoy } from 'lucide-react';
+  BarChart3, Building2, Cookie, EyeOff, Globe, Hash, History, KeyRound, Landmark, Layers, LayoutTemplate, LucideIcon, Mail, MessageCircle, Stamp, User, Users, UsersRound, Zap, LifeBuoy, Inbox } from 'lucide-react';
 import { useAllowedPages } from './useAllowedPages';
 
 export interface SettingsLink {
@@ -51,6 +51,7 @@ const GROUPS: (Omit<SettingsGroup, 'links'> & { links: Entry[] })[] = [
     links: [
       { key: 'people', label: 'People', to: '/users', tabs: ['signins', 'audit'], icon: Users, words: 'users employees staff role access invite create password reset', needs: ['users', 'teams'] },
       { key: 'teams', label: 'Teams', to: '/users?tab=teams', icon: UsersRound, words: 'access pages permission group', needs: ['users', 'teams'] },
+      { key: 'requests', label: 'Access requests', to: '/settings/requests', icon: Inbox, words: 'access request ask page permission accept decline crm team enter', companyOnly: true },
     ],
   },
   {

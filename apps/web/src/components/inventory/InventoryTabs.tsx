@@ -1,7 +1,8 @@
 /** The Movements, Transfers and Buying list tabs of the Inventory page. */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, Share2, Trash2 } from 'lucide-react';
+import { Check, Download, FileText, Share2, Trash2 } from 'lucide-react';
+import CreateDocumentModal, { DocumentPrefill } from '../invoices/CreateDocumentModal';
 import { inventoryApi } from '../../services/api';
 import { inr, todayLocal } from '../../utils/billTotals';
 import { encodeCartForUrl } from '../../utils/cartShare';
@@ -212,12 +213,14 @@ export interface BuyLine {
   name: string;
   hsnCode: string | null;
   unit: string;
+  category?: string;
+  packageType?: string | null;
   project: string;
   quantity: number;
   onHand: number;
   costPrice: number | null;
   taxRate: number;
-  supplier: { id: string; name: string } | null;
+  supplier: { id: string; name: string; email?: string | null; phone?: string | null; gstin?: string | null; address?: string | null; city?: string | null; state?: string | null } | null;
   addedBy: string | null;
   addedAt: string;
 }
@@ -252,6 +255,8 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
   onAddLow: () => void;
   lowCount: number;
 }) {
+  const [poFor, setPoFor] = useState<BuyLine[] | null>(null);
+  const [poNote, setPoNote] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -281,9 +286,12 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
   if (!lines) return error ? <ErrorNote>{error}</ErrorNote> : <Loading label="Loading the buying list..." />;
   if (!lines.length) {
     return (
-      <Empty title="Nothing to buy" text="Everyone in your company sees this list.">
-        {canManage && lowCount > 0 && <button type="button" onClick={onAddLow} className={mainBtn}>Add {countOf(lowCount, 'low item')}</button>}
-      </Empty>
+      <div className="space-y-4">
+        {poNote && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{poNote}</p>}
+        <Empty title="Nothing to buy" text="Everyone in your company sees this list.">
+          {canManage && lowCount > 0 && <button type="button" onClick={onAddLow} className={mainBtn}>Add {countOf(lowCount, 'low item')}</button>}
+        </Empty>
+      </div>
     );
   }
 
@@ -299,7 +307,7 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
       XLSX.utils.json_to_sheet(
         groups.flatMap(([supplier, list]) =>
           list.map((l) => ({
-            Supplier: supplier, 'Item code': l.skuCode, Item: l.name, HSN: l.hsnCode || '', Project: l.project, Quantity: l.quantity, Unit: l.unit,
+            Supplier: supplier, 'Item code': l.skuCode, Item: l.name, Category: l.category || '', Package: l.packageType || '', HSN: l.hsnCode || '', Project: l.project, 'In stock': l.onHand, Quantity: l.quantity, Unit: l.unit,
             ...(canSeeCost ? { 'Buying price': l.costPrice || 0, 'GST %': l.taxRate, 'Total with GST': Math.round((beforeGst(l) + gst(l)) * 100) / 100 } : {}),
           })),
         ),
@@ -338,8 +346,31 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
     void run(() => inventoryApi.setBuyQuantity(l.id, n));
   };
 
+  // a purchase order for one supplier: the document form, filled from the list; saved, its lines leave the list
+  const prefill = (list: BuyLine[]): DocumentPrefill => {
+    const s = list[0]?.supplier;
+    return {
+      docType: 'purchase_order', stockDone: true, deliverySchedule: 'Within 7 days of this order',
+      customerName: s?.name || '', customerPhone: s?.phone || '', customerEmail: s?.email || '', customerGstin: s?.gstin || '',
+      ...(s?.state ? { customerState: s.state } : {}),
+      billingAddress: [s?.address, s?.city, s?.state].filter(Boolean).join(', '),
+      notes: `Made from the buying list on ${new Date().toLocaleDateString('en-IN')}.`,
+      lines: list.map((l) => ({ skuId: l.skuId, description: [l.name, l.packageType && !l.name.includes(l.packageType) ? l.packageType : ''].filter(Boolean).join(' '), hsnCode: l.hsnCode, unit: l.unit, quantity: l.quantity, unitPrice: l.costPrice || 0, taxRate: l.taxRate })),
+    };
+  };
+  const madePo = async (doc: any) => {
+    const list = poFor || [];
+    setPoFor(null);
+    for (const l of list) await inventoryApi.removeFromBuyList(l.id).catch(() => undefined);
+    setProblem(null);
+    setPoNote(`Purchase order ${doc?.invoiceNumber || ''} saved. Its ${countOf(list.length, 'item')} left the buying list. Open it in Invoices to download the PDF, email it or send it on WhatsApp.`);
+    onReload();
+  };
+
   return (
     <div className="space-y-4">
+      {poNote && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{poNote}</p>}
+      {poFor && <CreateDocumentModal isOpen onClose={() => setPoFor(null)} onCreated={(d) => void madePo(d)} prefill={prefill(poFor)} />}
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-slate-700 dark:text-slate-300">{countOf(lines.length, 'item')}{canSeeCost && <>, about <b>{inr(total)}</b> with GST</>}</p>
         {canManage && lowCount > 0 && <button type="button" onClick={onAddLow} className={plainBtn}>Add low items</button>}
@@ -354,7 +385,10 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
       <ErrorNote>{problem || error}</ErrorNote>
       {groups.map(([supplier, list]) => (
         <section key={supplier}>
-          <h3 className="mb-2 text-sm font-bold text-slate-900 dark:text-white">{supplier}</h3>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h3 className="mr-auto text-sm font-bold text-slate-900 dark:text-white">{supplier}</h3>
+            {canManage && <button type="button" onClick={() => setPoFor(list)} className={plainBtn}><FileText size={15} aria-hidden="true" /> Make purchase order</button>}
+          </div>
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white dark:divide-[#2A3042]/60 dark:border-[#2A3042] dark:bg-[#141722]">
             {list.map((l) => (
               <li key={l.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">

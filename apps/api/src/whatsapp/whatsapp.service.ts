@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ScopedUser, ScopingService } from '../auth/scoping.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { decryptAtRest, encryptAtRest } from '../common/encryption.util';
 import { requireTenantId } from '../common/tenant.util';
 import { ConnectWhatsAppDto, TestWhatsAppDto } from './whatsapp.dto';
@@ -12,20 +13,100 @@ const PER_PAGE = 20;
 const RANK: Record<string, number> = { sending: 0, unknown: 1, sent: 2, delivered: 3, read: 4 };
 type Sent = { ok: boolean; error?: string; skipped?: boolean };
 type Values = Pick<Template, 'name' | 'language' | 'body' | 'fields' | 'named'>;
+const CHECK_EVERY = 6 * 3_600_000;
+type Health = 'good' | 'warning' | 'bad';
 
 /**
  * WhatsApp for each client company, over its OWN account at Meta: its number, its token, its bill.
  * The token is stored encrypted and never leaves the server again.
  */
 @Injectable()
-export class WhatsAppService {
+export class WhatsAppService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WhatsAppService.name);
+  private checkTimer?: NodeJS.Timeout;
+  /** Delivery reports that came before the CRM had noted the message's Meta id (kept 10 minutes) */
+  private early = new Map<string, { s: any; at: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly scoping: ScopingService,
+    private readonly mail: NotificationsService,
   ) {}
+
+  /** Every 30 minutes: check the connections whose last check is over 6 hours old */
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.checkTimer = setInterval(() => void this.checkDue(), 30 * 60_000);
+    this.checkTimer.unref?.();
+  }
+  onModuleDestroy() {
+    clearInterval(this.checkTimer);
+  }
+
+  async checkDue() {
+    const due = await this.prisma.whatsAppAccount.findMany({ where: { OR: [{ healthAt: null }, { healthAt: { lt: new Date(Date.now() - CHECK_EVERY) } }] }, take: 20, select: { tenantId: true } }).catch(() => []);
+    for (const a of due) await this.check(a.tenantId).catch((e) => this.logger.warn(`WhatsApp check of ${a.tenantId} failed: ${e?.message}`));
+  }
+
+  /**
+   * Is this company's WhatsApp working? Asks Meta about the token, the number, its quality and the reply
+   * subscription, and looks at the CRM's own side (app secret, refused deliveries, replies arriving).
+   * Saves good / warning / bad with the reasons; tells the admins by email when it turns bad.
+   */
+  async check(tenantId: string) {
+    const a = await this.account(tenantId);
+    if (!a) return null;
+    const token = decryptAtRest(a.token) || '';
+    const found: { level: Health; text: string }[] = [];
+    let quality: string | null = null, tier: string | null = null, repliesOn: boolean | null = null, reached = true;
+
+    try {
+      const n = await this.meta(token, 'GET', `${a.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,platform_type`);
+      quality = n.quality_rating ? String(n.quality_rating).toUpperCase() : null;
+      if (n.platform_type === 'NOT_APPLICABLE') found.push({ level: 'bad', text: 'The number is not registered for sending. Connect again and type a PIN.' });
+      if (quality === 'RED') found.push({ level: 'bad', text: 'Meta rates the number red: customers block or report the messages. Send fewer advertising texts until it recovers.' });
+      else if (quality === 'YELLOW') found.push({ level: 'warning', text: 'Meta rates the number yellow: some customers block or report the messages.' });
+    } catch (e: any) {
+      if (e.meta) found.push({ level: 'bad', text: e.message });
+      else { reached = false; found.push({ level: 'warning', text: 'Meta did not answer the check. It runs again in 6 hours.' }); }
+    }
+    if (reached && !found.some((f) => f.level === 'bad')) {
+      tier = await this.meta(token, 'GET', `${a.phoneNumberId}?fields=messaging_limit_tier`).then((x) => (x.messaging_limit_tier ? String(x.messaging_limit_tier) : null), () => null);
+      repliesOn = await this.meta(token, 'GET', `${a.wabaId}/subscribed_apps`).then((x) => Array.isArray(x.data) ? x.data.length > 0 : null, () => null);
+      if (repliesOn === false) found.push({ level: 'bad', text: 'Meta does not send customers\' replies to the CRM. Press Connect again; if it stays, turn on "messages" in your Meta app.' });
+    }
+    if (!(await this.appSecret(tenantId)) && !process.env.META_APP_SECRET) found.push({ level: 'bad', text: 'The app secret is missing, so customers\' replies are refused. Add it in the WhatsApp settings.' });
+    const [sent, lastIn] = await Promise.all([
+      this.prisma.whatsAppMessage.count({ where: { tenantId, direction: 'out', status: { not: 'failed' }, createdAt: { gt: new Date(Date.now() - 7 * DAY) } } }),
+      this.prisma.whatsAppMessage.findFirst({ where: { tenantId, direction: 'in' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    ]);
+    // refused for a wrong signature in the last day, and nothing has arrived since (a message that arrived = fixed)
+    const after = new Date(Math.max(Date.now() - DAY, lastIn?.createdAt.getTime() || 0));
+    const refused = await this.prisma.auditLog.count({ where: { tenantId, action: 'WEBHOOK_DELIVERY', timestamp: { gt: after }, afterState: { contains: 'ignature' } } }).catch(() => 0);
+    if (refused) found.push({ level: 'bad', text: 'Meta tried to deliver replies, but the app secret does not match. Copy the app secret again from your Meta app.' });
+    if (sent >= 5 && (!lastIn || lastIn.createdAt < new Date(Date.now() - 14 * DAY))) found.push({ level: 'warning', text: 'Messages go out, but no reply has come in for 14 days. Use "Test receiving" to check that replies arrive.' });
+
+    const health: Health = found.some((f) => f.level === 'bad') ? 'bad' : found.length ? 'warning' : 'good';
+    const healthNote = found.map((f) => f.text).join(' ') || null;
+    await this.prisma.whatsAppAccount.updateMany({ where: { tenantId }, data: { health, healthNote, healthAt: new Date(), quality, tier, ...(repliesOn !== null ? { repliesOn } : {}) } });
+    if (health === 'bad' && a.health !== 'bad') void this.tellAdmins(tenantId, a.phone, healthNote || '');
+    return { health, healthNote, quality, tier, repliesOn };
+  }
+
+  /** One email to each admin when the connection turns bad (it also lands in their bell) */
+  private async tellAdmins(tenantId: string, phone: string, why: string) {
+    try {
+      const admins = await this.prisma.user.findMany({ where: { tenantId, role: { in: ['administrator', 'tenant_admin', 'admin'] }, isActive: true, deletedAt: null }, select: { email: true, name: true } });
+      const base = (process.env.FRONTEND_URL || process.env.APP_URL || '').replace(/\/$/, '');
+      const subject = `WhatsApp needs attention${phone ? ` (${phone})` : ''}`;
+      for (const p of admins) {
+        if (!p.email) continue;
+        const lines = [`Hello ${p.name || ''},`.trim(), 'The CRM found a problem with your WhatsApp connection:', why, base ? `Fix it here: ${base}/start-setup?tab=whatsapp` : 'Fix it in Settings > Leads and email > WhatsApp.'];
+        await this.mail.sendEmail({ to: p.email, subject, text: lines.join('\n\n'), html: lines.map((l) => `<p>${l.replace(/[<>&]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]!))}</p>`).join(''), purpose: 'platform_notice', tenantId, relatedEntityType: 'whatsapp_health', throwOnError: false } as any).catch(() => undefined);
+      }
+    } catch { /* an email never stops the check */ }
+  }
 
   // ─── Meta ────────────────────────────────────────────────────────────────
 
@@ -85,7 +166,7 @@ export class WhatsAppService {
     ]);
     return {
       connected: Boolean(a), hasSecret: Boolean(secret),
-      account: a && { phone: a.phone, name: a.name, phoneNumberId: a.phoneNumberId, wabaId: a.wabaId, dailyLimit: a.dailyLimit, problem: a.problem },
+      account: a && { phone: a.phone, name: a.name, phoneNumberId: a.phoneNumberId, wabaId: a.wabaId, dailyLimit: a.dailyLimit, problem: a.problem, health: a.health, healthNote: a.healthNote, healthAt: a.healthAt, quality: a.quality, tier: a.tier, repliesOn: a.repliesOn },
       counts: { today, month, failed, answers, stopped },
     };
   }
@@ -98,6 +179,8 @@ export class WhatsAppService {
     const wabaId = digitsOnly(dto.wabaId, 'The WhatsApp account ID');
     const token = dto.token?.trim() || (old && decryptAtRest(old.token)) || '';
     if (!token) throw new BadRequestException('Paste the token from Meta.');
+    // without the app secret every reply from Meta would be refused: it is needed from the start
+    if (!dto.appSecret?.trim() && !(await this.appSecret(tenantId)) && !process.env.META_APP_SECRET) throw new BadRequestException('Paste the app secret too (Meta app, App settings, Basic). Without it, customers\' replies cannot be received.');
     if (dto.appSecret?.trim()) await this.saveAppSecret(tenantId, dto.appSecret);
 
     const numbers = await this.ask(token, 'GET', `${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,platform_type&limit=100`);
@@ -116,7 +199,33 @@ export class WhatsAppService {
     };
     await this.prisma.whatsAppAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
     await this.audit.log({ tenantId, actorId: user.id, actorName: user.employeeCode, action: old ? 'UPDATE' : 'CREATE', entityName: 'WhatsAppAccount', entityId: phoneNumberId, afterState: { phone: data.phone, wabaId } });
+    await this.check(tenantId).catch(() => undefined); // the status shows at once, not in 6 hours
     return { phone: data.phone, name: data.name, subscribed };
+  }
+
+  /** "Check now" on the WhatsApp settings */
+  async checkNow(user: ScopedUser) {
+    const res = await this.check(requireTenantId(user));
+    if (!res) throw new BadRequestException('Connect WhatsApp first.');
+    return res;
+  }
+
+  /**
+   * "Test receiving": did a message from a customer reach the CRM after `since`? If not, did Meta try and get refused?
+   * The admin sends "hi" from their own phone and the screen asks this every few seconds.
+   */
+  async received(user: ScopedUser, since: Date) {
+    const tenantId = requireTenantId(user);
+    const at = Number.isNaN(since.getTime()) ? new Date(Date.now() - 5 * 60_000) : since;
+    const [m, refused] = await Promise.all([
+      this.prisma.whatsAppMessage.findFirst({ where: { tenantId, direction: 'in', createdAt: { gt: at } }, orderBy: { createdAt: 'desc' }, select: { phone: true, text: true, createdAt: true } }),
+      this.prisma.auditLog.findFirst({ where: { tenantId, action: 'WEBHOOK_DELIVERY', timestamp: { gt: at }, afterState: { contains: '"ERROR"' } }, orderBy: { timestamp: 'desc' }, select: { afterState: true } }).catch(() => null),
+    ]);
+    let problem: string | null = null;
+    if (!m && refused) {
+      try { const x = JSON.parse(refused.afterState || '{}'); problem = /ignature/.test(x.error || '') ? 'Meta tried to deliver it, but the app secret does not match. Copy the app secret again from your Meta app.' : String(x.error || 'Meta tried to deliver it, but the CRM refused it.').slice(0, 300); } catch { problem = 'Meta tried to deliver it, but the CRM refused it.'; }
+    }
+    return { arrived: m ? { at: m.createdAt, from: hideNumber(m.phone), text: m.text.slice(0, 120) } : null, problem };
   }
 
   async setLimit(dailyLimit: number, user: ScopedUser) {
@@ -187,7 +296,10 @@ export class WhatsAppService {
     const row = await this.prisma.whatsAppMessage.create({ data: { tenantId: o.tenantId, leadId: o.leadId, direction: 'out', phone: to, text: o.text.slice(0, 4000), template: o.name, status: 'sending', userId: o.userId } });
     try {
       const res = await this.meta(decryptAtRest(a.token) || '', 'POST', `${a.phoneNumberId}/messages`, o.make(to));
-      await this.prisma.whatsAppMessage.update({ where: { id: row.id }, data: { status: 'sent', metaId: String(res.messages?.[0]?.id || '') || null } });
+      const metaId = String(res.messages?.[0]?.id || '') || null;
+      await this.prisma.whatsAppMessage.update({ where: { id: row.id }, data: { status: 'sent', metaId } });
+      const early = metaId && this.early.get(`${o.tenantId}:${metaId}`);
+      if (early) { this.early.delete(`${o.tenantId}:${metaId}`); await this.report(o.tenantId, early.s).catch(() => undefined); }
       if (a.problem) await this.prisma.whatsAppAccount.updateMany({ where: { tenantId: o.tenantId }, data: { problem: null } });
       return { ok: true };
     } catch (e: any) {
@@ -267,7 +379,13 @@ export class WhatsAppService {
       await new Promise((r) => setTimeout(r, 1500)); // the report can be faster than our own note of the message
       row = await find();
     }
-    if (!row) return; // sent from another program
+    if (!row) {
+      // maybe sent by the CRM a moment ago and not noted yet: kept 10 minutes, applied when the note is made
+      const now = Date.now();
+      for (const [k, v] of this.early) if (now - v.at > 10 * 60_000) this.early.delete(k);
+      if (s?.id && this.early.size < 5000) this.early.set(`${tenantId}:${String(s.id)}`, { s, at: now });
+      return;
+    }
     if (s.status === 'failed') {
       const error = plainError(s.errors?.[0]);
       const { count } = await this.prisma.whatsAppMessage.updateMany({ where: { id: row.id, status: { notIn: ['failed', 'delivered', 'read'] } }, data: { status: 'failed', error } });
@@ -275,6 +393,20 @@ export class WhatsAppService {
     } else if ((RANK[s.status] || 0) > (RANK[row.status] ?? 99)) {
       await this.prisma.whatsAppMessage.updateMany({ where: { id: row.id, status: row.status }, data: { status: s.status, error: null } });
     }
+  }
+
+  /**
+   * The lead a WhatsApp number belongs to: the exact number before the last-10-digits guess, and among several
+   * leads the one this number last talked with on WhatsApp, else the newest.
+   */
+  async leadFor(tenantId: string, phone: string) {
+    const all = await this.prisma.lead.findMany({ where: { tenantId, deletedAt: null, customerPhone: { endsWith: phone.slice(-10) } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, assignedToId: true, customerName: true, customerPhone: true } });
+    if (!all.length) return null;
+    const exact = all.filter((l) => waNumber(l.customerPhone) === phone);
+    const pool = exact.length ? exact : all;
+    if (pool.length === 1) return pool[0];
+    const last = await this.prisma.whatsAppMessage.findFirst({ where: { tenantId, phone, leadId: { in: pool.map((l) => l.id) } }, orderBy: { createdAt: 'desc' }, select: { leadId: true } });
+    return pool.find((l) => l.id === last?.leadId) || pool[0];
   }
 
   private async message(tenantId: string, value: any, m: any, text: string, newLead: (one: object) => Promise<any>) {
@@ -291,7 +423,7 @@ export class WhatsAppService {
     if (phone && stop) await this.prisma.whatsAppStop.upsert({ where: { tenantId_phone: { tenantId, phone } }, create: { tenantId, phone }, update: {} });
     if (phone && saysStart(text)) await this.prisma.whatsAppStop.deleteMany({ where: { tenantId, phone } });
 
-    const known = phone ? await this.prisma.lead.findFirst({ where: { tenantId, deletedAt: null, customerPhone: { endsWith: phone.slice(-10) } }, orderBy: { createdAt: 'desc' }, select: { id: true, assignedToId: true, customerName: true } }) : null;
+    const known = phone ? await this.leadFor(tenantId, phone) : null;
     if (!known && stop) return; // nobody to sell to
     const before = known ? await this.prisma.whatsAppMessage.count({ where: { tenantId, leadId: known.id, direction: 'in', createdAt: { gt: new Date(Date.now() - 3_600_000) } } }) : 0;
     const leadId = known?.id || (await newLead({ entry: [{ changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', contacts: contact ? [contact] : [], messages: [{ ...m, text: { body: text } }] } }] }] }))?.lead?.id;

@@ -77,6 +77,7 @@ export async function getEffectivePermissionsForUser(
   // 3. Query UserPageAccess and Team.allowedPages from Database
   let userPages: string[] | null = null;
   let teamAllowedPages: string[] | null = null;
+  let extraPages: string[] | null = null;
 
   try {
     const [userAccess, dbUser] = await Promise.all([
@@ -102,6 +103,11 @@ export async function getEffectivePermissionsForUser(
       }
     }
 
+    try {
+      const extra = JSON.parse((userAccess as any)?.extraPages || '[]');
+      if (Array.isArray(extra)) extraPages = extra.filter((k: unknown) => typeof k === 'string');
+    } catch { /* none */ }
+
     if (dbUser && dbUser.teamRef && dbUser.teamRef.allowedPages) {
       const parsedTeam = typeof dbUser.teamRef.allowedPages === 'string'
         ? JSON.parse(dbUser.teamRef.allowedPages)
@@ -117,6 +123,7 @@ export async function getEffectivePermissionsForUser(
       role: effectiveRole,
       userPages,
       teamAllowedPages,
+      extraPages,
     });
 
     accessCache.set(user.id, { result: res, timestamp: now });

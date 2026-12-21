@@ -5,6 +5,7 @@ import { SettingsGroup, SettingsLink, findSettings, useSettingsMenu } from '../.
 import { Facts, useSettingsFacts } from '../../hooks/useSettingsFacts';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { useFeedbackNews } from '../../hooks/useFeedbackNews';
+import { useAccessRequestCount } from '../../hooks/useAccessRequestCount';
 import ThemeChoice from '../settings/ThemeChoice';
 
 /**
@@ -21,6 +22,7 @@ export default function SettingsLayout() {
   const { groups, here, openGroup } = useSettingsMenu();
   const { isPlatform } = useAllowedPages(); // the platform team has no company settings: its way back is Home
   const news = useFeedbackNews(); // new answers in "Chat with the CRM team"
+  const asks = useAccessRequestCount(); // access requests waiting for this admin
   const { pathname } = useLocation();
   const atIndex = pathname.replace(/\/$/, '') === '/settings';
   const facts = useSettingsFacts(groups, atIndex);
@@ -48,6 +50,7 @@ export default function SettingsLayout() {
       >
         <Icon size={16} className={`shrink-0 ${on ? '' : 'text-slate-500 dark:text-slate-400'}`} aria-hidden="true" />
         <span className="min-w-0 truncate">{l.label}</span>
+        {l.key === 'requests' && asks > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white" aria-label={`${asks} waiting`}>{asks}</span>}
         {l.key === 'help' && news > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white" aria-label={`${news} new`}>{news}</span>}
       </Link>
     );

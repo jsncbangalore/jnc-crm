@@ -15,7 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { requireTenantId } from '../common/tenant.util';
 import { parsePagination } from '../common/pagination.util';
 import { StockService, isGeneralProject, looksLikeService, markFields, roundQty } from './stock.service';
-import { codeMaker } from './new-items.util';
+import { nextCategoryCode } from './new-items.util';
 import { listsUsing } from './items.service';
 import * as Papa from 'papaparse';
 import * as path from 'path';
@@ -325,7 +325,8 @@ export class InventoryService {
     user: ScopedUser,
   ) {
     const tenantId = requireTenantId(user);
-    const skuCode = data.skuCode?.trim() || (await (await codeMaker(this.prisma, tenantId))());
+    // no code typed: the next code of the category's series (CAP-0007), ITM-0001 for other items
+    const skuCode = data.skuCode?.trim() || (await nextCategoryCode(this.prisma, tenantId, data.category));
     const taken = await this.prisma.sku.findFirst({ where: { tenantId, skuCode: { equals: skuCode, mode: 'insensitive' } } });
     if (taken) {
       throw new BadRequestException(

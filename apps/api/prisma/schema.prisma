@@ -131,6 +131,7 @@ model Tenant {
   clientErrors         ClientError[]
   feedback             Feedback[]
   supportBookings      SupportBooking[]
+  accessRequests       AccessRequest[]
   platformNotes        TenantNote[]
   whatsAppAccount      WhatsAppAccount?
   whatsAppMessages     WhatsAppMessage[]
@@ -1244,6 +1245,8 @@ model UserPageAccess {
   userId    String   @unique
   tenantId  String
   pages     String   @default("[]")
+  /// Pages given to this one person on top of their role (an admin accepted their request). JSON list of page keys.
+  extraPages String  @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2177,6 +2180,13 @@ model WhatsAppAccount {
   dailyLimit    Int      @default(200)
   problem       String? // what Meta complained about last; null = fine
   connectedById String?
+  /// The regular check with Meta (every 6 hours, or "Check now"): good | warning | bad, and why
+  health        String?
+  healthNote    String?
+  healthAt      DateTime?
+  quality       String? // Meta's quality rating of the number: GREEN | YELLOW | RED
+  tier          String? // Meta's messaging limit tier, as Meta names it
+  repliesOn     Boolean? // Meta sends replies and delivery reports to the CRM (webhook subscription)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -2256,6 +2266,32 @@ model Feedback {
   @@index([status, lastAt])
   @@index([tenantId])
   @@index([userId, lastAt])
+}
+
+/// Somebody asks for access and the company admin accepts or declines:
+/// kind "page": a person of the company asks for a page they cannot open;
+/// kind "crm_team": the CRM team asks to enter the company (Login As), with what it wants to look at.
+model AccessRequest {
+  id          String    @id @default(uuid())
+  tenantId    String
+  kind        String // page | crm_team
+  userId      String? // who asks (page); kept as text
+  userName    String
+  pageKey     String?
+  pageLabel   String?
+  reason      String?
+  mode        String? // crm_team: look | fix, as the CRM team suggests
+  hours       Int? // crm_team: how long, as the CRM team suggests
+  status      String    @default("pending") // pending | accepted | declined | cancelled
+  decidedBy   String?
+  decidedAt   DateTime?
+  note        String? // the admin's answer
+  createdAt   DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([userId])
 }
 
 /// A time the person booked with the CRM team (Settings > Help): a phone call or a video meeting

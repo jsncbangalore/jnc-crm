@@ -357,6 +357,8 @@ export function resolveEffectivePageAccess(params: {
   userPages?: string[] | null;
   teamAllowedPages?: string[] | null;
   isPlatform?: boolean;
+  /** Pages given to this one person on top of their role (an admin accepted their request) */
+  extraPages?: string[] | null;
 }): EffectiveAccessResult {
   const norm = normalizeRole(params.role);
 
@@ -394,6 +396,11 @@ export function resolveEffectivePageAccess(params: {
   // 4. Guarantee notifications & daily_activities are ALWAYS mandatory for every role
   if (!permissions.notifications) permissions.notifications = [...FULL_ACTIONS];
   if (!permissions.daily_activities) permissions.daily_activities = [...FULL_ACTIONS];
+  // extra pages of this person: company pages only, never platform pages
+  for (const raw of params.extraPages || []) {
+    const key = raw === 'purchase_bills' ? 'bills' : raw;
+    if ((ALL_CANONICAL_PAGES as readonly string[]).includes(key) && !key.startsWith('platform')) permissions[key] = [...FULL_ACTIONS];
+  }
 
   const pages = Object.keys(permissions);
 

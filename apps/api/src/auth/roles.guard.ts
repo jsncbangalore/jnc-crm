@@ -254,5 +254,6 @@ export function isPrivateAction(method: string, path: string, body: any): boolea
   if (method === 'DELETE' && /^\/users\/[^/]+$/.test(p)) return true;
   if (method === 'PATCH' && /^\/users\/[^/]+$/.test(p) && body && ['password', 'email', 'phone'].some((k) => k in body)) return true;
   if (/^\/support-access/.test(p)) return true;
+  if (/^\/access-requests/.test(p)) return true; // asking for or deciding on access stays with the company's own people
   return false;
 }

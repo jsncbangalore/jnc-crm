@@ -59,6 +59,7 @@ import PlatformAutomationsPage from './pages/PlatformAutomationsPage';
 import PlatformCompanyPage from './pages/PlatformCompanyPage';
 import HelpChatPage from './pages/HelpChatPage';
 import HelpBookPage from './pages/HelpBookPage';
+import AccessRequestsPage from './pages/AccessRequestsPage';
 import { HelpFrame, ToSupport } from './components/feedback/HelpHeader';
 import HelpHomePage from './pages/HelpHomePage';
 import SupportAccessPage from './pages/SupportAccessPage';
@@ -405,6 +406,7 @@ function AppRoutes() {
           <Route path="/start-setup" element={<TeamPageGuard pageKey="lead_setup"><CrmRouteGuard><StartSetupPage /></CrmRouteGuard></TeamPageGuard>} />
           {/* Help moved to its own full page (/support); old links still work */}
           <Route path="/settings/help/*" element={<ToSupport />} />
+          <Route path="/settings/requests" element={<CompanyOnly><AccessRequestsPage /></CompanyOnly>} />
           <Route path="/settings/mail" element={<TeamPageGuard pageKey="mail_settings"><CrmRouteGuard><MailAccountsPage /></CrmRouteGuard></TeamPageGuard>} />
           <Route path="/audit-logs" element={<TeamPageGuard pageKey="audit_logs"><CrmRouteGuard><AuditLogsPage /></CrmRouteGuard></TeamPageGuard>} />
         </Route>

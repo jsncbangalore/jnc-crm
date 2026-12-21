@@ -1779,6 +1779,13 @@ export const inventoryApi = {
   /** Products: items with a parts list */
   getProductLists: () => api.get('/inventory/assemblies'),
   /** A list of names: new items are added, codes are made by the server */
+  findDuplicates: () => api.get('/inventory/duplicates'),
+  suggestItem: (name: string, category?: string) => api.get('/inventory/suggest', { params: { name, category: category || '' }, isBackground: true } as any),
+  categoryFixes: () => api.get('/inventory/category-fixes'),
+  fixCategories: (changes: { id: string; category: string }[]) => api.post('/inventory/category-fixes', { changes }),
+  mergeItems: (keepId: string, mergeIds: string[]) => api.post('/inventory/duplicates/merge', { keepId, mergeIds }),
+  checkList: (data: { rows: { reference?: string; name?: string; value?: string; package?: string; remark?: string; quantity?: number }[]; boards?: number }) => api.post('/inventory/check-list', data),
+  applyCheckedList: (data: { project?: string; addToBuyList?: boolean; lines: ({ skuId: string; buy: number } | { create: { name: string; category: string; packageType?: string }; buy: number })[] }) => api.post('/inventory/check-list/apply', data),
   savePartsList: (data: { kind: 'materials' | 'product'; productId?: string; productName?: string; rows: { skuId?: string; name?: string; category?: string; unit?: string; quantity?: number }[] }) => api.post('/inventory/parts-list', data),
   saveProductParts: (id: string, parts: { skuId: string; quantity: number }[]) => api.put(`/inventory/assemblies/${id}`, { parts }),
   makeProduct: (id: string, data: Record<string, any>) => api.post(`/inventory/assemblies/${id}/make`, data),
@@ -1889,6 +1896,8 @@ export const invoicesApi = {
   bulkLinkCustomer: (invoiceIds: string[], customerId: string) =>
     api.post(`/invoices/bulk-link-customer`, { invoiceIds, customerId }),
   recordPayment: (id: string, data: any) => api.post(`/invoices/${id}/payments`, data),
+  /** A 30-day link to a purchase order's PDF, for the supplier on WhatsApp */
+  shareLink: (id: string) => api.post(`/invoices/${id}/share-link`),
   emailInvoice: (id: string, data?: { recipientEmail?: string; customNote?: string; templateType?: string }) =>
     api.post(`/invoices/${id}/email`, data || {}),
   downloadPdf: (
@@ -2202,6 +2211,8 @@ export const whatsappApi = {
   setLimit: (dailyLimit: number) => api.patch('/whatsapp/limit', { dailyLimit }),
   saveAppSecret: (appSecret: string) => api.post('/whatsapp/app-secret', { appSecret }),
   disconnect: () => api.delete('/whatsapp'),
+  check: () => api.post('/whatsapp/check'),
+  received: (since: string) => api.get('/whatsapp/received', { params: { since }, isBackground: true } as any),
   templates: () => api.get('/whatsapp/templates'),
   test: (data: { to: string; name: string; language: string; values: string[] }) => api.post('/whatsapp/test', data),
   log: (page: number, failed?: boolean) => api.get('/whatsapp/log', { params: { page, ...(failed ? { failed: 1 } : {}) } }),
@@ -2447,6 +2458,24 @@ export const platformFeedbackApi = {
   write: (id: string, text: string, internal: boolean) => api.post(`/platform/feedback/${id}/messages`, { text, internal }),
   setStatus: (id: string, status: string) => api.patch(`/platform/feedback/${id}`, { status }),
   notes: (id: string, data: { summary?: string; next?: string; nextAt?: string }) => api.patch(`/platform/feedback/${id}/notes`, data),
+};
+
+/** Asking for access and deciding on it (Settings > Access requests) */
+export const accessRequestsApi = {
+  list: () => api.get('/access-requests'),
+  count: () => api.get('/access-requests/count', { isBackground: true } as any),
+  ask: (data: { pageKey: string; pageLabel?: string; reason?: string }) => api.post('/access-requests', data),
+  cancel: (id: string) => api.post(`/access-requests/${id}/cancel`),
+  accept: (id: string, data: { note?: string; mode?: string; hours?: number } = {}) => api.post(`/access-requests/${id}/accept`, data),
+  decline: (id: string, data: { note?: string } = {}) => api.post(`/access-requests/${id}/decline`, data),
+  extra: () => api.get('/access-requests/extra'),
+  removeExtra: (userId: string, pageKey: string) => api.delete(`/access-requests/extra/${userId}/${pageKey}`),
+};
+
+/** The CRM team asks a company to let it in */
+export const platformAccessRequestsApi = {
+  latest: (tenantId: string) => api.get(`/platform/access-requests/${tenantId}`),
+  ask: (tenantId: string, data: { problem: string; mode: string; hours: number }) => api.post(`/platform/access-requests/${tenantId}`, data),
 };
 
 /** Book a time with the CRM team (Settings > Help) */

@@ -6,10 +6,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Repeat,
   X, Printer, Mail, Ban, CheckCircle2, AlertTriangle, FileText,
   ShieldCheck, Send, Check, Eye, Layers, Truck, FileSpreadsheet, Download,
-  CreditCard, Edit3, ZoomIn, ZoomOut, Maximize2, ChevronDown
+  CreditCard, Edit3, ZoomIn, ZoomOut, Maximize2, ChevronDown,
+  MessageCircle,
 } from 'lucide-react';
 import { Invoice, SignatorySettings, DocumentType, CompanyInvoiceProfile } from '../../types';
-import { invoicesApi, resolveFileUrl } from '../../services/api';
+import { api, invoicesApi, resolveFileUrl } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import { BRAND_CONFIG } from '../../config/brand';
@@ -187,6 +188,24 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
     setRecipientEmail(defaultEmail);
     setCustomNote('');
     setShowEmailModal(true);
+  };
+
+  const sendOnWhatsApp = async () => {
+    // the window opens now (a browser blocks one opened after a wait), then gets its address
+    const win = window.open('', '_blank');
+    try {
+      const { data } = await invoicesApi.shareLink(invoice.id);
+      const root = String(api.defaults.baseURL || '').replace(/\/api\/v1\/?$/, '');
+      const base = /^https?:\/\//.test(root) ? root : window.location.origin + root;
+      const text = `Purchase order ${data.number} from ${companyProfile?.companyName || 'us'}. Please see the PDF: ${base}${data.path}`;
+      const phone = String(data.phone || '').replace(/\D/g, '');
+      const to = phone.length === 10 ? `91${phone}` : phone;
+      const url = `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+      if (win) win.location.href = url; else window.location.href = url;
+    } catch (err: any) {
+      win?.close();
+      alert('The link could not be made: ' + (err?.response?.data?.message || err.message));
+    }
   };
 
   const handleSendEmail = async () => {
@@ -457,6 +476,20 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                           className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2 disabled:opacity-50"
                         >
                           <Mail size={13} className="text-blue-600 dark:text-blue-400" /> Email PDF
+                        </button>
+                      )}
+
+                      {/* Purchase order: WhatsApp the supplier a link to the PDF (it works for 30 days) */}
+                      {isPO && !invoice.isVoided && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMoreMenu(false);
+                            void sendOnWhatsApp();
+                          }}
+                          className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2"
+                        >
+                          <MessageCircle size={13} className="text-emerald-600 dark:text-emerald-400" /> Send on WhatsApp
                         </button>
                       )}
                     </div>

@@ -6,6 +6,8 @@
  * ----------------------------------------------------- */
 
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { WebhookFailuresController } from './webhook-failures.controller';
 import { WebhooksService } from './webhooks.service';
 import { WebhooksController } from './webhooks.controller';
 import { PublicInquiryController } from './public-inquiry.controller';
@@ -15,8 +17,8 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { PrismaModule } from '../prisma/prisma.module';
 
 @Module({
-  imports: [LeadsModule, PrismaModule, WhatsAppModule],
-  controllers: [WebhooksController, PublicInquiryController, DemoRequestController],
+  imports: [LeadsModule, PrismaModule, WhatsAppModule, AuthModule],
+  controllers: [WebhooksController, PublicInquiryController, DemoRequestController, WebhookFailuresController],
   providers: [WebhooksService],
   exports: [WebhooksService],
 })

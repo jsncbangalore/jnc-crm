@@ -6,6 +6,7 @@ import { Search } from 'lucide-react';
 import { control, plainBtn } from '../components/inventory/inventoryUi';
 import { serverMessage } from '../utils/billTotals';
 import { systemErrorsApi } from '../services/api';
+import FailedDeliveries from '../components/platform/FailedDeliveries';
 
 interface Item {
   id: string; route: string; page: string; message: string; componentStack: string | null; createdAt: string;
@@ -35,6 +36,7 @@ export default function PlatformErrorsPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Errors" text="Problems people saw in the CRM. When someone calls with a support code, search for it here." />
+      <FailedDeliveries />
       <div className="relative max-w-md">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a support code, page or words" aria-label="Find" className={`${control} w-full pl-9`} />

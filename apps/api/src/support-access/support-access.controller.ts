@@ -117,20 +117,7 @@ export class SupportAccessController {
   async give(@Body() dto: GiveAccessDto, @CurrentUser() user: any) {
     this.admin(user);
     const tenantId = requireTenantId(user);
-    const now = new Date();
-    const until = new Date(now.getTime() + dto.hours * 3600000);
-    const mode = dto.mode === 'look' ? 'look' : 'fix';
-    const chat = dto.chatId ? await this.prisma.feedback.findFirst({ where: { id: dto.chatId, tenantId, userId: user.id }, select: { id: true } }) : null;
-    if (dto.chatId && !chat) throw new BadRequestException('This chat was not found.');
-    await this.prisma.tenant.update({ where: { id: tenantId }, data: { supportAccessUntil: until, supportAccessGiven: now, supportAccessByName: user.name || 'Administrator', supportAccessReason: dto.problem, supportAccessMode: mode, supportAccessChatId: chat?.id || null } });
-    await this.prisma.auditLog.create({ data: { tenantId, actorId: user.id, actorName: user.name, action: 'SUPPORT_ACCESS_GIVEN', entityName: 'Tenant', entityId: tenantId, afterState: JSON.stringify({ until: until.toISOString(), problem: dto.problem, mode }) } }).catch(() => undefined);
-    if (chat) {
-      // the CRM team sees it in the chat too
-      await this.prisma.$transaction([
-        this.prisma.feedbackMessage.create({ data: { feedbackId: chat.id, fromPlatform: false, authorId: user.id, authorName: user.name || 'User', text: `Gave the CRM team access until ${this.access.when(until)} (${mode === 'look' ? 'look only' : 'can fix things'}).` } }),
-        this.prisma.feedback.update({ where: { id: chat.id }, data: { lastAt: now } }),
-      ]).catch(() => undefined);
-    }
+    await this.access.grant(tenantId, user, dto);
     return this.status(user);
   }
 

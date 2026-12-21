@@ -21,6 +21,7 @@ interface Company {
   admin: Person | null; counts: Record<'users' | 'leads' | 'quotations' | 'orders' | 'invoices' | 'skus' | 'projects', number>; lastSignInAt: string | null;
   users: Person[]; notes: Note[]; feedback: { id: string; kind: string; text: string; status: string; userName: string; lastAt: string }[];
   history: { id: string; timestamp: string; actorName: string | null; action: string; summary: string }[]; errorsWeek: number;
+  whatsapp: { phone: string; health: string | null; healthNote: string | null; healthAt: string | null; quality: string | null } | null; failedDeliveries: number;
   supportAccessUntil: string | null; supportAccessByName: string | null; supportAccessReason: string | null;
 }
 
@@ -78,6 +79,12 @@ export default function PlatformCompanyPage() {
       </div>
 
       <AccessNote c={c} />
+
+      <p className={`rounded-lg px-3 py-2 text-sm ${!c.whatsapp ? 'bg-slate-50 text-slate-700 dark:bg-white/5 dark:text-slate-300' : c.whatsapp.health === 'bad' ? 'bg-red-50 text-red-900 dark:bg-red-500/10 dark:text-red-200' : c.whatsapp.health === 'warning' ? 'bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200' : 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200'}`}>
+        <b>WhatsApp:</b> {!c.whatsapp ? 'not connected.' : `${c.whatsapp.phone || 'connected'} · ${c.whatsapp.health === 'bad' ? 'needs attention' : c.whatsapp.health === 'warning' ? 'works, with a warning' : c.whatsapp.health === 'good' ? 'all checks pass' : 'not checked yet'}.`}
+        {c.whatsapp?.healthNote && c.whatsapp.health !== 'good' && <> {c.whatsapp.healthNote}</>}
+        {c.failedDeliveries > 0 && <> {c.failedDeliveries} failed {c.failedDeliveries === 1 ? 'delivery' : 'deliveries'} in 7 days (see Errors).</>}
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className={box} aria-label="Details">

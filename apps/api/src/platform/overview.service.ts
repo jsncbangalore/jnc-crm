@@ -75,11 +75,13 @@ export class OverviewService {
     });
     if (!t || t.isInternal) throw new NotFoundException('This company was not found.');
     const since = new Date(Date.now() - 7 * DAY);
-    const [notes, feedback, history, errors] = await Promise.all([
+    const [notes, feedback, history, errors, whatsapp, failedDeliveries] = await Promise.all([
       this.prisma.tenantNote.findMany({ where: { tenantId: id }, orderBy: { createdAt: 'desc' }, take: 5 }),
       this.prisma.feedback.findMany({ where: { tenantId: id }, orderBy: { lastAt: 'desc' }, take: 10, select: { id: true, kind: true, text: true, status: true, userName: true, lastAt: true } }),
       this.prisma.platformAuditLog.findMany({ where: { targetTenantId: id }, orderBy: { timestamp: 'desc' }, take: 15, select: { id: true, timestamp: true, actorName: true, action: true, summary: true } }),
       this.prisma.clientError.count({ where: { tenantId: id, createdAt: { gte: since } } }),
+      this.prisma.whatsAppAccount.findUnique({ where: { tenantId: id }, select: { phone: true, health: true, healthNote: true, healthAt: true, quality: true } }),
+      this.prisma.webhookDelivery.count({ where: { tenantId: id, status: 'FAILED', updatedAt: { gte: since } } }),
     ]);
     const { isInternal, _count, users, ...rest } = t;
     const seen = users.map((u) => u.lastLoginAt?.getTime() || 0).reduce((a, b) => Math.max(a, b), 0);
@@ -93,6 +95,8 @@ export class OverviewService {
       feedback: feedback.map((f) => ({ ...f, text: f.text.slice(0, 200) })),
       history,
       errorsWeek: errors,
+      whatsapp, // null: not connected
+      failedDeliveries,
     };
   }
 }

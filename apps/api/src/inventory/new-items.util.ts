@@ -1,6 +1,7 @@
 /** Items added by name only: the CRM makes the code, so nobody has to think of one. */
 import { BadRequestException } from '@nestjs/common';
 import { looksLikeService } from './stock.service';
+import { KIND_CATEGORY } from './part-match.util';
 
 export const plainName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -48,4 +49,18 @@ export async function itemFinder(tx: any, tenantId: string, lines: { skuId?: str
     if (same.length > 1) throw new BadRequestException(`Two items are called "${l.name}". Use the item code instead.`);
     return same[0] || null;
   };
+}
+
+/** The code prefix of a category: Capacitor -> CAP, Resistor -> RES; others ITM */
+export const prefixOf = (category?: string | null) => (Object.values(KIND_CATEGORY).find((k) => k.category.toLowerCase() === String(category || '').trim().toLowerCase()) || KIND_CATEGORY.other).prefix;
+
+/** The next free code of the category's tidy series: CAP-0001, CAP-0002 ... (odd old codes such as RES-736569 do not move it) */
+export async function nextCategoryCode(tx: any, tenantId: string, category?: string | null): Promise<string> {
+  const prefix = prefixOf(category);
+  const used = await tx.sku.findMany({ where: { tenantId, skuCode: { startsWith: `${prefix}-`, mode: 'insensitive' } }, select: { skuCode: true } });
+  let n = used.reduce((m: number, s: any) => Math.max(m, Number(new RegExp(`^${prefix}-(\\d{4})$`, 'i').exec(s.skuCode)?.[1] || 0)), 0) + 1;
+  for (;;) {
+    const skuCode = `${prefix}-${String(n++).padStart(4, '0')}`;
+    if (!(await tx.sku.findFirst({ where: { tenantId, skuCode: { equals: skuCode, mode: 'insensitive' } }, select: { id: true } }))) return skuCode;
+  }
 }

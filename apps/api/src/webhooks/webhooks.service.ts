@@ -6,6 +6,8 @@
  * ----------------------------------------------------- */
 
 import { Optional,
+  OnModuleDestroy,
+  OnModuleInit,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -38,16 +40,80 @@ function stripHtml(val?: any): string | undefined {
 }
 
 
+/** A delivery that says "processing" this long was cut off (restart, deploy, crash) and is taken up again */
+const STUCK_MS = 5 * 60_000;
+const SWEEP_MS = 60_000;
+
 @Injectable()
-export class WebhooksService {
+export class WebhooksService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WebhooksService.name);
   private static webhookKeyCache = new Map<string, string>();
+  private sweepTimer?: NodeJS.Timeout;
+  private sweeping = false;
 
   constructor(
     private leadsService: LeadsService,
     private prisma: PrismaService,
     @Optional() private whatsapp?: WhatsAppService,
   ) {}
+
+  /**
+   * Retries live in the database, not only in memory: every minute the deliveries whose retry time has come,
+   * and the ones cut off in the middle, are taken up again. Survives restarts and deploys.
+   */
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.sweepTimer = setInterval(() => void this.sweepDeliveries(), SWEEP_MS);
+    this.sweepTimer.unref?.();
+  }
+  onModuleDestroy() {
+    clearInterval(this.sweepTimer);
+  }
+
+  async sweepDeliveries(now = new Date()): Promise<number> {
+    if (this.sweeping) return 0;
+    this.sweeping = true;
+    try {
+      const due = await (this.prisma as any).webhookDelivery.findMany({
+        where: {
+          OR: [
+            { status: 'PENDING', nextRetryAt: { lte: now } },
+            { status: 'PENDING', nextRetryAt: null, createdAt: { lt: new Date(now.getTime() - 2 * 60_000) } }, // never started
+            { status: 'PROCESSING', updatedAt: { lt: new Date(now.getTime() - STUCK_MS) } },
+          ],
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+        select: { id: true },
+      });
+      for (const d of due) await this.processPendingDelivery(d.id).catch(() => undefined);
+      return due.length;
+    } catch (err: any) {
+      this.logger.warn(`Delivery sweep failed: ${err.message}`);
+      return 0;
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  /** Deliveries that failed every try (platform team), newest first */
+  async failedDeliveries(days = 30) {
+    const rows = await (this.prisma as any).webhookDelivery.findMany({
+      where: { status: 'FAILED', updatedAt: { gt: new Date(Date.now() - days * 86_400_000) } },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+      select: { id: true, provider: true, attempts: true, lastError: true, createdAt: true, updatedAt: true, tenant: { select: { id: true, name: true, code: true } } },
+    });
+    return { items: rows };
+  }
+
+  /** Try a failed delivery again, from the start */
+  async retryDelivery(id: string) {
+    const { count } = await (this.prisma as any).webhookDelivery.updateMany({ where: { id, status: 'FAILED' }, data: { status: 'PENDING', attempts: 0, nextRetryAt: null, lastError: null } });
+    if (!count) throw new NotFoundException('This failed delivery was not found, or it is already being tried again.');
+    await this.processPendingDelivery(id);
+    return (this.prisma as any).webhookDelivery.findUnique({ where: { id }, select: { id: true, status: true, attempts: true, lastError: true } });
+  }
 
   /** The secrets a delivery from Meta may be signed with: the one of the company's own app, or of ours */
   async metaSecrets(tenantId: string): Promise<string[]> {
@@ -277,17 +343,20 @@ export class WebhooksService {
       return;
     }
 
-    if (!delivery || delivery.status === 'PROCESSED' || delivery.status === 'DUPLICATE') {
+    if (!delivery || !['PENDING', 'PROCESSING'].includes(delivery.status)) {
       return;
     }
 
+    // Take it, once: two servers, the sweep and the first try never handle the same delivery at the same time
     const currentAttempts = delivery.attempts + 1;
-    try {
-      await (this.prisma as any).webhookDelivery.update({
-        where: { id: deliveryId },
-        data: { status: 'PROCESSING', attempts: currentAttempts },
-      });
-    } catch {}
+    const { count: taken } = await (this.prisma as any).webhookDelivery.updateMany({
+      where: {
+        id: deliveryId,
+        OR: [{ status: 'PENDING' }, { status: 'PROCESSING', updatedAt: { lt: new Date(Date.now() - STUCK_MS) } }],
+      },
+      data: { status: 'PROCESSING', attempts: currentAttempts },
+    }).catch(() => ({ count: 0 }));
+    if (!taken) return;
 
     try {
       const parsedPayload = JSON.parse(delivery.payload);
@@ -323,9 +392,10 @@ export class WebhooksService {
             nextRetryAt: new Date(Date.now() + backoffMs),
           },
         });
+        // the quick path; if the server restarts first, the sweep takes it up at nextRetryAt
         setTimeout(() => {
           this.processPendingDelivery(deliveryId).catch(() => {});
-        }, backoffMs);
+        }, backoffMs).unref?.();
       }
     }
   }

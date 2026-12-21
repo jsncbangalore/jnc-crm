@@ -1,6 +1,6 @@
 /** The company's own WhatsApp account at Meta: connect it, test it, and see what was sent. */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, History, MessageCircle, Send, Unplug } from 'lucide-react';
+import { ExternalLink, History, Inbox, MessageCircle, RefreshCw, Send, Unplug } from 'lucide-react';
 import { getPublicWebhookBaseUrl, webhooksApi, whatsappApi } from '../../services/api';
 import { askConfirm } from '../common/ConfirmDialog';
 import { AccessibleModal } from '../common/AccessibleModal';
@@ -18,7 +18,7 @@ export interface WaTemplate {
 interface Status {
   connected: boolean;
   hasSecret: boolean;
-  account: { phone: string; name: string; phoneNumberId: string; wabaId: string; dailyLimit: number; problem: string | null } | null;
+  account: { phone: string; name: string; phoneNumberId: string; wabaId: string; dailyLimit: number; problem: string | null; health: 'good' | 'warning' | 'bad' | null; healthNote: string | null; healthAt: string | null; quality: string | null; tier: string | null; repliesOn: boolean | null } | null;
   counts: { today: number; month: number; failed: number; answers: number; stopped: number };
 }
 const full = `${control} w-full`;
@@ -28,7 +28,8 @@ export default function WhatsAppTab() {
   const [data, setData] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [open, setOpen] = useState<'connect' | 'test' | 'history' | null>(null);
+  const [open, setOpen] = useState<'connect' | 'test' | 'history' | 'receive' | null>(null);
+  const [checking, setChecking] = useState(false);
   const [limit, setLimit] = useState('');
 
   const load = useCallback(async () => {
@@ -54,6 +55,10 @@ export default function WhatsAppTab() {
       setError(serverMessage(err, 'The limit could not be saved.'));
     }
   };
+  const checkNow = async () => {
+    setChecking(true); setError(null); setNotice(null);
+    try { await whatsappApi.check(); await load(); } catch (err) { setError(serverMessage(err, 'The check could not be done.')); } finally { setChecking(false); }
+  };
   const disconnect = async () => {
     if (!(await askConfirm({ title: 'Disconnect WhatsApp?', text: 'Flows can no longer send WhatsApp messages. What was sent stays in your leads.', yes: 'Disconnect', danger: true }))) return;
     setError(null);
@@ -72,12 +77,14 @@ export default function WhatsAppTab() {
     <div className="space-y-4">
       {!open && <><ErrorNote>{error}</ErrorNote><GoodNote>{notice}</GoodNote></>}
       <section className={`${card} space-y-4 p-4 sm:p-5`}>
-        <StatusBar good={data.connected && !a?.problem} title={!a ? 'WhatsApp is not connected yet' : a.problem ? 'WhatsApp has a problem' : 'WhatsApp is connected'} text={a ? [a.phone, a.name].filter(Boolean).join(' · ') : 'Send messages by themselves, from your own number.'}>
+        <StatusBar good={data.connected && !a?.problem && (a?.health === 'good' || !a?.health)} title={!a ? 'WhatsApp is not connected yet' : a.health === 'bad' || a.problem ? 'WhatsApp needs attention' : a.health === 'warning' ? 'WhatsApp works, with a warning' : 'WhatsApp is connected'} text={a ? [a.phone, a.name].filter(Boolean).join(' · ') : 'Send messages by themselves, from your own number.'}>
           {a && <button type="button" onClick={() => show('history')} className={plainBtn}><History size={14} aria-hidden="true" /> History</button>}
+          {a && <button type="button" onClick={() => show('receive')} className={plainBtn}><Inbox size={14} aria-hidden="true" /> Test receiving</button>}
           {a && <button type="button" onClick={() => show('test')} className={plainBtn}><Send size={14} aria-hidden="true" /> Send a test</button>}
           <button type="button" onClick={() => show('connect')} className={a ? plainBtn : mainBtn}>{a ? 'Change' : 'Connect WhatsApp'}</button>
         </StatusBar>
         {a?.problem && <ErrorNote>{a.problem}</ErrorNote>}
+        {a && <HealthPanel a={a} checking={checking} onCheck={() => void checkNow()} />}
         {a && !data.hasSecret && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Sending works. For answers and delivery reports, press Change and add the app secret.</p>}
       </section>
 
@@ -99,6 +106,7 @@ export default function WhatsAppTab() {
 
       {open === 'connect' && <Connect status={data} onClose={() => setOpen(null)} onDone={(text) => { setOpen(null); setNotice(text); void load(); }} />}
       {open === 'test' && <Test onClose={() => setOpen(null)} onSent={() => void load()} />}
+      {open === 'receive' && a && <TestReceiving phone={a.phone} onClose={() => { setOpen(null); void load(); }} />}
       {open === 'history' && <AccessibleModal isOpen onClose={() => setOpen(null)} title="Sent messages" icon={<History size={18} />} maxWidth="max-w-3xl"><div className="p-4 sm:p-5"><Log /></div></AccessibleModal>}
     </div>
   );
@@ -153,8 +161,8 @@ function Connect({ status, onClose, onDone }: { status: Status; onClose: () => v
             <Field label="Token" hint="Business settings, System users, Generate token. Choose whatsapp_business_messaging and whatsapp_business_management, and no end date.">
               <input type="password" autoComplete="off" required={!status.connected} value={f.token} onChange={(e) => set({ token: e.target.value })} placeholder={status.connected ? 'Saved. Paste a new one to replace it.' : ''} className={full} />
             </Field>
-            <Field label="App secret" hint="App settings, Basic. Needed for answers and delivery reports.">
-              <input type="password" autoComplete="off" value={f.appSecret} onChange={(e) => set({ appSecret: e.target.value })} placeholder={status.hasSecret ? 'Saved. Paste a new one to replace it.' : ''} className={full} />
+            <Field label="App secret" hint="App settings, Basic. Needed: without it, customers' answers and delivery reports cannot be received.">
+              <input type="password" autoComplete="off" required={!status.hasSecret} value={f.appSecret} onChange={(e) => set({ appSecret: e.target.value })} placeholder={status.hasSecret ? 'Saved. Paste a new one to replace it.' : ''} className={full} />
             </Field>
             <details>
               <summary className="cursor-pointer font-semibold text-crm-blue">A new number that never sent anything?</summary>
@@ -276,5 +284,72 @@ function Log() {
         </>
       )}
     </div>
+  );
+}
+
+const TONE = {
+  good: ['bg-emerald-500', 'All checks pass'],
+  warning: ['bg-amber-400', 'Works, with a warning'],
+  bad: ['bg-red-500', 'Needs attention'],
+} as const;
+
+/** The regular check with Meta: green, amber or red, why, and "Check now" */
+function HealthPanel({ a, checking, onCheck }: { a: NonNullable<Status['account']>; checking: boolean; onCheck: () => void }) {
+  const tone = a.health ? TONE[a.health] : null;
+  const when = a.healthAt ? new Date(a.healthAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const chip = 'rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-white/10 dark:text-slate-300';
+  return (
+    <div className="rounded-xl border border-slate-200 p-3 text-sm dark:border-[#2A3042]" aria-label="Connection check" role="group">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`h-2.5 w-2.5 rounded-full ${tone ? tone[0] : 'bg-slate-300'}`} aria-hidden="true" />
+        <span className="font-semibold text-slate-900 dark:text-white">{tone ? tone[1] : 'Not checked yet'}</span>
+        {a.quality && <span className={chip}>Quality: {a.quality.toLowerCase()}</span>}
+        {a.tier && <span className={chip}>Limit: {a.tier.replace(/^TIER_/, '').replace('_', ' ').toLowerCase()}</span>}
+        {a.repliesOn !== null && <span className={chip}>Replies: {a.repliesOn ? 'on' : 'off'}</span>}
+        {when && <span className="text-xs text-slate-500 dark:text-slate-400">checked {when}</span>}
+        <button type="button" disabled={checking} onClick={onCheck} className={`${plainBtn} ml-auto`}><RefreshCw size={14} className={checking ? 'animate-spin' : ''} aria-hidden="true" /> {checking ? 'Checking' : 'Check now'}</button>
+      </div>
+      {a.healthNote && a.health !== 'good' && <p className={`mt-2 ${a.health === 'bad' ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-200'}`}>{a.healthNote}</p>}
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">The CRM checks this every 6 hours and emails the admins when something breaks.</p>
+    </div>
+  );
+}
+
+/** "Test receiving": the admin writes to the company number from their own phone and sees it arrive */
+function TestReceiving({ phone, onClose }: { phone: string; onClose: () => void }) {
+  const [since] = useState(() => new Date().toISOString());
+  const [state, setState] = useState<{ arrived: { at: string; from: string; text: string } | null; problem: string | null }>({ arrived: null, problem: null });
+  const [left, setLeft] = useState(180);
+  useEffect(() => {
+    if (state.arrived || left <= 0) return;
+    const t = setTimeout(() => {
+      setLeft((x) => x - 3);
+      whatsappApi.received(since).then((r) => setState(r.data)).catch(() => undefined);
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [left, state.arrived, since]);
+  const waiting = !state.arrived && left > 0;
+  return (
+    <AccessibleModal isOpen onClose={onClose} title="Test receiving" subtitle="Check that customers' answers reach the CRM." icon={<Inbox size={18} />} maxWidth="max-w-lg">
+      <div className="space-y-4 p-4 text-sm sm:p-5">
+        <p className="text-slate-700 dark:text-slate-300">From your own phone, send <b>hi</b> on WhatsApp to <b>{phone || 'your company number'}</b>. This window waits up to 3 minutes.</p>
+        {state.arrived ? (
+          <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 font-semibold text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">It arrived: “{state.arrived.text}” from {state.arrived.from}. Answers reach the CRM.</p>
+        ) : waiting ? (
+          <p role="status" className="flex items-center gap-2 text-slate-600 dark:text-slate-400"><RefreshCw size={14} className="animate-spin" aria-hidden="true" /> Waiting for your message ({left} s)</p>
+        ) : (
+          <div role="alert" className="space-y-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+            <p className="font-semibold">Nothing arrived in 3 minutes. Check:</p>
+            <ol className="list-decimal space-y-0.5 pl-5">
+              <li>In Meta, WhatsApp, Configuration: the link and verify token from Change are saved, and messages is turned on.</li>
+              <li>The app secret in Change is the one of the same Meta app.</li>
+              <li>You wrote to the right number, from another phone.</li>
+            </ol>
+          </div>
+        )}
+        {state.problem && !state.arrived && <ErrorNote>{state.problem}</ErrorNote>}
+        <div className="flex justify-end"><button type="button" onClick={onClose} className={plainBtn}>Close</button></div>
+      </div>
+    </AccessibleModal>
   );
 }

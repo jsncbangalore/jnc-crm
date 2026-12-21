@@ -2,7 +2,7 @@
 import { useCreated } from '../contexts/QuickCreateContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ChevronDown, Download, Plus, RefreshCw, Search, Upload, Warehouse as WarehouseIcon, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Copy, Download, ListChecks, Tags, Plus, RefreshCw, Search, Upload, Warehouse as WarehouseIcon, X } from 'lucide-react';
 import { inventoryApi } from '../services/api';
 import { inr, todayLocal } from '../utils/billTotals';
 import { useAllowedPages } from '../hooks/useAllowedPages';
@@ -14,6 +14,9 @@ import { BuyLine, BuyListTab, MovementsTab, TransfersTab, moveOldBuyList } from 
 import { ItemDetailPanel } from '../components/inventory/ItemDetailPanel';
 import { ItemFormModal } from '../components/inventory/ItemFormModal';
 import { ListUploadModal } from '../components/inventory/ListUploadModal';
+import CheckListModal from '../components/inventory/CheckListModal';
+import DuplicatesModal from '../components/inventory/DuplicatesModal';
+import TidyCategoriesModal from '../components/inventory/TidyCategoriesModal';
 import { SimpleKind, SimpleList, SimpleStockModal } from '../components/inventory/SimpleStock';
 import { ItemImportModal } from '../components/inventory/ItemImportModal';
 import { AddToListModal } from '../components/inventory/AddToListModal';
@@ -63,7 +66,7 @@ export default function InventoryPage() {
   const [addTo, setAddTo] = useState<string[] | null>(null);
   const [action, setAction] = useState<{ item: StockRow; kind: ActionKind } | null>(null);
   const [bill, setBill] = useState<{ prefill: BillFormPrefill; buyId?: string } | null>(null);
-  const [dialog, setDialog] = useState<'list' | 'import' | 'warehouses' | 'checks' | 'bulk' | null>(null);
+  const [dialog, setDialog] = useState<'list' | 'import' | 'warehouses' | 'checks' | 'bulk' | 'check' | 'duplicates' | 'categories' | null>(null);
   const [menu, setMenu] = useState(false);
 
   // Filters live in the address, so a filtered list can be bookmarked, shared and survives a refresh
@@ -264,6 +267,8 @@ export default function InventoryPage() {
                 {[
                   { label: 'Download Excel', icon: Download, run: () => void exportExcel(), show: true },
                   { label: 'Import full sheet', icon: Upload, run: () => setDialog('import'), show: canManage },
+                  { label: 'Possible duplicates', icon: Copy, run: () => setDialog('duplicates'), show: true },
+                  { label: 'Tidy categories', icon: Tags, run: () => setDialog('categories'), show: canManage },
                   { label: 'Warehouses', icon: WarehouseIcon, run: () => setDialog('warehouses'), show: canManage },
                 ].filter((o) => o.show).map((o) => (
                   <button key={o.label} type="button" role="menuitem" onClick={() => { setMenu(false); o.run(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5">
@@ -273,6 +278,7 @@ export default function InventoryPage() {
               </div>
             )}
           </div>
+          {canManage && <button type="button" onClick={() => setDialog('check')} className={plainBtn}><ListChecks size={15} aria-hidden="true" /> Check a list</button>}
           {canManage && <button type="button" onClick={() => setDialog('list')} className={plainBtn}><Upload size={15} aria-hidden="true" /> Upload a list</button>}
           {canManage && <button type="button" onClick={() => setForm({ item: null })} className={mainBtn}><Plus size={15} aria-hidden="true" /> {simple ? 'New material' : 'New item'}</button>}
         </div>
@@ -548,6 +554,9 @@ export default function InventoryPage() {
           if (buyId && saved.status !== 'draft') void inventoryApi.removeFromBuyList(buyId).catch(() => undefined).then(loadBuyList);
         }}
       />
+      <TidyCategoriesModal isOpen={dialog === 'categories'} onClose={() => setDialog(null)} onDone={(m) => { done(m); setVersion((v) => v + 1); }} />
+      <DuplicatesModal isOpen={dialog === 'duplicates'} onClose={() => setDialog(null)} onDone={(m) => { done(m); setVersion((v) => v + 1); }} />
+      <CheckListModal isOpen={dialog === 'check'} onClose={() => setDialog(null)} onDone={(m) => { done(m); void loadBuyList(); }} />
       <ListUploadModal
         isOpen={dialog === 'list'} canMake={makes} start={tab === 'products' ? 'product' : undefined} onClose={() => setDialog(null)} onFullSheet={() => setDialog('import')}
         onDone={(message, kind) => { done(message); if (kind === 'product' && tab !== 'products') set({ tab: 'products', ...clear }); }}

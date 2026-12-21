@@ -7,6 +7,9 @@ import { inventoryApi } from '../../services/api';
 import { ErrorNote, Field, InventoryLists, Photo, StockRow, control, mainBtn, photoData, plainBtn, serverMessage } from './inventoryUi';
 import { TypeSelect } from '../common/TypeSelect';
 
+/** The electronics categories the CRM suggests (as on the server) */
+export const PART_CATEGORIES = ['Capacitor', 'Resistor', 'Diode', 'Zener diode', 'LED', 'Transistor', 'IC', 'Connector', 'Relay', 'Inductor', 'Switch', 'Fuse', 'Crystal', 'Varistor', 'PCB', 'Other parts'];
+
 interface Props {
   isOpen: boolean;
   /** Leave out to add a new item */
@@ -72,6 +75,15 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, simple, onClose
   const text = (key: keyof typeof blank, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input {...props} value={f[key] as string} onChange={(e) => set({ [key]: e.target.value } as any)} className={`${control} w-full`} />
   );
+  // a new item: the category its name says (Capacitor, Resistor...) and the next code of that category (CAP-0007)
+  const [nextCode, setNextCode] = useState('');
+  const suggest = () => {
+    if (item || !f.name.trim()) return;
+    inventoryApi.suggestItem(f.name.trim(), f.category).then(({ data }) => {
+      setNextCode(data.code || '');
+      if (data.category && (!f.category.trim() || /^(general|uncategori[sz]ed)$/i.test(f.category.trim()))) setF((prev) => ({ ...prev, category: data.category }));
+    }).catch(() => undefined);
+  };
   const number = (key: keyof typeof blank, step = 'any') => text(key, { type: 'number', min: 0, step, inputMode: 'decimal' });
 
   const pickPhoto = async (file?: File) => {
@@ -156,7 +168,7 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, simple, onClose
 
         {short && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name" wide>{text('name', { maxLength: 150, required: true, autoFocus: true })}</Field>
+            <Field label="Name" wide>{text('name', { maxLength: 150, required: true, autoFocus: true, onBlur: suggest })}</Field>
             {!item && <Field label="How many are there now">{number('initialStock')}</Field>}
             <Field label="Unit">
               <select value={f.unit} onChange={(e) => set({ unit: e.target.value })} className={`${control} w-full`}>
@@ -187,21 +199,19 @@ export function ItemFormModal({ isOpen, item, lists, canSeeCost, simple, onClose
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" wide>{text('name', { maxLength: 150, required: true })}</Field>
-          <Field label="Item code" hint={item ? undefined : 'Leave empty and the CRM makes one.'}>
+          <Field label="Name" wide>{text('name', { maxLength: 150, required: true, onBlur: suggest })}</Field>
+          <Field label="Item code" hint={item ? undefined : `Leave empty and the CRM gives the next code of the category${nextCode ? ` (${nextCode})` : ''}.`}>
             <input
               value={f.skuCode}
               maxLength={50}
-              onFocus={() => {
-                if (!f.skuCode && f.name) set({ skuCode: f.name.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) });
-              }}
+              placeholder={!item && nextCode ? nextCode : undefined}
               onChange={(e) => set({ skuCode: cleanSku(e.target.value) })}
               className={`${control} w-full uppercase`}
             />
           </Field>
           <Field label="Category">
             {text('category', { list: 'item-categories', maxLength: 100, placeholder: 'General' })}
-            <datalist id="item-categories">{lists.categories.map((c) => <option key={c} value={c} />)}</datalist>
+            <datalist id="item-categories">{[...new Set([...PART_CATEGORIES, ...lists.categories])].map((c) => <option key={c} value={c} />)}</datalist>
           </Field>
           <Field label="Unit">
             <select value={f.unit} onChange={(e) => set({ unit: e.target.value })} className={`${control} w-full`}>

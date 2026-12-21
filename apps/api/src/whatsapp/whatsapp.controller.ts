@@ -26,6 +26,16 @@ export class WhatsAppController {
     return this.service.connect(dto, user);
   }
 
+  @Post('check') @HttpCode(200) @PageAccess('lead_setup') @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  check(@CurrentUser() user: ScopedUser) {
+    return this.service.checkNow(user);
+  }
+
+  @Get('received') @PageAccess('lead_setup')
+  received(@Query('since') since: string, @CurrentUser() user: ScopedUser) {
+    return this.service.received(user, new Date(since));
+  }
+
   @Patch('limit') @PageAccess('lead_setup')
   limit(@Body() dto: LimitDto, @CurrentUser() user: ScopedUser) {
     return this.service.setLimit(dto.dailyLimit, user);

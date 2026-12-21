@@ -5,7 +5,7 @@ import { AccessibleModal } from '../common/AccessibleModal';
 import { askConfirm } from '../common/ConfirmDialog';
 import { control, mainBtn, plainBtn } from '../inventory/inventoryUi';
 import { serverMessage } from '../../utils/billTotals';
-import { platformApi, signupsApi } from '../../services/api';
+import { platformAccessRequestsApi, platformApi, signupsApi } from '../../services/api';
 
 export const DAY = 86400000;
 export const day = (d: string | Date) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -124,7 +124,7 @@ export function TrialWindow({ s, onClose, onSaved }: { s: TrialCompany; onClose:
 }
 
 /** Whether the company lets the CRM team in (Login As), and why */
-export function AccessNote({ c }: { c: { supportAccessUntil?: string | null; supportAccessByName?: string | null; supportAccessReason?: string | null; supportAccessMode?: string | null } }) {
+export function AccessNote({ c }: { c: { id?: string; supportAccessUntil?: string | null; supportAccessByName?: string | null; supportAccessReason?: string | null; supportAccessMode?: string | null } }) {
   const open = Boolean(c.supportAccessUntil && new Date(c.supportAccessUntil).getTime() > Date.now());
   return open ? (
     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-100">
@@ -133,7 +133,62 @@ export function AccessNote({ c }: { c: { supportAccessUntil?: string | null; sup
       {c.supportAccessReason && <p className="mt-0.5 break-words">The problem: {c.supportAccessReason}</p>}
     </div>
   ) : (
-    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:bg-white/5 dark:text-slate-300">No access given: Login As needs the company to give access first (their Settings, then Help, then Access).</p>
+    <div className="space-y-2">
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:bg-white/5 dark:text-slate-300">No access given: Login As needs the company to give access first (their Settings, then Help, then Access), or ask them below.</p>
+      {c.id && <AskAccess tenantId={c.id} />}
+    </div>
+  );
+}
+
+const LONG: Record<number, string> = { 1: '1 hour', 24: '1 day', 72: '3 days', 168: '7 days' };
+interface AskReq { id: string; status: string; reason: string | null; mode: string | null; hours: number | null; note: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string }
+
+/** The CRM team asks the company to let it in; shows the last request and its answer */
+export function AskAccess({ tenantId }: { tenantId: string }) {
+  const [last, setLast] = useState<AskReq | null | undefined>(undefined);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [mode, setMode] = useState<'look' | 'fix'>('look');
+  const [hours, setHours] = useState(24);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { platformAccessRequestsApi.latest(tenantId).then((r) => setLast(r.data || null)).catch(() => setLast(undefined)); }, [tenantId]); // refused (no Login As right): nothing to show
+  const when = (d: string) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const send = async () => {
+    if (problem.trim().length < 5) return setError('Write what you want to look at (at least 5 letters).');
+    setBusy(true); setError('');
+    try { setLast((await platformAccessRequestsApi.ask(tenantId, { problem: problem.trim(), mode, hours })).data); setOpen(false); setProblem(''); } catch (e) { setError(serverMessage(e, 'The request could not be sent.')); } finally { setBusy(false); }
+  };
+  const seg = 'inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 dark:border-[#2A3042] dark:bg-[#12151F]';
+  const segBtn = (on: boolean) => `rounded-md px-2.5 py-1 text-xs font-semibold ${on ? 'bg-crm-blue !text-white' : 'text-slate-600 dark:text-slate-400'}`;
+  const waiting = last?.status === 'pending';
+  return (
+    <div className="space-y-2 text-sm">
+      {last && (
+        <p className={`rounded-lg px-3 py-2 ${waiting ? 'bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200' : last.status === 'declined' ? 'bg-rose-50 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200' : 'bg-slate-50 text-slate-700 dark:bg-white/5 dark:text-slate-300'}`} role="status">
+          {waiting ? `You asked on ${when(last.createdAt)} (${last.mode === 'look' ? 'look only' : 'can fix'}, ${LONG[last.hours || 24]}). Waiting for their admin.`
+            : last.status === 'declined' ? `Declined${last.decidedBy ? ` by ${last.decidedBy}` : ''} on ${when(last.decidedAt || last.createdAt)}.${last.note ? ` Their answer: ${last.note}` : ''}`
+            : last.status === 'accepted' ? `Your last request was accepted${last.decidedBy ? ` by ${last.decidedBy}` : ''} on ${when(last.decidedAt || last.createdAt)}.` : `Your last request was ${last.status}.`}
+        </p>
+      )}
+      {!waiting && !open && last !== undefined && <button type="button" onClick={() => setOpen(true)} className={plainBtn}>Ask for access</button>}
+      {open && (
+        <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-[#2A3042]" role="group" aria-label="Ask for access">
+          <label htmlFor={`ask-${tenantId}`} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">What do you want to look at? (the company admin reads this)</label>
+          <textarea id={`ask-${tenantId}`} rows={2} maxLength={1000} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="For example: the invoice dates they wrote about in their chat" className={`${control} w-full`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className={seg} role="radiogroup" aria-label="What may you do?">
+              {(['look', 'fix'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)} className={segBtn(mode === k)}>{k === 'look' ? 'Look only' : 'Can fix'}</button>)}
+            </div>
+            <div className={seg} role="radiogroup" aria-label="For how long?">
+              {[1, 24, 72, 168].map((h) => <button key={h} type="button" role="radio" aria-checked={hours === h} aria-label={LONG[h]} onClick={() => setHours(h)} className={segBtn(hours === h)}>{h === 1 ? '1 h' : LONG[h]}</button>)}
+            </div>
+          </div>
+          {error && <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-400">{error}</p>}
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className={plainBtn}>Cancel</button><button type="button" disabled={busy} onClick={() => void send()} className={mainBtn}>{busy ? 'Sending' : 'Send the request'}</button></div>
+        </div>
+      )}
+    </div>
   );
 }
 export const accessOpen = (c: { supportAccessUntil?: string | null }) => Boolean(c.supportAccessUntil && new Date(c.supportAccessUntil).getTime() > Date.now());

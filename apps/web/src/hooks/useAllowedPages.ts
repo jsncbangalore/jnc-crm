@@ -180,6 +180,8 @@ export function useAllowedPages() {
       userPages: Array.isArray(user.effectivePages) && user.effectivePages.length > 0 ? user.effectivePages : null,
       teamAllowedPages: parsedTeamPages,
       isPlatform,
+      // the server's list already holds this person's extra pages (accepted requests)
+      extraPages: Array.isArray(user.effectivePages) ? user.effectivePages : null,
     });
   }, [user, isPlatform]);
 

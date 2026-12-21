@@ -40,6 +40,9 @@ import { SaveBillDto, CancelBillDto, CheckBillPaymentDto } from './dto/bill.dto'
 import { BillsService } from './bills.service';
 import { ItemsService } from './items.service';
 import { ProductsService } from './products.service';
+import { ListCheckService } from './list-check.service';
+import { DuplicatesService } from './duplicates.service';
+import { ApplyListDto, CheckListDto, FixCategoriesDto, MergeItemsDto } from './dto/list-check.dto';
 import { AddToBuyListDto, BulkItemsDto, BuyQuantityDto, MakeProductDto, PhotoDto, ResolveStockCheckDto, SavePartsDto, StockActionDto, UpdateWarehouseDto } from './dto/item.dto';
 import * as Papa from 'papaparse';
 import * as XLSX from 'xlsx';
@@ -58,6 +61,8 @@ export class InventoryController {
     private billsService: BillsService,
     private itemsService: ItemsService,
     private productsService: ProductsService,
+    private listCheck: ListCheckService,
+    private duplicates: DuplicatesService,
   ) {}
 
   // ─── Inventory page ─────────────────────────────────────────────────────────
@@ -102,6 +107,47 @@ export class InventoryController {
   @Post('assemblies/:id/make')
   makeAssembly(@Param('id') id: string, @Body() body: MakeProductDto, @CurrentUser() user: ScopedUser) {
     return this.productsService.make(id, body, user);
+  }
+
+  /** Check a parts list (BOM, buying list) against the inventory. Changes nothing. */
+  @Post('check-list')
+  checkList(@Body() body: CheckListDto, @CurrentUser() user: ScopedUser) {
+    return this.listCheck.check(body, user);
+  }
+
+  /** After the check: make the new items and put what is short on the buying list */
+  @Post('check-list/apply')
+  applyList(@Body() body: ApplyListDto, @CurrentUser() user: ScopedUser) {
+    return this.listCheck.apply(body, user);
+  }
+
+  /** For a new item: the category its name suggests and the next code */
+  @Get('suggest')
+  suggestItem(@Query('name') name: string, @Query('package') pack: string, @Query('category') category: string, @CurrentUser() user: ScopedUser) {
+    return this.duplicates.suggest(String(name || '').slice(0, 200), String(pack || '').slice(0, 60), String(category || '').slice(0, 100), user);
+  }
+
+  /** Items under no real category whose name says what they are */
+  @Get('category-fixes')
+  categoryFixes(@CurrentUser() user: ScopedUser) {
+    return this.duplicates.categoryFixes(user);
+  }
+
+  @Post('category-fixes')
+  fixCategories(@Body() body: FixCategoriesDto, @CurrentUser() user: ScopedUser) {
+    return this.duplicates.fixCategories(body.changes, user);
+  }
+
+  /** Items that are most likely the same part */
+  @Get('duplicates')
+  findDuplicates(@CurrentUser() user: ScopedUser) {
+    return this.duplicates.find(user);
+  }
+
+  /** Keep one item and merge the others into it */
+  @Post('duplicates/merge')
+  mergeDuplicates(@Body() body: MergeItemsDto, @CurrentUser() user: ScopedUser) {
+    return this.duplicates.merge(body.keepId, body.mergeIds, user);
   }
 
   /** A list of names, with or without quantities */

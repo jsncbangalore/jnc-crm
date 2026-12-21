@@ -594,7 +594,7 @@ export class ItemsService {
   async buyList(user: ScopedUser) {
     const rows = await this.prisma.buyListItem.findMany({
       where: { tenantId: requireTenantId(user), sku: { deletedAt: null } },
-      include: { sku: { include: { preferredSupplier: { select: { id: true, name: true } }, stockItems: { select: { quantityOnHand: true } } } } },
+      include: { sku: { include: { preferredSupplier: { select: { id: true, name: true, email: true, phone: true, gstin: true, address: true, city: true, state: true } }, stockItems: { select: { quantityOnHand: true } } } } },
       orderBy: { createdAt: 'asc' },
     });
     const cost = seesCost(user);
@@ -603,6 +603,8 @@ export class ItemsService {
       skuId: r.skuId,
       skuCode: r.sku.skuCode,
       name: r.sku.name,
+      category: r.sku.category,
+      packageType: r.sku.packageType,
       hsnCode: r.sku.hsnCode,
       unit: r.sku.unit || 'Nos',
       project: r.project,

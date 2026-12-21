@@ -2,7 +2,7 @@
  * The CRM team's access to a company: telling the company admins (an email, which also shows in their bell)
  * when the CRM team enters and when the access ends by itself, and putting each visit's pages and changes in words.
  */
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -90,6 +90,24 @@ export class SupportAccessService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (e: any) {
       this.logger.warn(`Access end check failed: ${e?.message}`);
+    }
+  }
+
+  /** The company admin gives the CRM team access (from Help > Access, or by accepting the CRM team's request) */
+  async grant(tenantId: string, user: any, dto: { hours: number; problem: string; mode?: string; chatId?: string }) {
+    const now = new Date();
+    const until = new Date(now.getTime() + dto.hours * 3600000);
+    const mode = dto.mode === 'look' ? 'look' : 'fix';
+    const chat = dto.chatId ? await this.prisma.feedback.findFirst({ where: { id: dto.chatId, tenantId, userId: user.id }, select: { id: true } }) : null;
+    if (dto.chatId && !chat) throw new BadRequestException('This chat was not found.');
+    await this.prisma.tenant.update({ where: { id: tenantId }, data: { supportAccessUntil: until, supportAccessGiven: now, supportAccessByName: user.name || 'Administrator', supportAccessReason: dto.problem, supportAccessMode: mode, supportAccessChatId: chat?.id || null } });
+    await this.prisma.auditLog.create({ data: { tenantId, actorId: user.id, actorName: user.name, action: 'SUPPORT_ACCESS_GIVEN', entityName: 'Tenant', entityId: tenantId, afterState: JSON.stringify({ until: until.toISOString(), problem: dto.problem, mode }) } }).catch(() => undefined);
+    if (chat) {
+      // the CRM team sees it in the chat too
+      await this.prisma.$transaction([
+        this.prisma.feedbackMessage.create({ data: { feedbackId: chat.id, fromPlatform: false, authorId: user.id, authorName: user.name || 'User', text: `Gave the CRM team access until ${this.when(until)} (${mode === 'look' ? 'look only' : 'can fix things'}).` } }),
+        this.prisma.feedback.update({ where: { id: chat.id }, data: { lastAt: now } }),
+      ]).catch(() => undefined);
     }
   }
 }

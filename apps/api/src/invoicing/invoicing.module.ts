@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PublicDocumentsController } from './public-documents.controller';
 import { InvoicingService } from './invoicing.service';
 import { InvoicingController } from './invoicing.controller';
 import { PrismaModule } from '../prisma/prisma.module';
@@ -12,7 +13,7 @@ import { FlowsModule } from '../flows/flows.module';
 
 @Module({
   imports: [PrismaModule, AuthModule, NotificationsModule, AuditModule, LedgerModule, PaymentsModule, InventoryModule, FlowsModule],
-  controllers: [InvoicingController],
+  controllers: [InvoicingController, PublicDocumentsController],
   providers: [InvoicingService],
   exports: [InvoicingService],
 })

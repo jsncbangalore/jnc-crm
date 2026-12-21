@@ -12,7 +12,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAllowedPages } from '../../hooks/useAllowedPages';
 import { COMPANY_PAGE_REGISTRY } from '../../config/page-registry';
 import { PAGE_KEY_TO_ROUTE, ROLE_ONLY_PAGE, resolveTeamNavigation } from '../../utils/team-navigation';
-import { notificationsApi } from '../../services/api';
+import { accessRequestsApi } from '../../services/api';
 
 export { PAGE_KEY_TO_ROUTE, ROLE_ONLY_PAGE, resolveTeamNavigation };
 
@@ -27,11 +27,8 @@ export default function TeamPageGuard({ pageKey, children }: { pageKey: string |
     setRequesting(true);
     setRequestFeedback(null);
     try {
-      const { data } = await notificationsApi.requestAccess({
-        pageKey: requestedKey,
-        pageLabel: requestedLabel,
-      });
-      setRequestFeedback(data?.message || 'Permission request sent to Administrator and Sub-Administrator.');
+      await accessRequestsApi.ask({ pageKey: requestedKey, pageLabel: requestedLabel });
+      setRequestFeedback(`Asked for ${requestedLabel}. Your admin can accept or decline it; see Settings > Access requests.`);
     } catch {
       setRequestFeedback('Failed to send permission request. Please contact your Administrator.');
     } finally {

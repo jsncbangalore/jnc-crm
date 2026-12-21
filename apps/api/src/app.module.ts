@@ -35,6 +35,7 @@ import { LeadSourcesModule } from './lead-sources/lead-sources.module';
 import { RememberModule } from './remember/remember.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { SupportAccessModule } from './support-access/support-access.module';
+import { AccessRequestsModule } from './access-requests/access-requests.module';
 import { PlatformAutomationsModule } from './platform-automations/automations.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAuditModule } from './platform/platform-audit.module';
@@ -77,6 +78,7 @@ import { ClientErrorsController } from './common/client-errors.controller';
     RememberModule,
     FeedbackModule,
     SupportAccessModule,
+    AccessRequestsModule,
     PlatformAutomationsModule,
     PlatformModule,
     PlatformAuditModule,
