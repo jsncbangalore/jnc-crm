@@ -52,6 +52,9 @@ export const CORS_ALLOWED_HEADERS = [
   'x-indiamart-token',
   'X-Setup-Token',
   'x-setup-token',
+  // Sent on platform actions after the owner confirms their password (Login As, reset password, delete company)
+  'X-Step-Up-Token',
+  'x-step-up-token',
   'Range',
   'range',
   'Origin',
