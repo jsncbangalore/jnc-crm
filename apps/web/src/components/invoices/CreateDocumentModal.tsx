@@ -116,7 +116,8 @@ export interface DocumentPrefill {
 interface CreateDocumentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreated: (newDoc: any) => void;
+  /** savedSkuIds: the inventory items on the lines that were saved. */
+  onCreated: (newDoc: any, savedSkuIds?: string[]) => void;
   editInvoice?: Invoice | null;
   prefill?: DocumentPrefill | null;
 }
@@ -862,7 +863,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
         if (!res) return; // not enough stock, and the administrator chose not to go on
         data = res.data;
       }
-      onCreated(data);
+      onCreated(data, lines.map((l) => l.skuId).filter((x): x is string => !!x));
       onClose();
     } catch (err: any) {
       if (import.meta.env.DEV) {
@@ -1653,6 +1654,7 @@ export default function CreateDocumentModal({ isOpen, onClose, onCreated, editIn
                       <button
                         type="button"
                         onClick={() => handleRemoveLine(line.id)}
+                        aria-label={`Remove item ${idx + 1}`}
                         className="text-slate-500 hover:text-red-600 p-1 rounded"
                       >
                         <Trash2 size={13} />

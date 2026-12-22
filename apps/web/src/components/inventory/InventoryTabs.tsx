@@ -225,6 +225,9 @@ export interface BuyLine {
   addedAt: string;
 }
 
+/** 'Unit' is the stored default, not a real package such as SMD-0805 or TO-220. */
+const realPackage = (p?: string | null) => !!p && !/^(unit|units|nos|no|pcs|piece|pieces|-)$/i.test(p.trim());
+
 const OLD_LIST = 'crm_inventory_buy_list';
 
 /** The list used to live in this browser only: move it to the shared list once. */
@@ -355,22 +358,24 @@ export function BuyListTab({ lines, error, canManage, canSeeCost, onReload, onOp
       ...(s?.state ? { customerState: s.state } : {}),
       billingAddress: [s?.address, s?.city, s?.state].filter(Boolean).join(', '),
       notes: `Made from the buying list on ${new Date().toLocaleDateString('en-IN')}.`,
-      lines: list.map((l) => ({ skuId: l.skuId, description: [l.name, l.packageType && !l.name.includes(l.packageType) ? l.packageType : ''].filter(Boolean).join(' '), hsnCode: l.hsnCode, unit: l.unit, quantity: l.quantity, unitPrice: l.costPrice || 0, taxRate: l.taxRate })),
+      lines: list.map((l) => ({ skuId: l.skuId, description: [l.name, realPackage(l.packageType) && !l.name.includes(l.packageType!) ? l.packageType : ''].filter(Boolean).join(' '), hsnCode: l.hsnCode, unit: l.unit, quantity: l.quantity, unitPrice: l.costPrice || 0, taxRate: l.taxRate })),
     };
   };
-  const madePo = async (doc: any) => {
-    const list = poFor || [];
+  const madePo = async (doc: any, savedSkuIds?: string[]) => {
+    // Only the items still on the saved order leave the list: a line taken out of the form stays to buy.
+    const onOrder = new Set(savedSkuIds || []);
+    const list = (poFor || []).filter((l) => onOrder.has(l.skuId));
     setPoFor(null);
     for (const l of list) await inventoryApi.removeFromBuyList(l.id).catch(() => undefined);
     setProblem(null);
-    setPoNote(`Purchase order ${doc?.invoiceNumber || ''} saved. Its ${countOf(list.length, 'item')} left the buying list. Open it in Invoices to download the PDF, email it or send it on WhatsApp.`);
+    setPoNote(`Purchase order ${doc?.invoiceNumber || ''} saved. ${list.length ? `Its ${countOf(list.length, 'item')} left the buying list.` : 'The buying list did not change.'} Open it in Invoices to download the PDF, email it or send it on WhatsApp.`);
     onReload();
   };
 
   return (
     <div className="space-y-4">
       {poNote && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{poNote}</p>}
-      {poFor && <CreateDocumentModal isOpen onClose={() => setPoFor(null)} onCreated={(d) => void madePo(d)} prefill={prefill(poFor)} />}
+      {poFor && <CreateDocumentModal isOpen onClose={() => setPoFor(null)} onCreated={(d, ids) => void madePo(d, ids)} prefill={prefill(poFor)} />}
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-slate-700 dark:text-slate-300">{countOf(lines.length, 'item')}{canSeeCost && <>, about <b>{inr(total)}</b> with GST</>}</p>
         {canManage && lowCount > 0 && <button type="button" onClick={onAddLow} className={plainBtn}>Add low items</button>}

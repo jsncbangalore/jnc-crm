@@ -16,7 +16,14 @@ import {
   validateAddress,
 } from '@crm/shared-validation';
 import { NameField, PhoneField, StateCityField } from '../components/common/forms';
-import { parseApiError } from '../utils/errorHelper';
+import { parseApiError, ParsedApiError } from '../utils/errorHelper';
+
+const FIELD_LABEL: Record<string, string> = { name: 'Name', contactPerson: 'Contact person', phone: 'Phone', email: 'Email', gstin: 'GSTIN', address: 'Address', city: 'City', state: 'State' };
+/** The pop-up names the boxes to fix, so nothing is left to guess. */
+const withFieldErrors = (p: ParsedApiError) => {
+  const list = Object.entries(p.fieldErrors || {}).map(([k, m]) => `${FIELD_LABEL[k] || k}: ${m}`);
+  return list.length ? `${p.message}\n${list.join('\n')}` : p.message;
+};
 import { useAllowedPages } from '../hooks/useAllowedPages';
 
 export default function SuppliersPage() {
@@ -173,7 +180,10 @@ export default function SuppliersPage() {
       setAddTouched({});
       await fetchSuppliers();
     } catch (err: any) {
-      alert(parseApiError(err).message);
+      const p = parseApiError(err);
+      setAddErrors((prev) => ({ ...prev, ...p.fieldErrors }));
+      setAddTouched((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(p.fieldErrors || {}).map((k) => [k, true])) }));
+      alert(withFieldErrors(p));
     }
   };
 
@@ -205,7 +215,10 @@ export default function SuppliersPage() {
       setEditTouched({});
       await fetchSuppliers();
     } catch (err: any) {
-      alert(parseApiError(err).message);
+      const p = parseApiError(err);
+      setEditErrors((prev) => ({ ...prev, ...p.fieldErrors }));
+      setEditTouched((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(p.fieldErrors || {}).map((k) => [k, true])) }));
+      alert(withFieldErrors(p));
     }
   };
 

@@ -1872,10 +1872,24 @@ export const inventoryApi = {
 export const suppliersApi = {
   list: (params?: Record<string, any>) => api.get('/suppliers', { params }),
   get: (id: string) => api.get(`/suppliers/${id}`),
-  create: (data: any) => api.post('/suppliers', data),
-  update: (id: string, data: any) => api.patch(`/suppliers/${id}`, data),
+  create: (data: any) => api.post('/suppliers', supplierBody(data, false)),
+  update: (id: string, data: any) => api.patch(`/suppliers/${id}`, supplierBody(data, true)),
   delete: (id: string) => api.delete(`/suppliers/${id}`),
 };
+
+/** A blank optional box means "not given": the server checks any text it is sent, so '' failed as a bad name or phone.
+ *  On a change, a box emptied on purpose clears the saved value. */
+function supplierBody(data: Record<string, any>, editing: boolean) {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data || {})) {
+    if (typeof v === 'string' && !v.trim() && k !== 'name') {
+      if (editing) out[k] = null;
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
 
 // ─── Invoices ─────────────────────────────────────────────────────────────────
 export const invoicesApi = {
