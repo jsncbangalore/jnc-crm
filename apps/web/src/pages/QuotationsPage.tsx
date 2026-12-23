@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText, Plus, Search, RefreshCw, X, Check, Printer, ShoppingCart,
   DollarSign, Receipt, Building2, Phone, Mail, MapPin, Calendar, Clock, Download,
-  ArrowRight, CheckCircle2, ChevronRight, ChevronDown, Tag, Trash2
+  ArrowRight, CheckCircle2, ChevronRight, ChevronDown, Tag, Trash2, Eye
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { quotationsApi } from '../services/api';
@@ -29,6 +29,7 @@ import CreateQuotationModal from '../components/quotations/CreateQuotationModal'
 import CreateDocumentModal, { DocumentPrefill } from '../components/invoices/CreateDocumentModal';
 import CustomerAccountModal from '../components/common/CustomerAccountModal';
 import RelatedDocumentsPanel from '../components/common/RelatedDocumentsPanel';
+import QuotationViewModal from '../components/quotations/QuotationViewModal';
 import { useAllowedPages } from '../hooks/useAllowedPages';
 import DataTable, { ColumnDef } from '../components/common/DataTable';
 
@@ -249,8 +250,8 @@ export default function QuotationsPage() {
     });
   };
 
-  const handlePrintQuote = (q: any) => {
-    // Direct in-frame print without popups or navigation
+  // The quotation sheet: shown in the view window and printed as it is
+  const buildQuoteHtml = (q: any) => {
     const sub = q.subtotal || 0;
     const tax = q.taxAmount || 0;
     const tot = q.totalAmount || 0;
@@ -344,8 +345,12 @@ export default function QuotationsPage() {
         </div>
       </div>
     `;
+    return contentHtml;
+  };
 
-    executeDirectPrint(contentHtml, {
+  const handlePrintQuote = (q: any) => {
+    // Direct in-frame print without popups or navigation
+    executeDirectPrint(buildQuoteHtml(q), {
       title: `Quotation_${q.quoteNumber}`,
       paperSize: 'A4',
     });
@@ -464,12 +469,12 @@ export default function QuotationsPage() {
                 <button type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setExpandedQuoteId(expandedQuoteId === q.id ? null : q.id);
+                    setSelectedQuote(q);
                   }}
                   className="font-mono text-xs font-bold text-amber-600 dark:text-crm-amber hover:underline text-left inline-flex items-center gap-1 whitespace-nowrap"
-                  title={`Quotation #${q.quoteNumber}`}
+                  title={`Open quotation ${q.quoteNumber}`}
                 >
-                  <ChevronRight className={`w-3 h-3 transition-transform ${expandedQuoteId === q.id ? 'rotate-90' : ''}`} />
+                  <Eye className="w-3 h-3" />
                   <span className="whitespace-nowrap">{q.quoteNumber}</span>
                 </button>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono pl-4 whitespace-nowrap">
@@ -659,6 +664,17 @@ export default function QuotationsPage() {
                   <button type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      setSelectedQuote(q);
+                    }}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                    title="Open quotation"
+                    aria-label={`Open quotation ${q.quoteNumber}`}
+                  >
+                    <Eye size={13} />
+                  </button>
+                  <button type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       handlePrintQuote(q);
                     }}
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
@@ -762,6 +778,13 @@ export default function QuotationsPage() {
                 })()}
                 <div className="flex items-center gap-1.5">
                   <button type="button"
+                    onClick={() => setSelectedQuote(q)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                    title="Open quotation"
+                  >
+                    <Eye size={13} />
+                  </button>
+                  <button type="button"
                     onClick={() => handlePrintQuote(q)}
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                     title="Print"
@@ -836,6 +859,29 @@ export default function QuotationsPage() {
               </div>
             )}
           </>
+        );
+      })()}
+
+      {selectedQuote && (() => {
+        const q = quotations.find((x) => x.id === selectedQuote.id) || selectedQuote;
+        const st = (q.status || 'draft').toLowerCase();
+        const isConverted = st === 'converted' || Boolean(q.order || q.invoice);
+        const statusObj = QUOTATION_STATUSES.find((s) => s.value === (isConverted ? 'converted' : st === 'accepted' ? 'approved' : st)) || QUOTATION_STATUSES[0];
+        const open = st === 'approved' && !q.order && !q.invoice;
+        const actions = [
+          ...(canInvoice && open ? [{ label: 'Make invoice', icon: <Receipt size={14} />, primary: true, onClick: () => { setSelectedQuote(null); handleMakeInvoice(q); } }] : []),
+          ...(canManage && open && hasPage('orders') ? [{ label: 'Convert to order', icon: <ShoppingCart size={14} />, primary: true, title: 'Make a confirmed order from this quotation', onClick: () => { setSelectedQuote(null); void handleConvertToOrder(q.id); } }] : []),
+        ];
+        return (
+          <QuotationViewModal
+            quote={q}
+            sheetHtml={buildQuoteHtml(q)}
+            statusLabel={statusObj.label}
+            statusClass={statusObj.color}
+            onPrint={() => handlePrintQuote(q)}
+            actions={actions}
+            onClose={() => setSelectedQuote(null)}
+          />
         );
       })()}
 
