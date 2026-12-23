@@ -311,6 +311,10 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
     .filter((v, i, a) => v && a.indexOf(v) === i)
     .join(', ');
 
+  // One look for every toolbar button; Record payment is the only filled one while money is due
+  const TOOL_BTN = 'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap bg-white hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-white/10 transition-colors disabled:opacity-50';
+  const payDue = !invoice.isVoided && !isCreditNote && !isNonReceivable && invoice.paymentStatus !== 'paid' && Number(invoice.balanceDue ?? invoice.totalAmount) > 0.01;
+
   const theoreticalIgst = Number((((effectiveSubtotal || 0) * 18) / 100).toFixed(2));
 
   return (
@@ -359,7 +363,6 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                     </span>
                   )}
                 </h3>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">Official GST Format (Full Width A4 Printable)</p>
                 {sentWith.length > 0 && (
                   <p className="text-[11px] text-slate-700 dark:text-slate-300 font-medium mt-0.5">
                     Sent via {sentWith.map((s) => `${s.courierName} · AWB ${s.trackingNumber} (${new Date(s.dispatchedAt).toLocaleDateString('en-IN')})`).join('; ')}
@@ -369,43 +372,33 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
             </div>
 
 
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-1.5 flex-wrap justify-end">
               {/* Print */}
               <button type="button"
                 onClick={() => setPrinting(true)}
-                className="btn bg-white dark:bg-white/10 hover:bg-slate-100 dark:hover:bg-white/20 text-slate-800 dark:text-white border border-slate-300 dark:border-transparent text-xs gap-1.5 py-1.5 font-bold shadow-sm whitespace-nowrap"
+                className={TOOL_BTN}
                 title="Print, download or email"
               >
-                <Printer size={13} className="text-crm-blue" /> Print
+                <Printer size={14} className="text-crm-blue" /> Print
               </button>
 
               {/* Download PDF */}
               <button type="button"
                 onClick={handleDownloadPdf}
                 disabled={downloadingPdf}
-                className="btn bg-teal-50 hover:bg-teal-100 dark:bg-crm-teal/20 dark:hover:bg-crm-teal/30 text-teal-800 dark:text-crm-teal border border-teal-300 dark:border-crm-teal/40 text-xs gap-1.5 py-1.5 font-bold shadow-sm whitespace-nowrap"
+                className={TOOL_BTN}
                 title="Download Official Vector A4 PDF directly"
               >
-                <Download size={13} /> {downloadingPdf ? 'Generating...' : 'Download PDF'}
+                <Download size={14} className="text-teal-600 dark:text-crm-teal" /> {downloadingPdf ? 'Generating...' : 'Download PDF'}
               </button>
 
               {canConvert(invoice.docType) && canCreateEdit('invoices') && (
                 <button type="button"
                   onClick={() => { onClose(); navigate(`/invoices/${invoice.id}/convert`); }}
-                  className="btn bg-blue-50 hover:bg-blue-100 dark:bg-crm-blue/20 dark:hover:bg-crm-blue/30 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-crm-blue/40 text-xs gap-1.5 py-1.5 font-bold shadow-sm whitespace-nowrap"
+                  className={TOOL_BTN}
+                  title="Make the next document from this one"
                 >
-                  <Repeat size={13} /> Convert
-                </button>
-              )}
-
-              {/* Mark as fully paid */}
-              {!invoice.isVoided && !isCreditNote && !isNonReceivable && invoice.paymentStatus !== 'paid' && ((invoice.balanceDue ?? invoice.totalAmount) > 0.01) && (
-                <button type="button"
-                  onClick={() => setShowPaymentModal(true)}
-                  className="btn bg-green-600 hover:bg-green-700 text-white text-xs gap-1.5 py-1.5 shadow-sm font-bold whitespace-nowrap"
-                  title="Open receipt with exact balance pre-filled to mark fully paid"
-                >
-                  <CheckCircle2 size={13} /> Mark as fully paid
+                  <Repeat size={14} className="text-indigo-500 dark:text-indigo-300" /> Convert
                 </button>
               )}
 
@@ -413,10 +406,10 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               {!invoice.isVoided && !isNonReceivable && (
                 <button type="button"
                   onClick={() => setShowPaymentModal(true)}
-                  className="btn bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-emerald-800 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/40 text-xs gap-1.5 py-1.5 shadow-sm font-bold whitespace-nowrap"
-                  title="Record Advance Receipt or Final Balance Settlement (UTR/NEFT)"
+                  className={payDue ? 'inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-bold whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors' : TOOL_BTN}
+                  title={payDue ? `Balance due ₹${Number(invoice.balanceDue ?? invoice.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}. The full balance is filled in; change it for a part payment.` : 'Record a payment (UTR / NEFT)'}
                 >
-                  <CreditCard size={13} /> Record payment
+                  <CreditCard size={14} className={payDue ? '' : 'text-emerald-600 dark:text-emerald-400'} /> Record payment
                 </button>
               )}
 
@@ -425,7 +418,7 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
                 <button
                   type="button"
                   onClick={() => setShowMoreMenu((prev) => !prev)}
-                  className="btn bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-xs gap-1 py-1.5 font-bold shadow-sm whitespace-nowrap"
+                  className={TOOL_BTN}
                   title="More actions"
                 >
                   <span>More</span>
@@ -524,6 +517,11 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
             </div>
           </div>
 
+          {/* Linked documents: one thin line under the buttons */}
+          <div className="px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-[#2A3042] bg-white dark:bg-[#181B26] print:hidden shrink-0 empty:hidden">
+            <RelatedDocumentsPanel type="invoice" id={invoice.id} compact />
+          </div>
+
           {/* Email confirmation toast */}
           {emailResult && (
             <div className="p-3 bg-green-50 dark:bg-green-500/15 border-b border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-400 text-xs flex items-center gap-2 print:hidden font-medium">
@@ -581,53 +579,6 @@ export default function InvoiceModal({ invoice, onClose, onInvoiceUpdated, onEdi
               EXACT INVOICE A4 PAPER TEMPLATE (FULL SCREEN ON MONITOR & EXACT 1-PAGE PRINT A4)
              ════════════════════════════════════════════════════════════════════════════ */}
           <div className="p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 bg-[#0B0D14] flex flex-col items-center print:bg-white print:p-0 print:m-0 print:overflow-visible relative">
-            {/* Floating Zoom & Fit Toolbar */}
-            <div className="sticky top-0 z-20 mb-3 flex items-center gap-1.5 bg-slate-900/90 text-white backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-700/60 shadow-xl print:hidden text-xs">
-              <button type="button"
-                onClick={handleZoomOut}
-                disabled={zoom <= 0.5}
-                className="p-1 rounded-full hover:bg-white/20 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent transition-all"
-                title="Zoom Out (-)"
-              >
-                <ZoomOut size={14} />
-              </button>
-              <span className="font-mono text-[11px] font-bold px-1.5 min-w-[42px] text-center text-slate-200">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button type="button"
-                onClick={handleZoomIn}
-                disabled={zoom >= 1.5}
-                className="p-1 rounded-full hover:bg-white/20 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent transition-all"
-                title="Zoom In (+)"
-              >
-                <ZoomIn size={14} />
-              </button>
-              <div className="h-3.5 w-px bg-slate-700 mx-1" />
-              <button type="button"
-                onClick={handleFitPage}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all ${
-                  zoom === 0.8 ? 'bg-crm-blue text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-white/10'
-                }`}
-                title="Fit Entire Page on Screen (80%)"
-              >
-                Fit Page
-              </button>
-              <button type="button"
-                onClick={handleResetZoom}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all ${
-                  zoom === 1 ? 'bg-crm-blue text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-white/10'
-                }`}
-                title="Original 100% Size"
-              >
-                100%
-              </button>
-            </div>
-
-            {/* Related Documents Chain */}
-            <div className="w-full max-w-[794px] mb-3 print:hidden">
-              <RelatedDocumentsPanel type="invoice" id={invoice.id} />
-            </div>
-
             {/* Scaled Document Wrapper */}
             <div
               ref={printableRef}

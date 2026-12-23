@@ -20,9 +20,11 @@ interface RelatedDocumentsPanelProps {
   type: 'lead' | 'quotation' | 'order' | 'invoice';
   id: string;
   className?: string;
+  /** One thin line with no title box, for use under a window's buttons */
+  compact?: boolean;
 }
 
-export default function RelatedDocumentsPanel({ type, id, className = '' }: RelatedDocumentsPanelProps) {
+export default function RelatedDocumentsPanel({ type, id, className = '', compact = false }: RelatedDocumentsPanelProps) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +77,27 @@ export default function RelatedDocumentsPanel({ type, id, className = '' }: Rela
     };
   }, [type, id, retryCount]);
 
+  if (loading && compact) {
+    return (
+      <div className={`flex items-center gap-2 animate-pulse ${className}`}>
+        <div className="h-3 w-12 bg-slate-200 dark:bg-slate-700 rounded" />
+        <div className="h-6 w-36 bg-slate-200 dark:bg-slate-700 rounded-md" />
+        <div className="h-6 w-36 bg-slate-200 dark:bg-slate-700 rounded-md" />
+      </div>
+    );
+  }
+
+  if (error && compact) {
+    return (
+      <div className={`flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 ${className}`}>
+        <span>Could not load the linked documents.</span>
+        <button type="button" onClick={() => setRetryCount((c) => c + 1)} className="font-bold underline hover:no-underline">
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className={`p-4 bg-slate-50 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-800 animate-pulse ${className}`}>
@@ -126,8 +149,17 @@ export default function RelatedDocumentsPanel({ type, id, className = '' }: Rela
     return null;
   }
 
+  const outer = compact
+    ? `flex items-center gap-2 min-w-0 ${className}`
+    : `p-4 bg-slate-50/80 dark:bg-slate-900/60 rounded-xl border border-slate-200/80 dark:border-slate-800 backdrop-blur-sm ${className}`;
+
   return (
-    <div className={`p-4 bg-slate-50/80 dark:bg-slate-900/60 rounded-xl border border-slate-200/80 dark:border-slate-800 backdrop-blur-sm ${className}`}>
+    <div className={outer}>
+      {compact ? (
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 flex items-center gap-1">
+          <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-500" /> Linked
+        </span>
+      ) : (
       <div className="flex items-center justify-between mb-3">
         <h4 className="text-xs font-semibold tracking-wider uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
           <FileSpreadsheet className="w-4 h-4 text-indigo-500" />
@@ -137,8 +169,9 @@ export default function RelatedDocumentsPanel({ type, id, className = '' }: Rela
           Unified Flow
         </span>
       </div>
+      )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={compact ? 'flex items-center gap-1.5 overflow-x-auto flex-1 min-w-0 [&>*]:shrink-0 [&_.group]:px-2 [&_.group]:py-1 [&_.group]:shadow-none' : 'flex flex-wrap items-center gap-2'}>
         {/* Quotation */}
         {hasQuotes && data.quotation && (
           <div
