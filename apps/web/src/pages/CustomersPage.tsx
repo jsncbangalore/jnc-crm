@@ -25,7 +25,11 @@ import {
   Mail,
   Receipt,
   Layers,
+  MoreVertical,
+  Pencil,
+  UserPlus,
 } from 'lucide-react';
+import DropdownPortal from '../components/common/DropdownPortal';
 import { companiesApi } from '../services/api';
 import { NewCustomerModal } from '../components/customers/NewCustomerModal';
 import { useCreated } from '../contexts/QuickCreateContext';
@@ -54,6 +58,7 @@ interface DuplicateCluster {
 }
 
 export default function CustomersPage() {
+  const [editId, setEditId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [customers, setCustomers] = useState<UnifiedCustomer[]>([]);
   const [possibleDuplicates, setPossibleDuplicates] = useState<DuplicateCluster[]>([]);
@@ -150,7 +155,15 @@ export default function CustomersPage() {
 
   // Action: Open Register Modal
   const handleOpenRegister = (cust?: UnifiedCustomer) => {
+    setEditId(null);
     setRegisterStart(cust || null);
+    setShowRegisterModal(true);
+  };
+
+  // Action: Edit a registered customer (same form, filled in)
+  const handleOpenEdit = (cust: UnifiedCustomer) => {
+    setRegisterStart(null);
+    setEditId(cust.id);
     setShowRegisterModal(true);
   };
 
@@ -493,47 +506,16 @@ export default function CustomersPage() {
                       )}
                     </td>
 
-                    {/* Actions */}
+                    {/* Actions: all in one three-dot menu, like Invoices */}
                     <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {!c.isRegistered && (
-                          <button type="button"
-                            onClick={() => handleOpenRegister(c)}
-                            className="btn bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] py-1 px-2.5 rounded-lg shadow-sm"
-                            title="Register account and link all invoices"
-                          >
-                            Register
-                          </button>
-                        )}
-
-                        {c.isRegistered && !c.isArchived && (
-                          <button type="button"
-                            onClick={() => handleOpenMerge(c)}
-                            className="btn bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40 font-bold text-[11px] py-1 px-2.5 rounded-lg"
-                            title="Merge duplicates into another customer"
-                          >
-                            <GitMerge size={12} className="inline mr-1" /> Merge
-                          </button>
-                        )}
-
-                        {c.isArchived ? (
-                          <button type="button"
-                            onClick={() => handleUnarchive(c)}
-                            className="btn bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-[11px] py-1 px-2.5 rounded-lg"
-                            title="Restore customer account"
-                          >
-                            <RotateCcw size={12} className="inline mr-1" /> Restore
-                          </button>
-                        ) : (
-                          <button type="button"
-                            onClick={() => handleArchive(c)}
-                            className="btn bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/60 dark:hover:bg-slate-700/60 text-slate-600 dark:text-slate-400 font-bold text-[11px] py-1 px-2 rounded-lg"
-                            title="Archive customer (hides from pickers, never deletes historical documents)"
-                          >
-                            <Archive size={12} />
-                          </button>
-                        )}
-                      </div>
+                      <CustomerRowActions
+                        c={c}
+                        onEdit={() => handleOpenEdit(c)}
+                        onRegister={() => handleOpenRegister(c)}
+                        onMerge={() => handleOpenMerge(c)}
+                        onArchive={() => handleArchive(c)}
+                        onRestore={() => handleUnarchive(c)}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -546,6 +528,7 @@ export default function CustomersPage() {
       <NewCustomerModal
         isOpen={showRegisterModal}
         start={registerStart}
+        editId={editId}
         onClose={() => setShowRegisterModal(false)}
         onSaved={(message) => {
           showToast(message);
@@ -748,6 +731,83 @@ export default function CustomersPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Three-dot menu for one customer row: Edit, Register, Merge, Archive or Restore */
+function CustomerRowActions({ c, onEdit, onRegister, onMerge, onArchive, onRestore }: {
+  c: UnifiedCustomer;
+  onEdit: () => void;
+  onRegister: () => void;
+  onMerge: () => void;
+  onArchive: () => void;
+  onRestore: () => void;
+}) {
+  const [isOpen, setIsOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const item = 'w-full flex items-center gap-2.5 px-3 py-2 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors font-medium cursor-pointer';
+  const run = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsOpen(false);
+    fn();
+  };
+
+  return (
+    <div className="relative inline-flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+          isOpen ? 'bg-crm-blue text-white shadow-xs' : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-white/10'
+        }`}
+        title="Customer actions"
+        aria-label={`Actions for customer ${c.name}`}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+      >
+        <MoreVertical size={16} />
+      </button>
+
+      <DropdownPortal
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        triggerRef={triggerRef}
+        preferredPlacement="bottom-end"
+        className="w-52 py-1.5 bg-white dark:bg-[#1E2230] border border-slate-200 dark:border-[#2A3042] rounded-xl shadow-xl text-xs z-50 text-left"
+      >
+        <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-[#2A3042] flex items-center justify-between gap-2">
+          <span className="text-slate-700 dark:text-slate-300 font-bold truncate normal-case">{c.name}</span>
+          <span className="text-slate-400 shrink-0">Actions</span>
+        </div>
+
+        {c.isRegistered && !c.isArchived && (
+          <button type="button" onClick={run(onEdit)} className={`${item} text-amber-700 dark:text-amber-400`}>
+            <Pencil size={14} className="shrink-0" /> <span>Edit customer</span>
+          </button>
+        )}
+        {!c.isRegistered && (
+          <button type="button" onClick={run(onRegister)} className={`${item} text-amber-700 dark:text-amber-400`} title="Register account and link all invoices">
+            <UserPlus size={14} className="shrink-0" /> <span>Register customer</span>
+          </button>
+        )}
+        {c.isRegistered && !c.isArchived && (
+          <button type="button" onClick={run(onMerge)} className={`${item} text-indigo-700 dark:text-indigo-300`} title="Merge duplicates into another customer">
+            <GitMerge size={14} className="shrink-0" /> <span>Merge duplicate</span>
+          </button>
+        )}
+        {(c.isRegistered || c.isArchived) && <div className="my-1 border-t border-slate-100 dark:border-[#2A3042]" />}
+        {c.isArchived ? (
+          <button type="button" onClick={run(onRestore)} className={`${item} text-emerald-700 dark:text-emerald-400`}>
+            <RotateCcw size={14} className="shrink-0" /> <span>Restore customer</span>
+          </button>
+        ) : c.isRegistered ? (
+          <button type="button" onClick={run(onArchive)} className={`${item} text-rose-700 dark:text-rose-400`} title="Hides from pickers, never deletes old documents">
+            <Archive size={14} className="shrink-0" /> <span>Archive customer</span>
+          </button>
+        ) : null}
+      </DropdownPortal>
     </div>
   );
 }
