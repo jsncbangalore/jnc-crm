@@ -964,22 +964,7 @@ export default function InvoicesPage() {
 
               return (
                 <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => setPrinting(inv)}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                    title="Print Document"
-                  >
-                    <Printer size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenDoc(inv)}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                    title="View Document"
-                  >
-                    <Eye size={13} />
-                  </button>
+                  {/* View and Print are in this menu */}
                   <InvoiceRowActions
                     inv={inv}
                     density={density}
