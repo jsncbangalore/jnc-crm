@@ -3343,6 +3343,23 @@ export class AuthService {
 
   // ─── POST /auth/refresh & POST /platform-auth/refresh ───────────────────────
 
+  /**
+   * A renewal whose answer never reached the browser (server waking up, laptop closed, network lost): the browser still
+   * holds the old token, and the token made in its place was never used. Returns that unused session, or null.
+   * A replaced token gets expiresAt = 0, so using it later still counts as reuse.
+   */
+  private async findUnusedSuccessor(session: any, userAgent?: string) {
+    const now = new Date();
+    if (new Date(session.expiresAt) <= now) return null;
+    if (session.deviceLabel && session.deviceLabel !== parseDeviceLabel(userAgent)) return null;
+    const newer = await this.prisma.refreshSession.findMany({
+      where: { familyId: session.familyId, createdAt: { gt: session.createdAt } },
+    });
+    const active = newer.filter((s) => !s.isRevoked);
+    const othersReplaced = newer.every((s) => !s.isRevoked || new Date(s.expiresAt).getTime() === 0);
+    return active.length === 1 && othersReplaced && new Date(active[0].expiresAt) > now ? active[0] : null;
+  }
+
   private async _performRefresh(
     rawRefreshToken: string,
     ipAddress: string | undefined,
@@ -3426,8 +3443,16 @@ export class AuthService {
       where: { tokenHash },
     });
 
+    const unusedSuccessor =
+      session?.isRevoked &&
+      allowedType === 'staff' &&
+      !isImpersonationRefresh &&
+      Date.now() - new Date(session.updatedAt).getTime() >= 30000
+        ? await this.findUnusedSuccessor(session, userAgent)
+        : null;
+
     // Reuse detection: If token was already revoked or not found
-    if (!session || session.isRevoked) {
+    if (!session || (session.isRevoked && !unusedSuccessor)) {
       if (session && session.isRevoked) {
         const timeSinceRevocation = Date.now() - new Date(session.updatedAt).getTime();
         // 30-second grace window to absorb multi-tab / concurrent request race conditions
@@ -3674,6 +3699,14 @@ export class AuthService {
         deviceLabel,
       },
     });
+
+    if (unusedSuccessor) {
+      await this.prisma.refreshSession.update({
+        where: { id: unusedSuccessor.id },
+        data: { isRevoked: true, expiresAt: new Date(0) },
+      });
+      this.logger.log(`[REFRESH_RECOVERED] Renewal answer was lost earlier; session renewed again for user ${user.id}`);
+    }
 
     if (isImpersonationRefresh && impersonatedUser) {
       const accessPayload = {
